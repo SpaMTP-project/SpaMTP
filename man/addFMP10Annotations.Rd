@@ -8,7 +8,7 @@ addFMP10Annotations(
   obj,
   onlyFmpAdduct = FALSE,
   addCustomAnnotation = NULL,
-  assay = "main",
+  altExp = NULL,
   returnOnlyAnnotated = FALSE,
   massThreshold = 0.05,
   annotationColumn = "all_IsomerNames",
@@ -32,8 +32,9 @@ data.frame must contain these column c("mass", "annotation", "Adduct",
 "Formula", "Isomers", "Isomers_IDs"). If set to NULL, only reference FMP10
 database will be used (default = NULL).}
 
-\item{assay}{Primary or alternative experiment whose \code{rowData()} receives
-the annotations (default = "main").}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment whose
+\code{rowData()} receives the annotations (default = \code{NULL}). See
+\link{experimentAccess}.}
 
 \item{returnOnlyAnnotated}{Boolean defining whether to return a
 Bioconductor experiment containing only successfully annotated m/z values
@@ -41,7 +42,7 @@ Bioconductor experiment containing only successfully annotated m/z values
 
 \item{massThreshold}{Numeric value defining the acceptable threshold
 (plus-minus) between the custom annotations and the actual m/z values
-contained within the SpaMTP object, in Da (default = 0.05). The boundary
+contained within the experiment, in Da (default = 0.05). The boundary
 is inclusive; zero keeps exact matches and NULL disables the distance limit.
 Choose this tolerance for the calibrated instrument accuracy; 0.05 Da
 can be permissive for high-resolution data. \code{all_Errors} is reported in ppm.}

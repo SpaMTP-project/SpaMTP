@@ -53,7 +53,7 @@ test_that("scaling preserves the input and acts on the selected modality", {
     )
     expect_equal(.assayData(result), .assayData(object))
     expect_equal(as.numeric(.assayData(result, layer = "scaled")[3, ]), rep(0, 6))
-    result <- scaleSMData(object, assay = "transcriptome", assayName = "counts")
+    result <- scaleSMData(object, altExp = "transcriptome", assayName = "counts")
     expect_equal(SummarizedExperiment::assays(result), original)
     expect_true("scaled" %in% SummarizedExperiment::assayNames(
         SingleCellExperiment::altExp(result, "transcriptome")
@@ -65,7 +65,7 @@ test_that("scaling preserves the input and acts on the selected modality", {
 
 test_that("PCA and expression plots use the requested alternative experiment", {
     object <- nativeFixture()
-    result <- suppressWarnings(runMetabolicPCA(object, assay = "transcriptome", npcs = 1))
+    result <- suppressWarnings(runMetabolicPCA(object, altExp = "transcriptome", npcs = 1))
     counts <- as.matrix(SummarizedExperiment::assay(
         SingleCellExperiment::altExp(object, "transcriptome"), "counts"
     ))
@@ -79,7 +79,7 @@ test_that("PCA and expression plots use the requested alternative experiment", {
         "scrapper::runPca"
     )
     expect_error(
-        runMetabolicPCA(object, assay = "transcriptome", assayName = "absent"),
+        runMetabolicPCA(object, altExp = "transcriptome", assayName = "absent"),
         "not found"
     )
     expect_error(runMetabolicPCA(object, npcs = 0), "npcs")
@@ -90,7 +90,7 @@ test_that("PCA and expression plots use the requested alternative experiment", {
     expect_gte(sum(attr(SingleCellExperiment::reducedDim(result, "pca"), "percentVar")), 80)
     skip_if_not_installed("scater")
     expect_s3_class(mzViolinPlot(object,
-        assay = "transcriptome", mzs = "gene2",
+        altExp = "transcriptome", mzs = "gene2",
         groupBy = "region"
     ), "ggplot")
 })
@@ -153,7 +153,7 @@ test_that("conversion preserves non-syntactic metadata column names", {
     expect_identical(SummarizedExperiment::rowData(spe)[[featureName]], c(0.1, 0.2, 0.3))
     expect_identical(.cellMetadata(spe)[[cellName]], 1:4)
     expect_identical(.featureMetadata(spe)[[featureName]], c(0.1, 0.2, 0.3))
-    expect_s3_class(plot3DFeature(spe, features = cellName, assays = "main"), "plotly")
+    expect_s3_class(plot3DFeature(spe, features = cellName, modalities = "main"), "plotly")
     restored <- spatialExperimentToSeurat(spe)
     expect_identical(restored[[]][[cellName]], 1:4)
     expect_identical(restored[["Spatial"]][[]][[featureName]], c(0.1, 0.2, 0.3))
@@ -282,10 +282,10 @@ test_that("conversion reports unsupported metadata and derived alternative assay
 test_that("native annotation and feature subsetting do not use Seurat assay indexing", {
     object <- nativeFixture()
     originalTranscriptome <- SingleCellExperiment::altExp(object, "transcriptome")
-    selected <- subsetMZFeatures(object, c("constant", "a"), assay = "main")
+    selected <- subsetMZFeatures(object, c("constant", "a"), altExp = "main")
     expect_identical(rownames(selected), c("constant", "a"))
     expect_equal(SingleCellExperiment::altExp(selected, "transcriptome"), originalTranscriptome)
-    selected <- subsetMZFeatures(object, "gene2", assay = "transcriptome")
+    selected <- subsetMZFeatures(object, "gene2", altExp = "transcriptome")
     expect_identical(rownames(selected), rownames(object))
     expect_identical(rownames(SingleCellExperiment::altExp(selected, "transcriptome")), "gene2")
     expect_error(subsetMZFeatures(object, "absent"), "selected experiment")

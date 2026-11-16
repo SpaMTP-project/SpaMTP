@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 test_that("adduct ion masses reproduce MetaboCoreUtils::mass2mz()", {
     rules <- adductRules("both")
     mapped <- rules[!is.na(rules$metabocoreutils_name), , drop = FALSE]

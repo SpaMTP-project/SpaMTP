@@ -2,7 +2,7 @@ test_that("normalization targets the selected experiment and validates intensiti
     object <- nativeFixture()
     original <- SummarizedExperiment::assays(object)
     result <- normalizeSMData(object, "LogNormalize",
-        assay = "transcriptome",
+        altExp = "transcriptome",
         scaleFactor = 100, verbose = FALSE
     )
     expect_equal(SummarizedExperiment::assays(result), original)
@@ -33,7 +33,7 @@ test_that("TMM supports a plain alternative SummarizedExperiment", {
         assays = SummarizedExperiment::assays(transcriptome)
     )
     object <- addTranscriptome(object, plain)
-    result <- tmmNormalize(object, "region", "edge", assay = "transcriptome")
+    result <- tmmNormalize(object, "region", "edge", altExp = "transcriptome")
     expect_equal(SummarizedExperiment::assays(result), SummarizedExperiment::assays(object))
     expect_true("normcounts" %in% SummarizedExperiment::assayNames(
         SingleCellExperiment::altExp(result, "transcriptome")
@@ -89,7 +89,7 @@ test_that("aligned binning supports mz-only rowData and conserves summed intensi
     result <- binSpaMTP(object, resolution = 1, units = "mz")
     expect_equal(SummarizedExperiment::rowData(result)$mz, c(100, 101, 102))
     expect_error(binSpaMTP(object, resolution = 0), "resolution")
-    expect_error(binSpaMTP(object, resolution = 10, assay = "transcriptome"), "primary")
+    expect_error(binSpaMTP(object, resolution = 10, altExp = "transcriptome"), "primary")
     for (method in c("sum", "mean", "min", "max")) {
         result <- binSpaMTP(object, resolution = 10, units = "mz", method = method)
         counts <- SummarizedExperiment::assay(object)
@@ -184,7 +184,7 @@ test_that("technical pooling uses edgeR and limma treatment tables are valid", {
     )
     before <- .Random.seed
     pooled <- runPooling(object, "group",
-        n = 3, assay = "main", assayName = "counts",
+        n = 3, altExp = "main", assayName = "counts",
         verbose = FALSE
     )
     expect_identical(.Random.seed, before)
@@ -196,11 +196,11 @@ test_that("technical pooling uses edgeR and limma treatment tables are valid", {
     expect_equal(as.numeric(table(pooled$group)), c(3, 3))
     result <- runDE(pooled, object, "group",
         outputDir = NULL, runName = "test", foldChangeThreshold = 1.2, annotationColumn = NULL,
-        assay = "main", verbose = FALSE
+        altExp = "main", verbose = FALSE
     )
-    expect_true(all(c("FDR", "regulate", "cluster") %in% colnames(result$DEMs)))
+    expect_true(all(c("FDR", "regulate", "group") %in% colnames(result$DEMs)))
     expect_true(all(result$DEMs$FDR >= 0 & result$DEMs$FDR <= 1))
-    strong <- result$DEMs[result$DEMs$gene == "mz1" & result$DEMs$cluster == "A.+_one", ]
+    strong <- result$DEMs[result$DEMs$feature == "mz1" & result$DEMs$group == "A.+_one", ]
     expect_equal(strong$regulate, "Up")
 })
 
@@ -214,7 +214,7 @@ test_that("RaMP aggregation retains feature IDs and pixel ordering", {
         commonName = c("GENEA", "GENEC", "GENEB")
     ))
     result <- createPathwayAssay(object,
-        analyteType = "genes", assay = "transcriptome",
+        analyteType = "genes", altExp = "transcriptome",
         outputExperiment = "ramp", database = database, verbose = FALSE
     )
     ramp <- .assayData(result, "ramp")
@@ -228,13 +228,13 @@ test_that("RaMP aggregation retains feature IDs and pixel ordering", {
         ),
         pathway = data.frame(pathwayRampId = c("P1", "P2"), pathwayName = c("one", "two"))
     )
-    result <- createPathwayObject(result, assay = "ramp", database = pathwayDb)
+    result <- createPathwayObject(result, altExp = "ramp", database = pathwayDb)
     scores <- .assayData(result, "pathway", "pathwayScores")
     expect_equal(dim(scores), c(1L, 6L))
     expect_equal(as.numeric(scores), rep(0, 6))
     expect_identical(rownames(scores), "P1")
     expect_error(createPathwayObject(result,
-        assay = "ramp", assayName = "missing",
+        altExp = "ramp", assayName = "missing",
         database = pathwayDb
     ), "not found")
 })

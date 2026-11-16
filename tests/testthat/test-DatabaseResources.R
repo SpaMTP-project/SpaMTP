@@ -113,3 +113,104 @@ test_that("the native companion example works with the software annotation engin
     expect_identical(spaMTPDatabaseInfo(), SpaMTPdb::spaMTPdbResources())
     expect_identical(intersect(c("Seurat", "SeuratObject"), loadedNamespaces()), before)
 })
+
+test_that("loadSpaMTPData sanitises historical Seurat conversion artefacts offline", {
+    counts <- matrix(
+        1:12, nrow = 3,
+        dimnames = list(paste0("mz-", 1:3), paste0("spot", 1:4))
+    )
+    rna_counts <- matrix(
+        1:8, nrow = 2,
+        dimnames = list(c("Penk", "Tac1"), paste0("spot", 1:4))
+    )
+    synthetic <- SpatialExperiment::SpatialExperiment(
+        assays = list(
+            counts = counts,
+            data = log1p(counts),
+            scale.data = t(scale(t(counts)))
+        ),
+        rowData = S4Vectors::DataFrame(
+            raw_mz = c(100.1, 200.2, 300.3),
+            vf_vst_counts.mean = c(1, 2, 3),
+            var.features = c(TRUE, FALSE, TRUE),
+            var.features.rank = c(1L, NA_integer_, 2L)
+        ),
+        colData = S4Vectors::DataFrame(
+            sample_id = rep("SeuratProject", 4),
+            orig.ident = rep("SeuratProject", 4),
+            nCount_Spatial = colSums(counts),
+            nFeature_Spatial = colSums(counts > 0),
+            seurat_clusters = factor(c(1, 1, 2, 2)),
+            RegionLoupe = c("CP", "CP", "ACB", "ACB")
+        ),
+        spatialCoords = cbind(x = 1:4, y = c(1, 2, 1, 2))
+    )
+    SingleCellExperiment::mainExpName(synthetic) <- "SPM"
+    rna <- SingleCellExperiment::SingleCellExperiment(
+        assays = list(counts = rna_counts, data = log1p(rna_counts)),
+        rowData = S4Vectors::DataFrame(
+            symbol = c("Penk", "Tac1"),
+            vf_vst_counts.variance = c(0.5, 0.8)
+        ),
+        colData = S4Vectors::DataFrame(
+            orig.ident = rep("SeuratProject", 4),
+            nCount_SPT = colSums(rna_counts),
+            nFeature_SPT = colSums(rna_counts > 0)
+        )
+    )
+    SingleCellExperiment::mainExpName(rna) <- "SPT"
+    S4Vectors::metadata(rna)$source_assay <- "SPT"
+    SingleCellExperiment::altExp(synthetic, "SPT") <- rna
+    S4Vectors::metadata(synthetic)$seurat_interoperability <- list(primary_assay = "Spatial")
+    S4Vectors::metadata(synthetic)$SpaMTPData <- list(
+        resource = "mouse_brain_dhb_striatum", version = "1.1.0"
+    )
+
+    cleaned <- SpaMTP:::.sanitizeExperimentMetadata(
+        synthetic, sampleLabel = "mouse_brain_dhb_striatum"
+    )
+    expect_identical(SummarizedExperiment::assayNames(cleaned), "counts")
+    expect_null(SingleCellExperiment::mainExpName(cleaned))
+    expect_false("seurat_interoperability" %in% names(S4Vectors::metadata(cleaned)))
+    expect_identical(SingleCellExperiment::altExpNames(cleaned), "transcriptome")
+    cd_cols <- colnames(SummarizedExperiment::colData(cleaned))
+    expect_false(any(c(
+        "orig.ident", "nCount_Spatial", "nFeature_Spatial", "seurat_clusters"
+    ) %in% cd_cols))
+    expect_identical(
+        cleaned$sample_id,
+        rep("mouse_brain_dhb_striatum", 4)
+    )
+    expect_identical(cleaned$RegionLoupe, c("CP", "CP", "ACB", "ACB"))
+    rd_cols <- colnames(SummarizedExperiment::rowData(cleaned))
+    expect_equal(SummarizedExperiment::rowData(cleaned)$mz, c(100.1, 200.2, 300.3))
+    expect_false(any(grepl("^(vf_vst_|var\\.features)", rd_cols)))
+    cleaned_rna <- SingleCellExperiment::altExp(cleaned, "transcriptome")
+    expect_null(SingleCellExperiment::mainExpName(cleaned_rna))
+    expect_false("source_assay" %in% names(S4Vectors::metadata(cleaned_rna)))
+    expect_identical(SummarizedExperiment::assayNames(cleaned_rna), "counts")
+    expect_equal(ncol(SummarizedExperiment::colData(cleaned_rna)), 0L)
+    expect_identical(
+        colnames(SummarizedExperiment::rowData(cleaned_rna)), "symbol"
+    )
+    expect_identical(
+        S4Vectors::metadata(cleaned)$SpaMTPData$resource,
+        "mouse_brain_dhb_striatum"
+    )
+
+    if (requireNamespace("SpaMTPData", quietly = TRUE)) {
+        testthat::local_mocked_bindings(
+            spaMTPData = function(resource, metadata = FALSE, ...) {
+                if (isTRUE(metadata)) {
+                    return(data.frame(resource = resource, version = "1.1.0"))
+                }
+                synthetic
+            },
+            .package = "SpaMTPData"
+        )
+        meta <- loadSpaMTPData("mouse_brain_dhb_striatum", metadata = TRUE)
+        expect_identical(meta$resource, "mouse_brain_dhb_striatum")
+        loaded <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
+        expect_identical(loaded, cleaned)
+    }
+})

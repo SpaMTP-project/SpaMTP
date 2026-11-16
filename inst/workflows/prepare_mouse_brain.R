@@ -72,9 +72,9 @@ prepareMouseBrain <- function(nativeDir = NULL, outputDir, spatialConfig = NULL,
         dhb = "mouse_brain_dhb_striatum"
     )
     objects <- lapply(resources, function(resource) {
-        x <- SpaMTPData::spaMTPData(resource,
+        x <- SpaMTP::loadSpaMTPData(resource,
             version = "1.1.0",
-            local_dir = nativeDir, offline = offline
+            localDir = nativeDir, offline = offline
         )
         if (!methods::is(x, "SpatialExperiment") ||
             length(unique(x$sample_id)) != 1L) {

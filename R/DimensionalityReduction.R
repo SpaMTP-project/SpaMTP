@@ -12,12 +12,13 @@
 #'   the variance threshold.
 #' @param varianceExplainedThreshold Cumulative variance fraction in (0, 1],
 #'   used only when npcs is NULL.
-#' @param assay Primary (`main`) or alternative experiment name.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment
 #'   (default = `"counts"`), read with `SummarizedExperiment::assay()`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param showVariancePlot Whether to store a variance plot in
-#'   `metadata(SpaMTP)$reduction_plots[[reductionName]]` (default = FALSE).
+#'   `metadata(object)$reduction_plots[[reductionName]]` (default = FALSE).
 #'   The plot is returned with the object and is never printed automatically.
 #' @param binResolution Numeric value defining the resolution to use for
 #'   binning m/z peaks. If set to `NULL`, no binning will be performed (default
@@ -29,12 +30,12 @@
 #'   respective m/z peaks that fall within a bin. Options for this parameter can
 #'   be one of "sum", "mean", "max" or "min". `binResolution` must be provided
 #'   for this parameter to be implemented (default = "sum").
-#' @param reductionName Name in `SingleCellExperiment::reducedDimNames(SpaMTP)`
+#' @param reductionName Name in `SingleCellExperiment::reducedDimNames(object)`
 #'   for the resulting embedding (default = `"pca"`). Even when the input
 #'   expression is in an alternative experiment, the embedding is stored in
 #'   the parent object's `reducedDim()`.
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default = TRUE).
+#'   message will be shown, else the message will be suppressed (default = TRUE).
 #' @param features Optional exact feature identifiers. When supplied, all and
 #'   only these rows enter PCA and `ntop` is ignored.
 #' @param scale Scale features to unit variance before PCA.
@@ -49,16 +50,11 @@
 #' sce <- SingleCellExperiment::SingleCellExperiment(assays = list(counts = counts))
 #' sce <- runMetabolicPCA(sce, npcs = 2, verbose = FALSE)
 #' SingleCellExperiment::reducedDimNames(sce)
-#' ## For running PCA on un-adjusted peak bin sizes
-#' # spamtp_obj <- runMetabolicPCA(spamtp_obj, npcs = 50)
-#'
-#' ## For running PCA on increased peak bin sizes
-#' # spamtp_obj <- runMetabolicPCA(spamtp_obj, npcs = 50, binResolution = 50)
 runMetabolicPCA <- function(
     object,
     npcs = 30,
     varianceExplainedThreshold = 0.9,
-    assay = "main",
+    altExp = NULL,
     assayName = "counts",
     showVariancePlot = FALSE,
     binResolution = NULL,
@@ -69,7 +65,7 @@ runMetabolicPCA <- function(
     ntop = 500
 ) {
     .requireExperiment(object, "SingleCellExperiment")
-    analysisData <- .experimentForAssay(object, assay)
+    analysisData <- .experimentForAssay(object, altExp)
     if (!is.null(binResolution)) {
         if (!identical(analysisData, object)) {
             stop(
@@ -80,7 +76,7 @@ runMetabolicPCA <- function(
         analysisData <- binSpaMTP(
             analysisData,
             resolution = binResolution, units = resolutionUnits,
-            method = binMethod, assay = assay, assayName = assayName
+            method = binMethod, altExp = altExp, assayName = assayName
         )
         assayName <- "counts"
     }
@@ -149,7 +145,7 @@ runMetabolicPCA <- function(
     }
     SingleCellExperiment::reducedDim(object, reductionName) <- embedding
     S4Vectors::metadata(object)$reduction_inputs[[reductionName]] <- list(
-        assay = assay, layer = assayName, features = rownames(attr(embedding, "rotation")),
+        altExp = altExp %||% "main", layer = assayName, features = rownames(attr(embedding, "rotation")),
         scale = scale, method = "scrapper::runPca"
     )
     verbose_message(paste0(
@@ -194,7 +190,8 @@ runMetabolicPCA <- function(
 #' @param data A SpatialExperiment or aligned Cardinal MSImagingExperiment.
 #' @param nComponents Integer specifying the number of principal components to
 #'   compute (default = 50).
-#' @param assay Primary (`main`) or alternative experiment name.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment
 #'   (default = `"scaled"`), read with `SummarizedExperiment::assay()`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
@@ -221,7 +218,7 @@ runMetabolicPCA <- function(
 #' @param reductionName Name for the parent object's
 #'   `SingleCellExperiment::reducedDim()` (default = `"SpatialPCA"`).
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default = TRUE).
+#'   message will be shown, else the message will be suppressed (default = TRUE).
 #'
 #' @return A SpatialExperiment with a new `colPair()` graph and `reducedDim()`
 #'   embedding. Expression assays are preserved.
@@ -254,7 +251,7 @@ runMetabolicPCA <- function(
 runSpatialGraphPCA <- function(
     data,
     nComponents = 50,
-    assay = "main",
+    altExp = NULL,
     assayName = "scaled",
     platform = "Visium",
     lambda = 0.5,
@@ -279,7 +276,7 @@ runSpatialGraphPCA <- function(
     }
     .validateFeatureCount(nComponents, "n_components")
 
-    assayMatrix <- .assayData(data, assay, assayName)
+    assayMatrix <- .assayData(data, altExp, assayName)
     if (.isDelayed(assayMatrix)) {
         # The graph-regularised eigenproblem uses dense products of this matrix.
         assayMatrix <- as.matrix(assayMatrix)
@@ -396,7 +393,7 @@ runSpatialGraphPCA <- function(
     loadings[[reductionName]] <- W
     S4Vectors::metadata(data)$reductionLoadings <- loadings
     S4Vectors::metadata(data)$reduction_inputs[[reductionName]] <- list(
-        assay = assay, layer = assayName, features = rownames(assayMatrix),
+        altExp = altExp %||% "main", layer = assayName, features = rownames(assayMatrix),
         observations = colnames(assayMatrix), lambda = lambda, neighbors = nNeighbors,
         graph = graphName, sample_separated = TRUE, method = "runSpatialGraphPCA"
     )

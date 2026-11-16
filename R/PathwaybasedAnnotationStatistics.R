@@ -1,5 +1,5 @@
 .annotationStatisticsInput <- function(
-    data, mzAssay, mzAssayName, pathwayAssay,
+    data, mzAltExp, mzAssayName, pathwayAltExp,
     pathwayAssayName, database, threshold,
     corrWeight, nWeight
 ) {
@@ -19,8 +19,8 @@
             call. = FALSE
         )
     }
-    expression <- .nativeExpression(data, mzAssay, mzAssayName)
-    pathways <- .nativeExpression(data, pathwayAssay, pathwayAssayName)
+    expression <- .nativeExpression(data, mzAltExp, mzAssayName)
+    pathways <- .nativeExpression(data, pathwayAltExp, pathwayAssayName)
     if (ncol(expression) < 3L) {
         stop("At least three paired pixels are required.", call. = FALSE)
     }
@@ -42,7 +42,7 @@
     )
     candidates <- .annotationStatisticsCandidates(
         data,
-        mzAssay,
+        mzAltExp,
         database$source_df
     )
     list(
@@ -51,8 +51,8 @@
     )
 }
 
-.annotationStatisticsCandidates <- function(object, assay, source) {
-    object <- .pathwayAnnotationObject(object, assay)
+.annotationStatisticsCandidates <- function(object, altExp, source) {
+    object <- .pathwayAnnotationObject(object, altExp)
     features <- .featureMetadata(object)
     current <- .storedData(object, "mz_annotation")
     compatible <- .storedData(object, "db_3")
@@ -65,7 +65,7 @@
         return(split(value$ramp_id, value$mz_name))
     }
     column <- intersect(
-        c("all_Ramp_IDs", "Ramp_IDs", "all_Isomers_IDs"),
+        c("all_Ramp_IDs", "ramp_ids", "Ramp_IDs", "all_Isomers_IDs"),
         names(features)
     )
     if (!length(column)) {
@@ -174,8 +174,7 @@
 #' Rank candidate metabolite annotations using paired pathway expression
 #'
 #' Pearson correlations are calculated directly between a selected m/z assay
-#' and pathway expression in altExp, aligned by pixel IDs. This replaces the
-#' former temporary Seurat assay and synthetic-mass Cardinal conversion.
+#' and pathway expression in `altExp`, aligned by pixel IDs.
 #'
 #' @details For each candidate, max_cor is the signed correlation of the
 #' pathway with largest absolute correlation; ties use pathway ID order.
@@ -202,8 +201,12 @@
 #' @param mzPpm Maximum ppm distance for a numeric m/z query (default 5).
 #'   Equally close features require an exact character feature ID.
 #' @param data A SingleCellExperiment or SpatialExperiment with paired altExp.
-#' @param mzAssay Primary experiment ("main") or alternative MSI experiment.
-#' @param pathwayAssay Alternative experiment containing pathway-level scores.
+#' @param mzAltExp Primary (`NULL` or `"main"`) or alternative MSI experiment
+#'   (default = `NULL`).
+#'   See [experimentAccess] for the experiment/matrix distinction.
+#' @param pathwayAltExp Alternative experiment containing pathway-level scores
+#'   (default = `"pathway"`).
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param mzAssayName Expression assay in the MSI experiment.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param pathwayAssayName Expression assay in the pathway experiment.
@@ -221,12 +224,12 @@
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
 #' index <- buildPathwayIndex(spamtp_example$database)
-#' spe <- createPathwayObject(spe, assay = "transcriptome", pathwayIndex = index)
+#' spe <- createPathwayObject(spe, altExp = "transcriptome", pathwayIndex = index)
 #' calculateSingleAnnotationStatistics(149.04445, spe,
 #'     database = spamtp_example$database
 #' )
 calculateSingleAnnotationStatistics <- function(
-    mz, data, mzAssay = "main", pathwayAssay = "pathway",
+    mz, data, mzAltExp = NULL, pathwayAltExp = "pathway",
     mzAssayName = "counts", pathwayAssayName = "pathwayScores", corrThreshold = 0,
     corrWeight = 1, nWeight = 1, database = NULL,
     databaseVersion = "latest", databaseSource = c("auto", "spamtpdb"),
@@ -237,7 +240,7 @@ calculateSingleAnnotationStatistics <- function(
         source = match.arg(databaseSource), localDir = databaseLocalDir
     )
     input <- .annotationStatisticsInput(
-        data, mzAssay, mzAssayName, pathwayAssay,
+        data, mzAltExp, mzAssayName, pathwayAltExp,
         pathwayAssayName, resources, corrThreshold, corrWeight, nWeight
     )
     if (length(mz) != 1L || is.na(mz)) stop("Supply one m/z query.", call. = FALSE)
@@ -247,7 +250,7 @@ calculateSingleAnnotationStatistics <- function(
             stop("mzPpm must be one finite non-negative number.", call. = FALSE)
         }
         masses <- .massValues(
-            .featureMetadata(data, mzAssay),
+            .featureMetadata(data, mzAltExp),
             rownames(input$expression)
         )
         distance <- abs(masses - mz) / mz * 1e6
@@ -281,7 +284,7 @@ calculateSingleAnnotationStatistics <- function(
 
 #' Rank annotations for all MSI features
 #'
-#' When `pathwayAssay` contains RaMP analytes rather than pathway scores,
+#' When `pathwayAltExp` contains RaMP analytes rather than pathway scores,
 #' createPathwayObject is reused to calculate scores in a temporary altExp.
 #' Set pathwayScores=TRUE to use an existing pathway-level assay directly.
 #' Input containers are never modified.
@@ -290,14 +293,15 @@ calculateSingleAnnotationStatistics <- function(
 #' columns are heuristic ranking measures, not calibrated identification
 #' p-values or biological-replicate inference.
 #' @inheritParams calculateSingleAnnotationStatistics
-#' @param pathwayAssay Alternative experiment of RaMP analytes, or pathway
-#'   scores when pathwayScores=TRUE.
-#' @param pathwayAssayName Input expression assay in pathway.assay.
+#' @param pathwayAltExp Alternative experiment of RaMP analytes, or pathway
+#'   scores when pathwayScores=TRUE (default = `"pathway"`).
+#'   See [experimentAccess] for the experiment/matrix distinction.
+#' @param pathwayAssayName Input expression assay in `pathwayAltExp`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param returnTop Return one best evaluable candidate per feature; FALSE
 #'   returns a named list of all candidate tables. Features without a score
 #' remain as NA rows in top results and NULL entries when no table is possible.
-#' @param pathwayScores Whether `pathwayAssay` already contains pathway scores.
+#' @param pathwayScores Whether `pathwayAltExp` already contains pathway scores.
 #' @return A data.frame preserving feature order and rowData, with ranked
 #'   annotation columns; or a named list when returnTop=FALSE.
 #' @inheritParams createPathwayAssay
@@ -306,14 +310,14 @@ calculateSingleAnnotationStatistics <- function(
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
 #' index <- buildPathwayIndex(spamtp_example$database)
-#' spe <- createPathwayObject(spe, assay = "transcriptome", pathwayIndex = index)
+#' spe <- createPathwayObject(spe, altExp = "transcriptome", pathwayIndex = index)
 #' result <- calculateAnnotationStatistics(spe,
 #'     pathwayAssayName = "pathwayScores",
 #'     pathwayScores = TRUE, pathwayIndex = index, database = spamtp_example$database
 #' )
 #' head(result)
 calculateAnnotationStatistics <- function(
-    data, mzAssay = "main", pathwayAssay = "pathway",
+    data, mzAltExp = NULL, pathwayAltExp = "pathway",
     mzAssayName = "counts", pathwayAssayName = "counts", returnTop = TRUE,
     corrThreshold = 0, corrWeight = 1, nWeight = 1,
     database = NULL, databaseVersion = "latest",
@@ -340,13 +344,13 @@ calculateAnnotationStatistics <- function(
         )
     }
     if (!pathwayScores) {
-        .nativeExpression(data, pathwayAssay, pathwayAssayName)
+        .nativeExpression(data, pathwayAltExp, pathwayAssayName)
         newName <- tail(make.unique(c(
             SingleCellExperiment::altExpNames(data),
             ".annotationPathways"
         )), 1L)
         data <- createPathwayObject(data,
-            assay = pathwayAssay, assayName = pathwayAssayName,
+            altExp = pathwayAltExp, assayName = pathwayAssayName,
             outputExperiment = newName, database = resources, databaseVersion = databaseVersion,
             databaseSource = source, databaseLocalDir = databaseLocalDir,
             pathwayIndex = pathwayIndex, geneMapping = match.arg(geneMapping),
@@ -354,11 +358,11 @@ calculateAnnotationStatistics <- function(
             geneReferenceVersion = geneReferenceVersion, geneReferenceLocalDir = geneReferenceLocalDir,
             organism = organism, duplicateGenes = match.arg(duplicateGenes)
         )
-        pathwayAssay <- newName
+        pathwayAltExp <- newName
         pathwayAssayName <- "pathwayScores"
     }
     input <- .annotationStatisticsInput(
-        data, mzAssay, mzAssayName, pathwayAssay,
+        data, mzAltExp, mzAssayName, pathwayAltExp,
         pathwayAssayName, resources, corrThreshold, corrWeight, nWeight
     )
     ids <- rownames(input$expression)
@@ -366,7 +370,7 @@ calculateAnnotationStatistics <- function(
         input = input,
         threshold = corrThreshold, corrWeight = corrWeight, nWeight = nWeight
     ), ids)
-    audit <- S4Vectors::metadata(.experimentForAssay(data, pathwayAssay))$pathway_mapping
+    audit <- S4Vectors::metadata(.experimentForAssay(data, pathwayAltExp))$pathway_mapping
     if (!is.null(pathwayIndex) && !is.null(audit) && !identical(audit$provenance, pathwayIndex$provenance)) {
         stop(
             "Stored pathway scores use a different pathway_index.",
@@ -388,7 +392,7 @@ calculateAnnotationStatistics <- function(
         }
         as.data.frame(table[which(is.finite(table$z_score))[1L], ])
     }))
-    metadata <- .featureMetadata(data, mzAssay)
+    metadata <- .featureMetadata(data, mzAltExp)
     metadata$mz_names <- ids
     metadata$mz <- .massValues(metadata, ids)
     # A repeated call must not create duplicate output column names.

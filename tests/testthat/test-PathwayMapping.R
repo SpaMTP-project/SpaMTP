@@ -43,15 +43,15 @@ test_that("shared membership and coverage are identical in Fisher and expression
     expect_equal(idx$conflicting_members$conflict, "RAMP_G_5")
     original <- f$object
     mapped <- createPathwayAssay(original,
-        analyteType = "genes", assay = "transcriptome",
+        analyteType = "genes", altExp = "transcriptome",
         assayName = "logcounts", outputExperiment = "gene_ids", pathwayIndex = idx
     )
     E <- .assayData(mapped, "gene_ids", "logcounts")
     expect_identical(rownames(E), c("RAMP_G_1", "RAMP_G_3", "RAMP_G_4"))
     expect_equal(as.matrix(E), `rownames<-`(log1p(f$expression), rownames(E)))
     expect_identical(SummarizedExperiment::assayNames(SingleCellExperiment::altExp(mapped, "gene_ids")), "logcounts")
-    direct <- createPathwayObject(original, assay = "transcriptome", assayName = "logcounts", pathwayIndex = idx)
-    indirect <- createPathwayObject(mapped, assay = "gene_ids", pathwayIndex = idx)
+    direct <- createPathwayObject(original, altExp = "transcriptome", assayName = "logcounts", pathwayIndex = idx)
+    indirect <- createPathwayObject(mapped, altExp = "gene_ids", pathwayIndex = idx)
     scores <- .assayData(direct, "pathway", "pathwayScores")
     expect_equal(scores, .assayData(indirect, "pathway", "pathwayScores"))
     expected <- as.numeric(scale(colSums(log1p(f$expression[1:2, ])) / sqrt(2)))
@@ -80,7 +80,7 @@ test_that("shared membership and coverage are identical in Fisher and expression
 
 test_that("symbol, previous symbol, stable ID and equivalent RaMP expression agree", {
     f <- pathwayClosureFixture()
-    expected <- createPathwayObject(f$object, assay = "transcriptome", pathwayIndex = f$index)
+    expected <- createPathwayObject(f$object, altExp = "transcriptome", pathwayIndex = f$index)
     for (ids in list(
         c("OLDA", "GENEB", "GENEC"), c("101", "102", "103"),
         c("RAMP_G_2", "RAMP_G_3", "RAMP_G_4")
@@ -89,7 +89,7 @@ test_that("symbol, previous symbol, stable ID and equivalent RaMP expression agr
         rna <- SingleCellExperiment::altExp(x, "transcriptome")
         rownames(rna) <- ids
         SingleCellExperiment::altExp(x, "transcriptome") <- rna
-        observed <- createPathwayObject(x, assay = "transcriptome", pathwayIndex = f$index)
+        observed <- createPathwayObject(x, altExp = "transcriptome", pathwayIndex = f$index)
         expect_equal(.assayData(observed, "pathway", "pathwayScores"), .assayData(expected, "pathway", "pathwayScores"))
     }
     x <- f$object
@@ -97,7 +97,7 @@ test_that("symbol, previous symbol, stable ID and equivalent RaMP expression agr
     rna <- rna[c(1, 1, 2, 3), ]
     rownames(rna) <- c("GENEA", "OLDA", "GENEB", "GENEC")
     SingleCellExperiment::altExp(x, "transcriptome") <- rna
-    duplicated <- createPathwayObject(x, assay = "transcriptome", pathwayIndex = f$index)
+    duplicated <- createPathwayObject(x, altExp = "transcriptome", pathwayIndex = f$index)
     expect_equal(.assayData(duplicated, "pathway", "pathwayScores"), .assayData(expected, "pathway", "pathwayScores"))
     SummarizedExperiment::assay(rna, "counts")[2, ] <- 3 * f$expression[1, ]
     SingleCellExperiment::altExp(x, "transcriptome") <- rna
@@ -109,10 +109,10 @@ test_that("symbol, previous symbol, stable ID and equivalent RaMP expression agr
 test_that("named plots use score-object members and reject ambiguous display names", {
     skip_if_not_installed("scater")
     f <- pathwayClosureFixture()
-    object <- createPathwayObject(f$object, assay = "transcriptome", pathwayIndex = f$index)
+    object <- createPathwayObject(f$object, altExp = "transcriptome", pathwayIndex = f$index)
     expected <- .assayData(object, "pathway", "pathwayScores")
-    reduced <- plotPathways(c("P1", "P2"), f$object, assay = "transcriptome", pathwayIndex = f$index)
-    spatial <- plotPathwaysSpatially(c("P1", "P2"), f$object, assay = "transcriptome", pathwayIndex = f$index)
+    reduced <- plotPathways(c("P1", "P2"), f$object, altExp = "transcriptome", pathwayIndex = f$index)
+    spatial <- plotPathwaysSpatially(c("P1", "P2"), f$object, altExp = "transcriptome", pathwayIndex = f$index)
     for (id in c("P1", "P2")) expect_identical(spatial[[id]]$data$score, unname(expected[id, ]))
     for (plots in list(reduced, spatial)) {
         expect_identical(attr(plots, "pathway_coverage")$used_size, c(2L, 2L))
@@ -122,7 +122,7 @@ test_that("named plots use score-object members and reject ambiguous display nam
             expect_true(length(ggplot2::ggplot_build(plots[[id]])$data) > 0)
         }
     }
-    expect_error(plotPathways("shared name", f$object, assay = "transcriptome", pathwayIndex = f$index), "ambiguous")
+    expect_error(plotPathways("shared name", f$object, altExp = "transcriptome", pathwayIndex = f$index), "ambiguous")
 })
 
 test_that("coverage records zero overlap and size exclusions without changing the universe", {
@@ -133,21 +133,21 @@ test_that("coverage records zero overlap and size exclusions without changing th
     )
     expect_equal(result$p_val[result$pathwayRampId == "P1"], 1)
     expect_equal(result$background_analytes_number, c(3L, 3L))
-    scored <- createPathwayObject(f$object, assay = "transcriptome", pathwayIndex = f$index, removeNans = FALSE)
+    scored <- createPathwayObject(f$object, altExp = "transcriptome", pathwayIndex = f$index, removeNans = FALSE)
     expect_true(all(is.na(.assayData(scored, "pathway", "pathwayScores")["unmeasured", ])))
     expect_error(createPathwayObject(f$object,
-        assay = "transcriptome", pathwayIndex = f$index,
+        altExp = "transcriptome", pathwayIndex = f$index,
         minPathSize = 3
     ), "No pathways")
     changed <- f$database
     changed$analytehaspathway$pathwayRampId[1] <- "P2"
     expect_error(createPathwayObject(f$object,
-        assay = "transcriptome", database = changed,
+        altExp = "transcriptome", database = changed,
         pathwayIndex = f$index
     ), "does not match")
     x <- f$object
     S4Vectors::metadata(x)$SpaMTPData <- list(organism = "Mus musculus")
-    expect_error(createPathwayObject(x, assay = "transcriptome", pathwayIndex = f$index), "species")
+    expect_error(createPathwayObject(x, altExp = "transcriptome", pathwayIndex = f$index), "species")
 })
 
 test_that("GESECA receives canonical expression and pathway IDs instead of display names", {

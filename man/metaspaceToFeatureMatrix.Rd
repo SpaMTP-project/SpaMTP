@@ -13,7 +13,7 @@ metaspaceToFeatureMatrix(metaspaceData, transform = FALSE, verbose = TRUE)
 flattening (e.g., to align coordinate systems) (default = FALSE).}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default = TRUE).}
+message will be shown, else the message will be suppressed (default = TRUE).}
 }
 \value{
 A numeric matrix where rows are molecular features (m/z) and columns

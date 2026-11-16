@@ -43,7 +43,7 @@ test_that("region order and association anchors do not depend on collation", {
             c("ACB", "cc", "CP", "OT")
         )
         expect_identical(
-            unique(r$region_analysis$modalities[[n]]$markers$DEMs$cluster),
+            unique(r$region_analysis$modalities[[n]]$markers$DEMs$group),
             c("ACB", "cc", "CP", "OT")
         )
     }
@@ -157,7 +157,7 @@ test_that("region extensions preserve replicate contrasts and are independent of
         actual <- renamed$region_analysis$modalities[[n]]$tables[["甲 <script>"]]
         expected <- r$region_analysis$modalities[[n]]$tables$core
         actual <- actual[match(expected$feature, actual$feature), ]
-        fields <- setdiff(names(expected), "cluster")
+        fields <- setdiff(names(expected), c("group", "cluster"))
         expect_equal(actual[, fields], expected[, fields], ignore_attr = TRUE)
     }
     p <- .wf_explorer_payload(r, points = 8, features = 3, rows = 4)

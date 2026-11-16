@@ -4,7 +4,7 @@ d3 7.9.0 (inst/vendor/d3/d3.min.js)
 Copyright 2010-2023 Mike Bostock
 Licensed under the ISC license. The full notice is in inst/vendor/d3/LICENSE.
 
-Bundled data and correction metadata
+Bundled data and calibration metadata
 
 The small real-tissue demonstrators are derived from the source resources
 documented in help("vignetteData"), with their original authors and studies
@@ -17,12 +17,3 @@ Transcriptomes and Metabolomes in Tissues, version 1:
 https://doi.org/10.17632/w7nw4km7xd.1.
 The source dataset's licence is CC BY-NC 3.0:
 https://creativecommons.org/licenses/by-nc/3.0/.
-
-AI-assisted development
-
-OpenAI Codex and Anthropic Claude (Opus 5.5) assisted with code, regression
-tests, vignette revisions and interactive-viewer development in the 0.99.17
-Bioconductor revision. Git history records the scope of the changes.
-Maintainers remain responsible for reviewing the contribution, its reliability
-and its maintenance. AI tools are not listed as package authors.
-The repository commit also records the assistance with Assisted-by trailers.

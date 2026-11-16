@@ -7,7 +7,7 @@
 visualisePathways(
   object,
   pathwayDf,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   minN = 3,
   pValThreshold = 0.1,
@@ -28,8 +28,9 @@ visualisePathways(
 \item{pathwayDf}{Dataframe containing the pathway enrichment results (output
 from SpaMTP::fishersPathwayAnalysis function).}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment name. The default
-is \code{"main"} for the primary experiment.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment name
+(default = \code{NULL} for the primary experiment).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{assayName}{Expression assay name within the selected experiment
 (default = \code{"counts"}), read with \code{SummarizedExperiment::assay()}.
@@ -82,7 +83,7 @@ enrichment <- fishersPathwayAnalysis(list(metabolites = c("RAMP_C_1", "RAMP_C_2"
     pathwayAllInfo = TRUE, verbose = FALSE
 )
 visualisePathways(spe, enrichment,
-    assay = "main", minN = 1,
+    altExp = NULL, minN = 1,
     pValThreshold = 1, database = spamtp_example$database, verbose = FALSE
 )
 }

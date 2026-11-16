@@ -1,8 +1,8 @@
 .wf_structure_config <- function(config, clusters) {
     defaults <- list(
         spatial = TRUE, primary = "pca", neighbors = 6L, lambda = 0.5,
-        platform = "Visium", reference = NULL, k_grid = clusters,
-        stability_blocks = 6L, umap = TRUE
+        platform = "Visium", reference = NULL, kGrid = clusters,
+        stabilityBlocks = 6L, umap = TRUE
     )
     if (!is.list(config) || length(setdiff(names(config), names(defaults)))) {
         stop("Unknown structure settings.", call. = FALSE)
@@ -18,12 +18,12 @@
     }
     .wf_number(config$neighbors, "structure neighbors", 1, TRUE)
     .wf_number(config$lambda, "structure lambda", 0)
-    .wf_number(config$stability_blocks, "stability_blocks", 0, TRUE)
-    if (length(config$k_grid) && (!is.numeric(config$k_grid) || anyNA(config$k_grid) ||
-        any(config$k_grid < 2 | config$k_grid != floor(config$k_grid)))) {
-        stop("Invalid k_grid.", call. = FALSE)
+    .wf_number(config$stabilityBlocks, "stabilityBlocks", 0, TRUE)
+    if (length(config$kGrid) && (!is.numeric(config$kGrid) || anyNA(config$kGrid) ||
+        any(config$kGrid < 2 | config$kGrid != floor(config$kGrid)))) {
+        stop("Invalid kGrid.", call. = FALSE)
     }
-    config$k_grid <- sort(unique(c(config$k_grid, clusters)))
+    config$kGrid <- sort(unique(c(config$kGrid, clusters)))
     config
 }
 
@@ -123,7 +123,7 @@
     }
     blocks <- .nativeSpatialBlocks(
         object,
-        config$stability_blocks,
+        config$stabilityBlocks,
         result$settings$seed
     )
     omissions <- unique(stats::na.omit(blocks))
@@ -143,8 +143,8 @@
         rownames(display) <- rownames(z)
         representation$display <- display
         representation$display_method <- if (config$umap && nrow(z) >= 30L && ncol(z) > 1L) "UMAP" else "PCA display"
-        k_grid <- config$k_grid[config$k_grid < nrow(unique(z))]
-        fits <- lapply(k_grid, function(k) {
+        kGrid <- config$kGrid[config$kGrid < nrow(unique(z))]
+        fits <- lapply(kGrid, function(k) {
             label <- .wf_native_cluster(z, k, result$settings$seed)
             silhouette <- bluster::approxSilhouette(z, factor(label))$width
             ari <- NA_real_
@@ -191,7 +191,7 @@
             )
         })
         labels <- list()
-        labels[as.character(k_grid)] <- lapply(fits, `[[`, "label")
+        labels[as.character(kGrid)] <- lapply(fits, `[[`, "label")
         list(representation = representation, labels = labels, fits = fits)
     }, names(representations), representations)
     representations <- lapply(evaluated, `[[`, "representation")

@@ -10,7 +10,7 @@ tmmNormalize(
   refIdent,
   normalizationType = "CPM",
   cpmScaleFactor = 1e+06,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts"
 )
 }
@@ -33,7 +33,8 @@ Normalization, respectively (default = "CPM").}
 pixel/spot level normalization. Following normalization the total intensity
 value across each pixel will equal this value (default = 1e6).}
 
-\item{assay}{Primary (\code{main}) or alternative experiment name.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name within the selected experiment.
 See \link{experimentAccess} for the experiment/matrix distinction.}

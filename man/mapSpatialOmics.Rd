@@ -8,16 +8,16 @@ mapSpatialOmics(
   smData,
   stData,
   stHires = FALSE,
-  smAssay = "main",
-  stAssay = "main",
+  smAltExp = NULL,
+  stAltExp = NULL,
   smPixelWidth = NULL,
   overlapThreshold = 0.2,
   annotations = TRUE,
   addMetadata = TRUE,
   mergeUniqueMetadata = TRUE,
   mapData = FALSE,
-  newSptAssay = "transcriptome",
-  newSpmAssay = "main",
+  newStAltExp = "transcriptome",
+  newSmName = NULL,
   verbose = FALSE,
   stRadius = NULL,
   stPolygons = NULL,
@@ -29,9 +29,10 @@ mapSpatialOmics(
 
 \item{stHires}{Use point-in-pixel mapping for high-resolution target cells.}
 
-\item{smAssay, stAssay}{Primary (\code{"main"}) or alternative experiment names
-in the source and target containers; see \link{experimentAccess}. These select
-modalities, not individual expression matrices.}
+\item{smAltExp, stAltExp}{Alternative experiment names in the source and
+target containers, or \code{NULL} (default) / \code{"main"} for the primary
+experiments; see \link{experimentAccess}. These select modalities, not
+individual expression matrices.}
 
 \item{smPixelWidth}{Square MSI pixel width in coordinate units. NULL
 estimates the median positive nearest-neighbour distance within samples.}
@@ -46,16 +47,20 @@ estimates the median positive nearest-neighbour distance within samples.}
 
 \item{mapData}{Map all source assays; FALSE maps counts only.}
 
-\item{newSptAssay}{Name of the transcriptome alternative experiment.}
+\item{newStAltExp}{Name of the transcriptome alternative experiment in the
+returned object (default = \code{"transcriptome"}).}
 
-\item{newSpmAssay}{Name of the primary metabolomics experiment.}
+\item{newSmName}{Optional name stored in
+\code{SingleCellExperiment::mainExpName()} on the returned object (default =
+\code{NULL}).}
 
 \item{verbose}{Show progress messages.}
 
 \item{stRadius}{Target spot radius, scalar or one per target pixel, in
-spatial coordinate units; alternatively supply ST.polygons.}
+spatial coordinate units; alternatively supply \code{stPolygons}.}
 
-\item{stPolygons}{An sf polygon object with a cell column matching ST.data.}
+\item{stPolygons}{An \code{sf} polygon object with a \code{cell} column matching
+\code{stData}.}
 
 \item{dropUnmapped}{Remove targets without matching MSI pixels. FALSE keeps
 zero-filled intensities and marks these pixels with mapped = FALSE.}
@@ -76,7 +81,7 @@ data(spamtp_example)
 spe <- spamtp_example$experiment
 mapped <- mapSpatialOmics(spe, spe,
     stHires = TRUE, smPixelWidth = 1,
-    stAssay = "transcriptome"
+    stAltExp = "transcriptome"
 )
 table(mapped$mapped)
 }

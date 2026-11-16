@@ -17,10 +17,10 @@
             )
         }
         if (key == "mzs") {
-            value <- suppressWarnings(as.numeric(sub(
+            value <- .parseNumeric(sub(
                 "^mz[-_]", "", trimws(as.character(value)),
                 ignore.case = TRUE
-            )))
+            ))
             if (any(!is.finite(value) | value <= 0)) {
                 stop(label, "$mzs must contain positive finite masses, optionally prefixed by mz- or mz_.",
                     call. = FALSE
@@ -115,30 +115,30 @@
             verbose
         )
         if (is.null(args$db) && is.null(args$index)) args$db <- resources$chem_props
-        annotations <- do.call(annotateTable, c(list(
+        annotations <- .normalise_candidate_columns(do.call(annotateTable, c(list(
             mzDf = data.frame(row_id = seq_along(masses), mz = masses),
             verbose = verbose
-        ), args))
+        ), args)))
         # The current engine can also wrap legacy chemical databases without RaMP
         # IDs. Use source identifiers only for rows lacking a current RaMP ID.
-        expanded <- .expand_annotation_column(annotations, "Ramp_IDs")
-        expanded$Ramp_IDs <- toupper(expanded$Ramp_IDs)
-        expanded <- expanded[expanded$Ramp_IDs %in% known_ids &
-            grepl("^RAMP_C_", expanded$Ramp_IDs), , drop = FALSE]
+        expanded <- .expand_annotation_column(annotations, "ramp_ids")
+        expanded$ramp_ids <- toupper(expanded$ramp_ids)
+        expanded <- expanded[expanded$ramp_ids %in% known_ids &
+            grepl("^RAMP_C_", expanded$ramp_ids), , drop = FALSE]
         mz_map <- data.frame(
-            input = expanded$observed_mz, rampId = expanded$Ramp_IDs,
-            adduct = expanded$Adduct
+            input = expanded$observed_mz, rampId = expanded$ramp_ids,
+            adduct = expanded$adduct
         )
-        legacy <- annotations[is.na(annotations$Ramp_IDs) |
-            !nzchar(trimws(annotations$Ramp_IDs)), , drop = FALSE]
+        legacy <- annotations[is.na(annotations$ramp_ids) |
+            !nzchar(trimws(annotations$ramp_ids)), , drop = FALSE]
         if (nrow(legacy)) {
-            legacy <- .expand_annotation_column(legacy, "Isomers_IDs")
-            mapping <- .fisher_map_ids(legacy$Isomers_IDs, "C", source, known_ids)
-            legacy$input <- tolower(legacy$Isomers_IDs)
+            legacy <- .expand_annotation_column(legacy, "isomer_ids")
+            mapping <- .fisher_map_ids(legacy$isomer_ids, "C", source, known_ids)
+            legacy$input <- tolower(legacy$isomer_ids)
             legacy <- merge(legacy, mapping, by = "input")
             mz_map <- rbind(mz_map, data.frame(
                 input = legacy$observed_mz,
-                rampId = legacy$rampId, adduct = legacy$Adduct
+                rampId = legacy$rampId, adduct = legacy$adduct
             ))
         }
     }

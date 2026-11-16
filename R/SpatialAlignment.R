@@ -21,8 +21,8 @@
 #'   transformation matrix; a list containing `aligned_coordinates`,
 #'   `coordinates`, `transformation`, or `matrix`; a CSV/TSV/RDS/JSON file; or a
 #'   SMINT output directory containing `aligned_coordinates.csv` and optionally
-#'   `transformation.json`. Coordinate columns produced by the existing SpaMTP
-#'   and SMINT notebooks (`x_transformed`, `x_new`, and `x_final`, with their y
+#'   `transformation.json`. Standard coordinate columns exported by SpaMTP and
+#'   SMINT (`x_transformed`, `x_new`, and `x_final`, with their y
 #'   counterparts) are detected automatically.
 #' @param method Alignment method used when `alignment` is `NULL`. `"affine"`
 #'   estimates a six-degree-of-freedom transformation from paired landmarks in
@@ -40,12 +40,12 @@
 #'   ST landmarks must use the target coordinate system after any
 #'   `stScaleFactor` has been applied.
 #' @param landmarkOrder Coordinate-column order in both landmark inputs.
-#'   `"xy"` is the R/SpaMTP convention. Use `"yx"` for row-column arrays saved
-#'   by the notebook's point annotator.
+#'   `"xy"` is the R/SpaMTP convention. Use `"yx"` for row-column point-annotator
+#'   arrays.
 #' @param smLandmarkSpace Whether SM landmarks use the `"original"` FOV
 #'   coordinates or the `"preprocessed"` coordinates after source scaling,
-#'   rotation, reflection, translation, and origin adjustment. Point-annotator
-#'   landmarks made from the rasterized notebook output are preprocessed.
+#'   rotation, reflection, translation, and origin adjustment. Landmarks placed
+#'   on rasterized preprocessed images use `"preprocessed"`.
 #' @param coordinateColumns Optional names or integer positions of the x and y
 #'   columns in a precomputed coordinate table.
 #' @param cellColumn Optional name or integer position of the cell/spot ID
@@ -55,9 +55,8 @@
 #'   numeric value or a scale-factor name such as `"hires"` or `"lowres"` for
 #'   Visium images. `NULL` uses full-resolution coordinates.
 #' @param sourceScale Numeric scalar or x-y vector applied to moving
-#'   coordinates
-#'   before fitting. This reproduces the initial SM scaling step in the SMINT
-#'   notebooks.
+#'   coordinates before fitting (for example, to match initial pre-registration
+#'   SM coordinate scaling).
 #' @param sourceRotate Counter-clockwise rotation in degrees, around the
 #'   origin,
 #'   applied after scaling.
@@ -426,8 +425,8 @@ applySpatialAlignment <- function(
         coordinates$cell <- cells
     }
     coordinates <- coordinates[, c("x", "y", "cell"), drop = FALSE]
-    coordinates$x <- suppressWarnings(as.numeric(coordinates$x))
-    coordinates$y <- suppressWarnings(as.numeric(coordinates$y))
+    coordinates$x <- .parseNumeric(coordinates$x)
+    coordinates$y <- .parseNumeric(coordinates$y)
     coordinates$cell <- as.character(coordinates$cell)
     if (any(!is.finite(as.matrix(coordinates[, c("x", "y"), drop = FALSE])))) {
         stop(
@@ -506,7 +505,7 @@ applySpatialAlignment <- function(
         )
     }
     if (identical(mode, "numeric")) {
-        value <- suppressWarnings(as.numeric(value))
+        value <- .parseNumeric(value)
         if (any(!is.finite(value))) {
             stop(
                 "`",
@@ -799,10 +798,19 @@ applySpatialAlignment <- function(
     if (is.data.frame(x)) {
         return(FALSE)
     }
-    candidate <- suppressWarnings(try(.sa_matrix(x), silent = TRUE))
-    !inherits(candidate, "try-error") &&
-        (identical(dim(candidate), c(2L, 3L)) || identical(dim(candidate), c(3L, 3L))) &&
-        all(is.finite(candidate))
+    if (is.list(x)) {
+        if (!is.null(x$matrix)) x <- x$matrix
+        if (is.list(x) && length(x) %in% c(2L, 3L) &&
+            all(vapply(x, function(row) {
+                is.numeric(row) && !is.complex(row) && length(row) == 3L
+            }, logical(1)))) {
+            x <- do.call(rbind, x)
+        }
+    }
+    (is.matrix(x) || inherits(x, "Matrix")) &&
+        is.numeric(x) && !is.complex(x) &&
+        (identical(dim(x), c(2L, 3L)) || identical(dim(x), c(3L, 3L))) &&
+        all(is.finite(as.matrix(x)))
 }
 
 
@@ -854,7 +862,7 @@ applySpatialAlignment <- function(
     }
 
     xy <- coordinates[, coordinateColumns, drop = FALSE]
-    xy[] <- lapply(xy, function(value) suppressWarnings(as.numeric(value)))
+    xy[] <- lapply(xy, .parseNumeric)
     if (any(!is.finite(as.matrix(xy)))) {
         stop(
             "Precomputed aligned coordinates contain non-finite values.",

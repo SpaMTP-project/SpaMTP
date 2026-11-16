@@ -58,13 +58,13 @@ methods::setGeneric(
     rowData <- as.data.frame(rowData)
     for (column in c("mz", "raw_mz")) {
         if (column %in% colnames(rowData)) {
-            values <- suppressWarnings(as.numeric(rowData[[column]]))
+            values <- .parseNumeric(rowData[[column]])
             if (length(values) && all(is.finite(values))) {
                 return(values)
             }
         }
     }
-    values <- suppressWarnings(as.numeric(sub("^mz-", "", featureNames)))
+    values <- .parseNumeric(sub("^mz-", "", featureNames))
     if (!length(values) || any(!is.finite(values))) {
         stop(
             "Feature m/z values must be stored in `rowData(x)$mz`, ",
@@ -563,7 +563,7 @@ methods::setGeneric(
         probability <- as.numeric(sub("^q", "", cutoff)) / 100
         return(as.numeric(stats::quantile(values, probability, na.rm = TRUE)))
     }
-    cutoff <- suppressWarnings(as.numeric(cutoff))
+    cutoff <- .parseNumeric(cutoff)
     if (!is.finite(cutoff)) default else cutoff
 }
 

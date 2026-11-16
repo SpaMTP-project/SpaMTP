@@ -7,7 +7,7 @@
 searchAnnotations(
   data,
   metabolite,
-  assay = "main",
+  altExp = NULL,
   searchExact = FALSE,
   columnName = "all_IsomerNames"
 )
@@ -18,8 +18,9 @@ searchAnnotations(
 \item{metabolite}{One literal, case-insensitive metabolite search term.
 Punctuation is matched as text, not as a regular expression.}
 
-\item{assay}{Primary or alternative experiment containing the annotated
-m/z metadata. Defaults to \code{"main"}.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment
+containing the annotated m/z metadata. Defaults to \code{NULL}. See
+\link{experimentAccess}.}
 
 \item{searchExact}{Boolean value defining if to only return m/z values which
 contain the exact match to the metabolite search term (default = FALSE).}

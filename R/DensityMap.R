@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 #' Export an interactive spatial detection-density viewer
 #'
 #' Select a mass in the spectrum or feature selector to inspect the spatial
@@ -10,7 +8,8 @@
 #' accompanying `density_map_files` directory work offline; keep them together
 #' when copying the viewer.
 #' @param object A SpatialExperiment or aligned Cardinal experiment.
-#' @param assay Primary or alternative experiment.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Non-negative intensity assay. See [experimentAccess] for
 #'   the experiment/matrix distinction.
 #' @param folder Output directory. Defaults to the session's temporary
@@ -31,12 +30,12 @@
 #' basename(viewer)
 #' unlink(folder, recursive = TRUE)
 densityMap <- function(
-    object, assay = "main", assayName = "counts",
+    object, altExp = NULL, assayName = "counts",
     folder = tempdir(), sampleId = NULL, ...
 ) {
     if (length(list(...))) stop("Unused densityMap arguments.", call. = FALSE)
     object <- .nativeSingleSample(object, sampleId)
-    payload <- .densityMapData(object, assay, assayName)
+    payload <- .densityMapData(object, altExp, assayName)
     spectrum <- .densityMapSpectrum(payload)
     script <- readLines(system.file("htmlwidgets", "density-map.js",
         package = "SpaMTP"
@@ -65,10 +64,10 @@ densityMap <- function(
     invisible(output)
 }
 
-.densityMapData <- function(object, assay, assayName) {
-    expression <- .nativeExpression(object, assay, assayName)
+.densityMapData <- function(object, altExp, assayName) {
+    expression <- .nativeExpression(object, altExp, assayName)
     if (!nrow(expression)) stop("No features to export.", call. = FALSE)
-    annotated <- .featureMetadata(object, assay)
+    annotated <- .featureMetadata(object, altExp)
     masses <- .massValues(annotated, rownames(expression))
     coordinates <- .nativeCoordinates(object)[, c("x", "y"), drop = FALSE]
     locations <- lapply(seq_len(nrow(expression)), function(i) {

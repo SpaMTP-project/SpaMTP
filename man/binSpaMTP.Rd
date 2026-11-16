@@ -12,7 +12,7 @@ binSpaMTP(
   data,
   resolution,
   units = "ppm",
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   method = c("sum", "mean", "max", "min"),
   returnOnlyMtx = FALSE
@@ -22,7 +22,7 @@ binSpaMTP(
   data,
   resolution,
   units = "ppm",
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   method = c("sum", "mean", "max", "min"),
   returnOnlyMtx = FALSE
@@ -32,7 +32,7 @@ binSpaMTP(
   data,
   resolution,
   units = "ppm",
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   method = c("sum", "mean", "max", "min"),
   returnOnlyMtx = FALSE
@@ -42,7 +42,7 @@ binSpaMTP(
   data,
   resolution,
   units = "ppm",
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   method = c("sum", "mean", "max", "min"),
   returnOnlyMtx = FALSE
@@ -52,7 +52,7 @@ binSpaMTP(
   data,
   resolution,
   units = "ppm",
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   method = c("sum", "mean", "max", "min"),
   returnOnlyMtx = FALSE
@@ -66,8 +66,9 @@ binSpaMTP(
 
 \item{units}{Resolution units, either \code{"ppm"} or \code{"mz"}.}
 
-\item{assay}{Primary MSI experiment name; alternative modalities cannot be
-binned.}
+\item{altExp}{Experiment selector (\code{NULL} or \code{"main"} for the primary MSI
+experiment; alternative modalities cannot be binned). See
+\link{experimentAccess}.}
 
 \item{assayName}{Matrix layer or SpatialExperiment assay to bin.
 See \link{experimentAccess} for the experiment/matrix distinction.}
@@ -91,5 +92,8 @@ Thus sum binning conserves each pixel's total intensity. Cardinal input
 uses Cardinal's reference-window binning convention instead.
 }
 \examples{
-methods::showMethods("binSpaMTP")
+data(spamtp_example)
+spe <- spamtp_example$experiment
+binned <- binSpaMTP(spe, resolution = 100, units = "ppm")
+dim(binned)
 }

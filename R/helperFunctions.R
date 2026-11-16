@@ -2,7 +2,7 @@
 #'
 #' @param messageText Character string containing the message being shown
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the messsage will be suppressed (default =
+#'   message will be shown, else the messsage will be suppressed (default =
 #'   TRUE).
 #' @noRd
 #' @noRd
@@ -31,10 +31,10 @@ verbose_message <- function(messageText, verbose) {
 
 #' Locale-independent order of character labels
 #'
-#' sort(), order(), table() and factor() follow the collation locale, and
-#' R CMD build and check run with LC_COLLATE=C, so the same labels can sort
-#' differently on different machines. Case-insensitive radix order is the same
-#' everywhere and matches English collation for plain ASCII labels.
+#' sort(), order(), table() and factor() follow the collation locale, so
+#' locales such as LC_COLLATE=C can sort the same labels differently across
+#' platforms. Case-insensitive radix order is the same everywhere and matches
+#' English collation for plain ASCII labels.
 #'
 #' @param x Character vector of labels.
 #' @return .labelOrder returns an ordering permutation of x; .sortLabels

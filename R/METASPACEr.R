@@ -426,7 +426,7 @@ getMetaspace <- function(
 #' @param transform Logical. If TRUE, transposes each image matrix before
 #'   flattening (e.g., to align coordinate systems) (default = FALSE).
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default = TRUE).
+#'   message will be shown, else the message will be suppressed (default = TRUE).
 #'
 #' @return A numeric matrix where rows are molecular features (m/z) and columns
 #'   are spatial pixels (named 'x_y'). Missing images are omitted with a warning;
@@ -533,10 +533,10 @@ metaspaceToFeatureMatrix <- function(
 #'   NULL).
 #' @param relative Logical, if TRUE, normalizes pixel intensities (0-1 range)
 #'   (default = FALSE).
-#' @param transform Boolean specifiying whether to transform/flip the image
+#' @param transform Boolean specifying whether to transform/flip the image
 #'   (default = FALSE).
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default = TRUE).
+#'   message will be shown, else the message will be suppressed (default = TRUE).
 #' @param returnType Output container; only `"SpatialExperiment"` is supported.
 #' @inheritParams getMetaspace
 #'

@@ -12,7 +12,7 @@ runDE(
   runName,
   foldChangeThreshold,
   annotationColumn,
-  assay,
+  altExp = NULL,
   returnIndividual = FALSE,
   verbose = TRUE
 )
@@ -40,15 +40,16 @@ passed as \code{log2(foldChangeThreshold)} to \code{limma::treat()}. For example
 \item{annotationColumn}{Column in the selected experiment's \code{rowData()}
 containing feature annotations, or NULL to omit annotations.}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment name in \code{data}.
-Pooled expression is always read from \code{counts(pooledData)}.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment name in
+\code{data}. Pooled expression is always read from \code{counts(pooledData)}.
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{returnIndividual}{Boolean value defining whether to return a list of
 individual edgeR objects for each designated ident. If FALSE, one merged
 edgeR object will be returned (default = FALSE).}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default = TRUE).}
+message will be shown, else the message will be suppressed (default = TRUE).}
 }
 \value{
 A modified edgeR object which contains the relative pseudo-bulking
@@ -69,13 +70,13 @@ data(spamtp_example)
 spe <- spamtp_example$experiment
 # Random pools are technical subdivisions of pixels.
 pooled <- runPooling(spe,
-    idents = "region", n = 3, assay = "main",
+    idents = "region", n = 3, altExp = NULL,
     assayName = "counts", verbose = FALSE
 )
 result <- runDE(pooled, spe,
     ident = "region", outputDir = NULL,
     runName = "example", foldChangeThreshold = 1.2,
-    annotationColumn = "all_IsomerNames", assay = "main", verbose = FALSE
+    annotationColumn = "all_IsomerNames", altExp = NULL, verbose = FALSE
 )
 head(result$DEMs)
 }

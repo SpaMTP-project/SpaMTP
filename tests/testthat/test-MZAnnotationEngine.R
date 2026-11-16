@@ -34,7 +34,7 @@ test_that("2HG positive adduct masses use explicit ion masses", {
 
     result <- queryMZAnnotationIndex(unname(actual[names(expected)]), index, ppm = 0)
     expect_equal(nrow(result), 4)
-    expect_true(all(result$ppm == 0))
+    expect_true(all(result$ppm_error == 0))
 })
 
 test_that("exchangeable proton bounds prune impossible ion states", {

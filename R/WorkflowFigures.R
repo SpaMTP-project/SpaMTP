@@ -193,8 +193,8 @@
         m <- result$region_analysis$modalities[[name]]$markers
         if (!identical(m$status, "completed")) next
         tab <- m$DEMs
-        top <- do.call(rbind, lapply(split(tab, tab$cluster), function(t) {
-            head(t[order(-t$mean_auc, t$gene), , drop = FALSE], 3)
+        top <- do.call(rbind, lapply(split(tab, tab$group), function(t) {
+            head(t[order(-t$mean_auc, t$feature), , drop = FALSE], 3)
         }))
         heat <- demsHeatmap(m,
             n = 3, onlyPos = TRUE, logFCThreshold = 0,
@@ -209,15 +209,15 @@
                 "\u2014 demsHeatmap(): top three positive markers per eligible region, ranked by mean pairwise AUC. Colour is row-scaled mean workflow expression. The displayed features and exact unscaled matrix are recorded in the marker results."
             )
         )
-        features <- unique(top$gene)
+        features <- unique(top$feature)
         means <- m$expression[features, , drop = FALSE]
         z <- t(scale(t(means)))
         z[!is.finite(z)] <- 0
         frame <- do.call(rbind, lapply(seq_len(ncol(means)), function(i) {
-            t <- tab[tab$cluster == colnames(means)[i], ]
+            t <- tab[tab$group == colnames(means)[i], ]
             data.frame(
                 feature = features, region = colnames(means)[i], z = z[, i],
-                detection = t$detected_region[match(features, t$gene)]
+                detection = t$detected_region[match(features, t$feature)]
             )
         }))
         frame$feature <- factor(frame$feature, levels = rev(features))
@@ -248,8 +248,8 @@
         )
         stable <- top[is.finite(top$cohen_min_block) & is.finite(top$cohen_max_block) & is.finite(top$mean_cohen), ]
         if (nrow(stable)) {
-            stable$label <- factor(paste(stable$cluster, stable$gene, sep = " | "),
-                levels = rev(unique(paste(stable$cluster, stable$gene, sep = " | ")))
+            stable$label <- factor(paste(stable$group, stable$feature, sep = " | "),
+                levels = rev(unique(paste(stable$group, stable$feature, sep = " | ")))
             )
             plots[[paste0("markers_stability_", name)]] <- .wf_figure(
                 ggplot2::ggplot(
@@ -282,21 +282,21 @@
         }
         if (spatial) {
             chosen <- vapply(
-                split(tab, tab$cluster),
-                function(t) t$gene[order(-t$mean_auc, t$gene)[1]],
+                split(tab, tab$group),
+                function(t) t$feature[order(-t$mean_auc, t$feature)[1]],
                 character(1)
             )
             chosen <- unique(chosen)
             panel <- if (nrow(images)) {
                 spatialMZPlot(obj[, idx],
                     mzs = chosen,
-                    assay = result$settings$assay_names[[name]], assayName = "workflow", images = unique(images$image_id),
+                    altExp = result$settings$assay_names[[name]], assayName = "workflow", images = unique(images$image_id),
                     combine = FALSE, ptSizeFactor = point_size, imageAlpha = .6,
                     minCutoff = "q02", maxCutoff = "q98", keepScale = "none"
                 )
             } else {
                 imageMZPlot(obj[, idx],
-                    mzs = chosen, assay = result$settings$assay_names[[name]],
+                    mzs = chosen, altExp = result$settings$assay_names[[name]],
                     assayName = "workflow", combine = FALSE, darkBackground = FALSE, size = point_size,
                     cols = c("#eef0f1", "#714068"), minCutoff = "q02", maxCutoff = "q98", scale = "none"
                 )
@@ -536,7 +536,7 @@
 #'         transcriptome = list(type = "transcriptomics", layer = "logcounts")
 #'     ),
 #'     npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
-#'     structure = list(spatial = FALSE, umap = FALSE, stability_blocks = 0)
+#'     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 #' )
 #' figures <- plotSpaMTPWorkflow(fit)
 #' figures

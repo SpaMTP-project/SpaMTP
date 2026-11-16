@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 #' Plot pixel labels at their spatial positions
 #'
 #' Draws one point per pixel at `SpatialExperiment::spatialCoords(x)`,

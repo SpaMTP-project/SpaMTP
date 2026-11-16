@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 # Small, deterministic teaching data. The identifiers and pathways are fictional.
 # Run from the package root after loading SpaMTP.
 library(SpaMTP)

@@ -1,13 +1,17 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 .standardizeRegionalDE <- function(data, index) {
     columns <- colnames(data)
+    if ("feature" %in% columns && !"gene" %in% columns) {
+        columns[columns == "feature"] <- "gene"
+    }
+    if ("group" %in% columns && !"cluster" %in% columns) {
+        columns[columns == "group"] <- "cluster"
+    }
     valid <- any(c("avg_log2FC", "logFC") %in% columns) &&
         any(c("p_val_adj", "FDR") %in% columns) &&
         all(c("cluster", "gene") %in% columns)
     if (!valid) {
         stop(
-            "DE dataframe [", index, "] requires 'cluster', 'gene', ",
+            "DE dataframe [", index, "] requires 'group' (or 'cluster'), 'feature' (or 'gene'), ",
             "'avg_log2FC' or 'logFC', and 'p_val_adj' or 'FDR'.",
             call. = FALSE
         )
@@ -31,11 +35,16 @@
     ids <- unique(unlist(ids))
     metabolites <- genes <- NULL
     if ("metabolites" %in% analyteTypes) {
+        metaboliteDe$adduct <- if ("adduct" %in% names(metaboliteDe)) {
+            metaboliteDe$adduct
+        } else {
+            metaboliteDe$Adduct
+        }
         metabolites <- metaboliteDe[
             which(metaboliteDe$ramp_id %in% ids),
         ] %>%
             dplyr::mutate(adduct_info = paste0(
-                .data$observed_mz, "[", .data$Adduct, "]"
+                .data$observed_mz, "[", .data$adduct, "]"
             )) %>%
             dplyr::filter(!duplicated(.data$adduct_info))
     }
@@ -44,10 +53,19 @@
             geneSource$rampId %in% ids & grepl("RAMP_G", geneSource$rampId)
         ), ]
     }
+    met_names <- if (!is.null(metabolites)) {
+        if ("metabolite_names" %in% names(metabolites)) {
+            metabolites$metabolite_names
+        } else {
+            metabolites$IsomerNames
+        }
+    } else {
+        character()
+    }
     data.frame(
         adduct_info = paste0(metabolites$adduct_info, collapse = ";"),
         leadingEdge_metabolites = paste0(
-            sub(";.*", "", metabolites$IsomerNames),
+            sub(";.*", "", met_names),
             collapse = ";"
         ),
         leadingEdge_metabolites_id = paste0(

@@ -4,13 +4,14 @@
 \alias{findDuplicateAnnotations}
 \title{Finds if any metabolite is duplicated across multiple m/z values.}
 \usage{
-findDuplicateAnnotations(data, assay = "main")
+findDuplicateAnnotations(data, altExp = NULL)
 }
 \arguments{
 \item{data}{Bioconductor experiment containing annotated m/z values.}
 
-\item{assay}{Primary or alternative experiment containing the annotated
-m/z metadata. Defaults to \code{"main"}.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment
+containing the annotated m/z metadata. Defaults to \code{NULL}. See
+\link{experimentAccess}.}
 }
 \value{
 Vector of character strings describing metabolites that are assigned

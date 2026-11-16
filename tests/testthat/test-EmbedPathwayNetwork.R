@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 test_that("an embedded network remains usable after its temporary input is removed", {
     file <- tempfile(fileext = ".html")
     document <- paste0('<!doctype html><html><body><h1>A &amp; B</h1>',

@@ -82,14 +82,14 @@ runMouseBrain <- function(inputDir, databaseDir = NULL, outputDir,
     # The HGNC index is human-specific. Mouse gene identities remain unchanged.
     if (case == "dhb") {
         result <- SpaMTP::runSpaMTPWorkflow(file.path(inputDir, "dhb.rds"),
-            list(main = ms, SPT = rna),
+            list(main = ms, transcriptome = rna),
             group = "lesion", regions = "RegionLoupe",
             npcs = 15, maxFeatures = 2000, clusters = 6, associationFeatures = 12,
             coordinateUnits = "original image pixels",
             observationUnit = "matched spatial observation from one DHB/Visium specimen",
             structure = list(
                 primary = "spatial", reference = "RegionLoupe",
-                k_grid = c(4, 6, 8, 10)
+                kGrid = c(4, 6, 8, 10)
             ),
             title = "Mouse brain DHB: native spatial multi-omics analysis"
         )
@@ -121,7 +121,7 @@ runMouseBrain <- function(inputDir, databaseDir = NULL, outputDir,
             )),
             structure = list(
                 primary = "spatial", reference = "RegionLoupe",
-                k_grid = c(6, 8, 10, 12)
+                kGrid = c(6, 8, 10, 12)
             ),
             title = "Mouse brain FMP10 / Visium: native registered analysis"
         )

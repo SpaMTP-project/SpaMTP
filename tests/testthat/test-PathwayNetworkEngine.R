@@ -70,7 +70,7 @@ test_that("current leading-edge IDs missing from old topology stay visible", {
         stringsAsFactors = FALSE
     )
     metabolite <- data.frame(
-        ramp_id = "RAMP_C_NEW", mz_name = "mz-149.04445", Adduct = "M+H",
+        ramp_id = "RAMP_C_NEW", mz_name = "mz-149.04445", adduct = "M+H",
         common_name = "Current metabolite", avg_log2FC = 1.5,
         stringsAsFactors = FALSE
     )
@@ -97,7 +97,7 @@ test_that("current leading-edge IDs missing from old topology stay visible", {
 test_that("annotated pathway mode includes non-DE RaMP compounds", {
     annotations <- data.frame(
         ramp_id = c("RAMP_C_LEADING", "RAMP_C_NONDE", "RAMP_C_OTHER"),
-        Score = c(0.8, 0.7, 0.9),
+        score = c(0.8, 0.7, 0.9),
         stringsAsFactors = FALSE
     )
     pathway_rows <- data.frame(
@@ -127,7 +127,7 @@ test_that("annotated pathway mode includes non-DE RaMP compounds", {
 
     scores <- SpaMTP:::.pn_annotation_score_map(rbind(
         annotations,
-        data.frame(ramp_id = "RAMP_C_NONDE", Score = 0.95)
+        data.frame(ramp_id = "RAMP_C_NONDE", score = 0.95)
     ))
     expect_equal(unname(scores["RAMP_C_NONDE"]), 0.95)
 })
@@ -160,7 +160,7 @@ test_that("identity networks retain compounds and reconcile leading-edge gene re
             commonName = c("GENEA", "GENEB"), avg_log2FC = c(1.2, -0.7)
         )),
         metaboliteLookup = list(region1 = data.frame(
-            ramp_id = "RAMP_C_M", mz_name = "RAMP_C_M", Adduct = "",
+            ramp_id = "RAMP_C_M", mz_name = "RAMP_C_M", adduct = "",
             common_name = "Compound M", avg_log2FC = 0.5
         )),
         nameMap = c(RAMP_G_ALIAS = "A", RAMP_G_OTHER = "B", RAMP_C_M = "M"),

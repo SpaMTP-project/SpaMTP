@@ -40,10 +40,10 @@ test_that("current annotation stores can label arbitrary native feature IDs", {
     object <- nativeFixture()
     SummarizedExperiment::rowData(object)$annotation <- NULL
     annotations <- data.frame(
-        observed_mz = 100, Adduct = "M+H",
-        Ramp_IDs = "RAMP_C_1", IsomerNames = "Glucose", Score = 1,
-        MassScore = 1, ChemicalScore = 1, IsotopeScore = NA_real_,
-        AdductNetworkScore = NA_real_
+        observed_mz = 100, adduct = "M+H",
+        ramp_ids = "RAMP_C_1", metabolite_names = "Glucose", score = 1,
+        mass_score = 1, chemical_score = 1, isotope_score = NA_real_,
+        adduct_network_score = NA_real_
     )
     object <- .setStoredData(
         object, "mz_annotation",
@@ -150,7 +150,7 @@ test_that("interactive mass windows use masses and the requested altExp", {
     alternative <- SingleCellExperiment::altExp(object, "transcriptome")
     SummarizedExperiment::rowData(alternative)$mz <- c(500, 501)
     SingleCellExperiment::altExp(object, "otherMSI") <- alternative
-    app <- interactiveSpatialPlot(object, assay = "otherMSI")
+    app <- interactiveSpatialPlot(object, altExp = "otherMSI")
     expect_s3_class(app, "shiny.appobj")
     suppressPackageStartupMessages(suppressWarnings(library(shiny)))
     shiny::testServer(app, {

@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 # Matrix storage helpers for import and preprocessing.
 #
 # MSI intensity matrices are often nearly dense, so a dgCMatrix can cost more

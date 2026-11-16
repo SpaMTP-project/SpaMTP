@@ -86,7 +86,7 @@ describes the tissue data and its source.
 Load RaMP 3.0.7 memberships and the HGNC reference, then resolve the measured
 gene names. `measured_genes` supplies the mapped background for enrichment.
 
-```{r membership-data, message=FALSE}
+```{r membership-data, message=FALSE, warning=FALSE}
 library(SpaMTP)
 library(SpatialExperiment)
 library(SpaMTPdb)
@@ -98,7 +98,7 @@ reference <- spaMTPdbGeneReference(version = "2026.7.7")
 gene_index <- buildGeneMappingIndex(database$source_df, geneReference = reference)
 pathway_index <- buildPathwayIndex(database, geneIndex = gene_index)
 spe <- readRDS(system.file("extdata", "human_demo.rds", package = "SpaMTP"))
-rna <- altExp(spe, "SPT")
+rna <- altExp(spe, "transcriptome")
 gene_mapping <- mapGeneIdentifiers(rownames(rna), index = gene_index)
 measured_genes <- gene_mapping$input[gene_mapping$status == "mapped"]
 table(gene_mapping$status)
@@ -109,18 +109,18 @@ select the first 20 mapped genes. `minPathSize = 5` selects pathways with at
 least five members in the mapped panel.
 
 ```{r membership-enrichment, message=FALSE}
-spe <- normalizeSMData(spe, "LogNormalize", assay = "SPT", verbose = FALSE)
+spe <- normalizeSMData(spe, "LogNormalize", altExp = "transcriptome", verbose = FALSE)
 markers <- findAllDEMs(spe,
-    ident = "cout_labels", assay = "SPT", assayName = "logcounts",
+    ident = "cout_labels", altExp = "transcriptome", assayName = "logcounts",
     method = "markers", spatialBlocks = 0, verbose = FALSE
 )
 foreground <- subset(markers$DEMs,
-    cluster == "Oligo" & logFC > 0 & gene %in% measured_genes)
+    group == "Oligo" & logFC > 0 & feature %in% measured_genes)
 foreground <- foreground[order(
-    -foreground$mean_auc, -foreground$logFC, foreground$gene
+    -foreground$mean_auc, -foreground$logFC, foreground$feature
 ), ]
-genes_of_interest <- head(foreground$gene, 20)
-head(foreground[, c("gene", "logFC", "mean_auc")])
+genes_of_interest <- head(foreground$feature, 20)
+head(foreground[, c("feature", "logFC", "mean_auc")])
 enrichment <- fishersPathwayAnalysis(
     analytes = list(genes = genes_of_interest),
     universe = list(genes = measured_genes),
@@ -139,7 +139,7 @@ groups pathways by shared database members using Jaccard distance.
 display <- head(subset(enrichment,
     type == "wiki" & analytes_in_pathways >= 2), 6)
 visualisePathways(spe, display,
-    assay = "SPT", assayName = "logcounts", minN = 2,
+    altExp = "transcriptome", assayName = "logcounts", minN = 2,
     pValThreshold = 1, database = database, verbose = FALSE
 )
 ```
@@ -167,7 +167,7 @@ The network combines recorded edges with measured pathway members.
 interactions, including source labels and direction. The example uses the pinned
 KEGG Cell Cycle pathway `hsa:04110` to inspect the available network evidence.
 
-```{r load-graphs, message=FALSE}
+```{r load-graphs, message=FALSE, warning=FALSE}
 library(SpaMTP)
 registry <- spaMTPDatabaseInfo(version = "3.0.7")
 registry[registry$resource %in% c("ramp_kegg", "ramp_reactome",

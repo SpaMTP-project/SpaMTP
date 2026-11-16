@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 pathwayFeatureIdentityFixture <- function(equalMass = FALSE) {
     mass <- if (equalMass) c(100.1, 100.1) else c(100.1, 200.2)
     labels <- if (equalMass) c("ion_a", "ion_b") else {
@@ -18,9 +16,9 @@ pathwayFeatureIdentityFixture <- function(equalMass = FALSE) {
     ids <- c("RAMP_C_1", "RAMP_C_2")
     candidates <- data.frame(
         observed_mz = mass, feature_id = c("first", "second"),
-        mz_name = labels, Adduct = "M+H", Ramp_IDs = ids,
-        Score = 1, MassScore = 1, ChemicalScore = 1,
-        IsotopeScore = NA_real_, AdductNetworkScore = NA_real_, Error = 0
+        mz_name = labels, adduct = "M+H", ramp_ids = ids,
+        score = 1, mass_score = 1, chemical_score = 1,
+        isotope_score = NA_real_, adduct_network_score = NA_real_, ppm_error = 0
     )
     S4Vectors::metadata(object)$mz_annotation <- list(
         metadata = list(
@@ -85,7 +83,7 @@ test_that("compound identity follows equal-mass rows in an alternative assay", {
     reordered <- object[2:1, ]
     rownames(reordered) <- c("second ion", "first ion")
     SingleCellExperiment::altExp(object, "ions") <- reordered
-    mapped <- createPathwayAssay(object, "metabolites", assay = "ions",
+    mapped <- createPathwayAssay(object, "metabolites", altExp = "ions",
         assayName = "counts", database = fixture$database,
         outputExperiment = "compounds", verbose = FALSE
     )
@@ -151,7 +149,7 @@ test_that("regional and network joins retain renamed metabolite features", {
         geneMapping = "ramp", organism = "custom"
     )
     de <- data.frame(
-        gene = rownames(object), cluster = "A", avg_log2FC = c(2, -1),
+        feature = rownames(object), group = "A", avg_log2FC = c(2, -1),
         p_val_adj = c(0.01, 0.02)
     )
     original <- findRegionalPathways(object, ident = "region",
@@ -160,7 +158,7 @@ test_that("regional and network joins retain renamed metabolite features", {
         pathwayIndex = index, organism = "custom", verbose = FALSE
     )
     rownames(object) <- c("renamed_first", "renamed_second")
-    de$gene <- rownames(object)
+    de$feature <- rownames(object)
     renamed <- findRegionalPathways(object, ident = "region",
         deList = list(metabolites = de), analyteTypes = "metabolites",
         minPathSize = 1, maxPathSize = 1, database = database,
@@ -191,7 +189,7 @@ test_that("annotation search preserves equal-mass keys and modality selection", 
     object <- fixture$object
     SummarizedExperiment::rowData(object)$mz_names <- rownames(object)
     store <- S4Vectors::metadata(object)$mz_annotation
-    store$results$IsomerNames <- c("candidate A", "candidate B")
+    store$results$metabolite_names <- c("candidate A", "candidate B")
     S4Vectors::metadata(object)$mz_annotation <- store
     reordered <- object[2:1, ]
     rownames(reordered) <- c("second ion", "first ion")
@@ -204,7 +202,7 @@ test_that("annotation search preserves equal-mass keys and modality selection", 
     expect_equal(nrow(searchAnnotations(reordered[1, ], "candidate A")), 0L)
     SingleCellExperiment::altExp(object, "ions") <- reordered
     expect_identical(rownames(searchAnnotations(object, "candidate B",
-        assay = "ions"
+        altExp = "ions"
     )), "second ion")
     store$results$feature_id <- NULL
     S4Vectors::metadata(object)$mz_annotation <- store

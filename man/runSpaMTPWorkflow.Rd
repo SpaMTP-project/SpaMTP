@@ -81,7 +81,7 @@ requested workflow clusters when group is absent.}
 
 \item{structure}{Native representation/evaluation settings: spatial, primary
 (pca or spatial), neighbors, lambda, platform, external reference metadata,
-k_grid, stability_blocks and umap. Graph PCA uses all retained observations
+kGrid, stabilityBlocks and umap. Graph PCA uses all retained observations
 and the same selected, scaled features as ordinary PCA. Clustering stability
 conditions on full-data embeddings; it is not independent-specimen
 validation.}
@@ -119,7 +119,7 @@ fit <- runSpaMTPWorkflow(spe,
         transcriptome = list(type = "transcriptomics", layer = "logcounts")
     ),
     npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
-    structure = list(spatial = FALSE, umap = FALSE, stability_blocks = 0)
+    structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 )
 fit$stages
 }

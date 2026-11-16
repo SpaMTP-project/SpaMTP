@@ -57,7 +57,7 @@ RNA with a mouse-bladder MSI panel and pinned RaMP annotation resources.
 Resources are downloaded on first use unless a verified local or cached copy
 is available.
 
-```{r packages, message=FALSE}
+```{r packages, message=FALSE, warning=FALSE}
 library(SpaMTP)
 library(SpatialExperiment)
 library(SpaMTPdb)
@@ -68,15 +68,15 @@ library(SpaMTPData)
 
 ## Native experiment structure
 
-```{r native-data}
-spe <- spaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
+```{r native-data, message=FALSE, warning=FALSE}
+spe <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
 spe
 ```
 
 The complete archived striatal dataset retains all measured mass features and
 locations. It was previously selected by MSI clusters from one brain section.
-Paired RNA in `altExp(spe, "SPT")` shares location names with MSI; independent
-measurements require alignment and mapping before pairing.
+Paired RNA in `altExp(spe, "transcriptome")` shares location names with MSI;
+independent measurements require alignment and mapping before pairing.
 
 ## Normalization and spatial display
 
@@ -84,7 +84,7 @@ First establish an expression scale and inspect a measured ion in tissue
 coordinates. `LogNormalize` adds `logcounts` using the base-2
 transformation `log2(1 + 10000 * intensity / total_intensity)`. The same layer
 supplies the two principal components requested by `npcs = 2`.
-Figure 3.\@ref(fig:preprocess) displays the measured mass nearest m/z 400.14659,
+The spatial map below displays the measured mass nearest m/z 400.14659,
 a focal feature in the original mouse-brain tutorial. Compare its distribution
 with the archived anatomy and side labels in the
 [complete workflow](End_to_End_Workflow.html).
@@ -108,7 +108,7 @@ used for PCA.
 
 `spaMTPDatabaseInfo()` lists available database resources and their versions.
 
-```{r database-registry}
+```{r database-registry, message=FALSE, warning=FALSE}
 registry <- spaMTPDatabaseInfo(version = "3.0.7")
 registry[
     registry$resource %in% c("chem_props", "smiles_features", "pathway"),
@@ -123,7 +123,7 @@ Use `offline = TRUE` to reuse verified local files or cached downloads.
 Set `localDir` to the directory containing the published RDS files when
 staging resources on a shared system.
 
-```{r production-resources}
+```{r production-resources, message=FALSE, warning=FALSE}
 database <- loadSpaMTPDatabase(c("chem_props", "pathway"), version = "3.0.7")
 dim(database$chem_props)
 ```
@@ -158,7 +158,7 @@ annotated <- annotateSM(ions,
 rowData(annotated)[, c("mz", "archived_lipid_candidates")]
 candidates <- annotationCandidates(annotated, distinct = FALSE)
 table(candidates$feature)
-head(candidates[, c("feature", "rank", "IsomerNames", "Adduct", "Error", "Score")])
+head(candidates[, c("feature", "rank", "metabolite_names", "adduct", "ppm_error", "score")])
 annotationInfo(annotated)
 ```
 
@@ -183,12 +183,12 @@ Historical Seurat files remain explicitly available in release `1.0.0`.
 `native_metadata` describes release 1.1.0; `archive` describes the same
 resource's historical 1.0.0 Seurat file.
 
-```{r inspect-native}
+```{r inspect-native, message=FALSE, warning=FALSE}
 native_metadata <- spaMTPData("mouse_brain_fmp10", metadata = TRUE)
 native_metadata[, c("resource", "version", "r_data_class", "requires_conversion")]
 ```
 
-```{r inspect-archive}
+```{r inspect-archive, message=FALSE, warning=FALSE}
 archive <- spaMTPData("mouse_brain_fmp10", version = "1.0.0", metadata = TRUE)
 archive[, c("resource", "version", "r_data_class", "requires_conversion")]
 ```
@@ -196,12 +196,12 @@ archive[, c("resource", "version", "r_data_class", "requires_conversion")]
 ## Direct native-data retrieval
 
 The call below retrieves the same mouse-brain dataset acquired with
-2,5-dihydroxybenzoic acid (DHB) matrix and paired Visium RNA in `SPT`.
+2,5-dihydroxybenzoic acid (DHB) matrix and paired Visium RNA in `transcriptome`.
 It reuses the verified local or cached resource from the first retrieval.
 `version = "1.1.0"` pins the data release independently of the package version.
 
-```{r read-published-native}
-native <- spaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
+```{r read-published-native, message=FALSE, warning=FALSE}
+native <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
 altExpNames(native)
 ```
 
@@ -212,7 +212,7 @@ SpatialExperiment. `legacy` is the historical
 FMP-10 object: `assay = "Spatial"` selects MSI and `image = "fov"` selects
 coordinates. `converted_archive` has 1,538 features and 3,005 locations.
 
-```{r convert-archive, eval=requireNamespace("SeuratObject", quietly = TRUE)}
+```{r convert-archive, eval=requireNamespace("SeuratObject", quietly = TRUE), message=FALSE, warning=FALSE}
 legacy <- spaMTPData("mouse_brain_fmp10", version = "1.0.0")
 converted_archive <- seuratToSpatialExperiment(legacy, assay = "Spatial", image = "fov")
 converted_archive

@@ -7,7 +7,7 @@
 runSpatialGraphPCA(
   data,
   nComponents = 50,
-  assay = "main",
+  altExp = NULL,
   assayName = "scaled",
   platform = "Visium",
   lambda = 0.5,
@@ -26,7 +26,8 @@ runSpatialGraphPCA(
 \item{nComponents}{Integer specifying the number of principal components to
 compute (default = 50).}
 
-\item{assay}{Primary (\code{main}) or alternative experiment name.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name within the selected experiment
 (default = \code{"scaled"}), read with \code{SummarizedExperiment::assay()}.
@@ -63,7 +64,7 @@ and the graph matrix in \code{S4Vectors::metadata(data)$spatialGraphs}
 \code{SingleCellExperiment::reducedDim()} (default = \code{"SpatialPCA"}).}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default = TRUE).}
+message will be shown, else the message will be suppressed (default = TRUE).}
 }
 \value{
 A SpatialExperiment with a new \code{colPair()} graph and \code{reducedDim()}

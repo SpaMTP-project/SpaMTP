@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 # Event handlers record into a private environment. Combining rows once avoids
 # repeated data-frame growth and does not modify the caller's environment.
 .workflowRecords <- function(columns) {

@@ -24,7 +24,7 @@ imageMZPlot(
   axes = FALSE,
   combine = TRUE,
   coordFixed = TRUE,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   plotPixel = FALSE,
   ...
@@ -67,7 +67,8 @@ queries, or "none" separately for each panel.}
 
 \item{coordFixed}{Use a fixed coordinate aspect ratio.}
 
-\item{assay}{Primary experiment ("main") or altExp name.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name, e.g. "counts" or "logcounts".
 See \link{experimentAccess} for the experiment/matrix distinction.}

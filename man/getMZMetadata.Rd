@@ -7,7 +7,7 @@
 getMZMetadata(
   obj,
   mz,
-  assay = "main",
+  altExp = NULL,
   metadataColumn = "all_IsomerNames",
   separate = TRUE
 )
@@ -18,10 +18,11 @@ getMZMetadata(
 \item{mz}{Character string specifying the m/z value to return the metadata
 for.}
 
-\item{assay}{Primary or alternative experiment containing the annotated
-m/z metadata. Defaults to \code{"main"}.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment
+containing the annotated m/z metadata. Defaults to \code{NULL}. See
+\link{experimentAccess}.}
 
-\item{metadataColumn}{Character string corresponding to the assay feature
+\item{metadataColumn}{Character string corresponding to the feature
 metadata column to extract (default = "all_IsomerNames").}
 
 \item{separate}{Boolean indicating whether to separate the metadata string
@@ -39,8 +40,4 @@ Gets values from a single metadata column for a respective m/z value.
 data(spamtp_example)
 spe <- spamtp_example$experiment
 getMZMetadata(spe, mz = "ion1")
-# getMZMetadata(SpaMTP, mz = "mz-100", metadataColumn = "all_IsomerNames")
-
-##### Example for getting metabolite annotation IDs for a m/z value
-# getMZMetadata(SpaMTP, mz = "mz-100", metadataColumn = "all_Isomers")
 }

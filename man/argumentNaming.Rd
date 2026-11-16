@@ -15,13 +15,14 @@ convention. This convention applies to ordinary functions and S4 methods.
 }
 \section{Updating named calls}{
 
-The pre-release cleanup completes the argument rename. Use the current
-spelling in named calls and in argument lists forwarded to these functions.
-The complete function-by-function mapping is shipped as
-\code{extdata/argument-renames.csv}.\tabular{ll}{
+Use the current \code{camelCase} spelling in named calls and in argument lists
+forwarded to these functions. Unused or retired argument names passed through
+\code{...} raise an error with a rename suggestion. The complete
+function-by-function mapping is shipped as \code{extdata/argument-renames.csv}.\tabular{ll}{
    Previous argument \tab Current argument \cr
-   \code{SM.assay}, \code{SM_assay} \tab \code{smAssay} \cr
-   \code{ST.assay}, \code{ST_assay} \tab \code{stAssay} \cr
+   \code{assay} (experiment selector) \tab \code{altExp} \cr
+   \code{SM.assay}, \code{SM_assay}, \code{smAssay} \tab \code{smAltExp} \cr
+   \code{ST.assay}, \code{ST_assay}, \code{stAssay} \tab \code{stAltExp} \cr
    \code{min_score} \tab \code{minScore} \cr
    \code{raw.mz.column} \tab \code{rawMzColumn} \cr
    \code{database_local_dir} \tab \code{databaseLocalDir} \cr
@@ -31,10 +32,11 @@ The complete function-by-function mapping is shipped as
 }
 
 
-The migration changes function arguments. Resource columns, saved result
-fields and documented workflow configuration fields keep their schemas.
-For example, annotation output still includes \code{observed_mz}, and the
-workflow's \code{structure} list still uses \code{stability_blocks}.
+The migration standardises function arguments, candidate tables and workflow
+configuration lists. Annotation candidate tables (\code{queryMZAnnotationIndex()}
+and \code{annotationCandidates()}) share lower snake_case column names such as
+\code{observed_mz}, \code{adduct}, \code{ppm_error} and \code{score}, while \code{runSpaMTPWorkflow()}
+\code{structure} settings use lower camelCase (\code{kGrid}, \code{stabilityBlocks}).
 }
 
 \section{Fold-change units}{

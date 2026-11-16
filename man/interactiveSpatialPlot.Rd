@@ -6,7 +6,7 @@
 \usage{
 interactiveSpatialPlot(
   obj,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   image = NULL,
   sampleId = NULL
@@ -15,7 +15,8 @@ interactiveSpatialPlot(
 \arguments{
 \item{obj}{A SpatialExperiment or aligned Cardinal experiment.}
 
-\item{assay}{Primary or alternative experiment.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay.
 See \link{experimentAccess} for the experiment/matrix distinction.}

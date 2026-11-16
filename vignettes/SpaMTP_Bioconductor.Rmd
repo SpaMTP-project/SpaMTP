@@ -107,7 +107,7 @@ table(bladder$compartment)
 ## Tissue context
 
 `plotSpatialLabels()` draws each location at its `spatialCoords()` position.
-In Figure 1.\@ref(fig:bladder-compartments), colours identify the archived
+In the compartment map below, colours identify the archived
 compartments; the reversed y-axis follows image orientation.
 
 ```{r bladder-compartments, fig.width=7, fig.height=4.8, out.width="720px", fig.cap="Mouse urinary bladder: all 2,210 retained grid locations in original pixel coordinates. Colours show the archived compartment labels for SSC classes 2, 5 and 6; grey shows the remaining classes."}
@@ -147,7 +147,7 @@ and phosphatidylethanolamine.
 ## Spatial distributions and regional summaries
 
 `plotSpatialFeature()` reads the selected features from `logcounts`. Each ion in
-Figure 1.\@ref(fig:bladder-spatial) has its own colour scale.
+the spatial map below has its own colour scale.
 
 ```{r bladder-spatial, fig.width=9, fig.height=4.7, out.width="100%", fig.cap="Two measured bladder ions across the retained nonzero grid locations. Colour shows log2(1 + x) of the archived processed intensity; each panel has an independent colour scale. The source workflow applied TIC normalization before peak integration. Positions and orientation match the compartment map."}
 plotSpatialFeature(bladder, ion_features,
@@ -237,7 +237,7 @@ rowData(pig)[, c(
 
 ## Spatial maps
 
-All three panels in Figure 1.\@ref(fig:pig-spatial) use the same 4,959 source
+All three panels in the spatial map below use the same 4,959 source
 tissue coordinates. The source-selected
 signals occupy different anatomical areas across the complete section.
 
@@ -283,7 +283,7 @@ SpaMTPData resource unless a verified local or cached copy is available.
 | Masses and annotation candidates | `rowData(spe)` |
 | Tissue labels and sample metadata | `colData(spe)` |
 | Pixel coordinates and optical images | `spatialCoords(spe)` and `imgData(spe)` |
-| Paired transcriptome | `altExp(spe, "SPT")` |
+| Paired transcriptome | `altExp(spe, "transcriptome")` |
 
 For custom binned data, assay rows represent measured mass features and columns
 represent locations. Store numeric masses in `rowData(spe)$mz` and keep coordinate

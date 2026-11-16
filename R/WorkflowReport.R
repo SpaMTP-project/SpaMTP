@@ -378,7 +378,7 @@
 #'         transcriptome = list(type = "transcriptomics", layer = "logcounts")
 #'     ),
 #'     npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
-#'     structure = list(spatial = FALSE, umap = FALSE, stability_blocks = 0)
+#'     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 #' )
 #' folder <- tempfile("report-")
 #' report <- renderSpaMTPReport(fit, folder, interactive = FALSE, maxPoints = 24)

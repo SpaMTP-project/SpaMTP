@@ -9,7 +9,7 @@ massIntensityPlot(
   groupBy = NULL,
   splitBy = NULL,
   cols = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   labelAnnotations = FALSE,
   annotationColumn = "all_IsomerNames",
@@ -32,11 +32,12 @@ massIntensityPlot(
 \item{groupBy}{Optional colData column defining overlaid groups.}
 
 \item{splitBy}{Optional colData column defining separate panels; mutually
-exclusive with group.by.}
+exclusive with groupBy.}
 
 \item{cols}{Optional group colours.}
 
-\item{assay}{Primary or alternative experiment.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay.
 See \link{experimentAccess} for the experiment/matrix distinction.}
@@ -48,7 +49,7 @@ See \link{experimentAccess} for the experiment/matrix distinction.}
 \item{mzLabels}{Numeric m/z values to label using nearest measured peaks.}
 
 \item{metaboliteLabels}{Metabolite names to label; mutually exclusive with
-mz.labels.}
+mzLabels.}
 
 \item{xlab, ylab}{Axis labels.}
 

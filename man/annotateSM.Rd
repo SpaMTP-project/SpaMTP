@@ -2,12 +2,12 @@
 % Please edit documentation in R/MZAnnotation.R
 \name{annotateSM}
 \alias{annotateSM}
-\title{Annotates m/z values stored in a SpaMTP Object}
+\title{Annotate m/z features in a SpatialExperiment}
 \usage{
 annotateSM(
   data,
   db = NULL,
-  assay = "main",
+  altExp = NULL,
   rawMzColumn = "raw_mz",
   ppm = 5,
   adducts = NULL,
@@ -32,8 +32,9 @@ annotateSM(
 pre-built \code{index} is supplied through \code{...}. Versioned resources are loaded
 from SpaMTPdb and may be staged locally for offline use.}
 
-\item{assay}{Primary or alternative experiment containing the m/z counts
-being annotated. Defaults to \code{"main"}.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment
+containing the m/z counts being annotated. Defaults to \code{NULL}. See
+\link{experimentAccess}.}
 
 \item{rawMzColumn}{Character string naming the feature-metadata column
 containing raw m/z values without the \verb{mz-} prefix. This is created by
@@ -71,7 +72,7 @@ pathway functions can apply a user-defined threshold without re-running
 annotation.}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default = TRUE).}
+message will be shown, else the message will be suppressed (default = TRUE).}
 
 \item{maldiMatrix}{Optional MALDI matrix or derivatization reagent name.
 When supplied, SpaMTP selects validated matrix-specific rules
@@ -93,7 +94,7 @@ search space when explicitly supplied.}
 \value{
 A Bioconductor experiment with m/z values annotated. These
 annotations are stored in the selected experiment's rowData().
-Stored candidates include \code{FormulaStatus}: \code{"parsed"}, \code{"unavailable"},
+Stored candidates include \code{formula_status}: \code{"parsed"}, \code{"unavailable"},
 or \code{"not_checked"}. One warning summarizes unavailable formula-based
 evidence; inspect these records with \code{\link[=annotationCandidates]{annotationCandidates()}}.
 }

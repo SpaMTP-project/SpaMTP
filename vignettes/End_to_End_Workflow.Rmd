@@ -64,20 +64,20 @@ identity-mapping details.
 
 ## Paired measurements and modality definitions
 
-`x` is the mouse-brain `SpatialExperiment`. Its main assay stores MSI intensities;
-`altExp(x, "SPT")` stores RNA at the same locations. `spec` declares each modality's
-measurement type, input matrix (`layer`) and species.
+`x` is the mouse-brain `SpatialExperiment`. The primary experiment stores MSI
+intensities in `counts`, and `altExp(x, "transcriptome")` stores paired RNA
+counts at the same locations. `spec` declares
+each modality's measurement type, input matrix (`layer`) and species.
 For paired inputs, use unique feature and observation names, finite assay values,
 and identical observation names and column order across modalities.
 
-```{r inputs, message=FALSE}
+```{r inputs, message=FALSE, warning=FALSE}
 library(SpaMTP)
 library(SpatialExperiment)
-library(SpaMTPData)
-x <- spaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
+x <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
 spec <- list(
     main = list(type = "metabolomics", layer = "counts", species = "Mus musculus"),
-    SPT = list(type = "transcriptomics", layer = "counts", species = "Mus musculus")
+    transcriptome = list(type = "transcriptomics", layer = "counts", species = "Mus musculus")
 )
 region_side_counts <- table(x$RegionLoupe, x$lesion)
 region_side_counts
@@ -94,7 +94,7 @@ intact-side and `r region_side_counts["CP", "lesioned"]` lesioned-side locations
 Marker scoring uses groups with at least three locations.
 
 `plotSpatialLabels()` reads these labels from `colData(x)` and positions each
-location using `spatialCoords(x)`. Figure 7.\@ref(fig:input-spatial-layout)
+location using `spatialCoords(x)`. The spatial map below
 locates the archived regions and lesion sides; y increases downwards to follow
 the image orientation.
 
@@ -132,10 +132,10 @@ Regional marker analysis retains all measured features.
 | `associationFeatures = 4` | Maximum marker/variable-feature anchors per modality pair, selected across regions |
 | `coordinateUnits` | Unit label for spatial coordinates and report provenance |
 | `structure$primary = "spatial"` | Spatial representation used for downstream structure analysis |
-| `structure$k_grid = c(3, 4)` | Candidate cluster counts used for sensitivity comparisons |
+| `structure$kGrid = c(3, 4)` | Candidate cluster counts used for sensitivity comparisons |
 | `structure$reference = "RegionLoupe"` | Archived anatomy used to calculate adjusted Rand index (ARI) |
 | `structure$umap = FALSE` | Display the first two components of each representation |
-| `structure$stability_blocks = 3` | Three coordinate-based block omissions for clustering sensitivity |
+| `structure$stabilityBlocks = 3` | Three coordinate-based block omissions for clustering sensitivity |
 
 ```{r workflow}
 fit <- runSpaMTPWorkflow(x, spec,
@@ -143,9 +143,9 @@ fit <- runSpaMTPWorkflow(x, spec,
     clusters = 3, npcs = 8, maxFeatures = 1000, associationFeatures = 4,
     coordinateUnits = "original image pixels",
     structure = list(
-        primary = "spatial", k_grid = c(3, 4),
+        primary = "spatial", kGrid = c(3, 4),
         reference = "RegionLoupe", umap = FALSE,
-        stability_blocks = 3
+        stabilityBlocks = 3
     )
 )
 metrics <- workflowMetrics(fit)
@@ -183,7 +183,7 @@ At the primary `k = 3`, joint PCA has silhouette
 compared with
 `r sprintf("%.3f", metrics$approx_silhouette[metrics$representation == "main / PCA" & metrics$k == 3])`
 for MSI and
-`r sprintf("%.3f", metrics$approx_silhouette[metrics$representation == "SPT / PCA" & metrics$k == 3])`
+`r sprintf("%.3f", metrics$approx_silhouette[metrics$representation == "transcriptome / PCA" & metrics$k == 3])`
 for RNA. Compare separation and spatial-neighbor agreement when selecting a
 representation, and use ARI to compare clusters with the anatomical reference.
 
@@ -197,7 +197,7 @@ sensitivity. See the [report panels](#report-panels) for embeddings and partitio
 `Penk` ([preproenkephalin](https://www.ncbi.nlm.nih.gov/gene/18619)) and `Tac1`
 ([tachykinin 1](https://www.ncbi.nlm.nih.gov/gene/21333)) encode neuropeptide
 precursors. We map their RNA alongside m/z 400.14659, the measured DHB ion
-featured in the original tutorial (Figure 7.\@ref(fig:brain-molecular-maps)).
+featured in the original tutorial, in the spatial maps below.
 
 `brain` is the analysed experiment in `fit$object`. `plotSpatialFeature()` reads
 the ion from the main experiment and the two transcripts from its paired RNA
@@ -238,18 +238,18 @@ standardized Cohen effects and non-zero detection fractions. Other eligible
 regions receive equal weight. `logFC` is the difference on the selected scale.
 
 `demsHeatmap(n = 2)` selects up to two positive markers per region by `mean_auc`
-and plots row-standardized means in Figure 7.\@ref(fig:markers).
+and plots row-standardized means in the heatmap below.
 `logFCThreshold = 0` retains positive effects
 on the selected expression scale.
 
 ```{r markers, fig.width=7, fig.height=5.5, out.width="700px", fig.cap="Regional MSI markers across all 876 archived mouse-brain locations. Rows are selected mass features and columns are eligible archived regions. Up to two positive markers per region are selected by mean AUC; duplicate selections appear once. Colours show row-standardized mean expression (z-scores), and the top strip identifies the region."}
 markers <- workflowMarkers(fit, "main")
 marker_order <- order(-markers$DEMs$mean_auc, -markers$DEMs$logFC,
-    markers$DEMs$gene,
+    markers$DEMs$feature,
     na.last = TRUE
 )
 head(markers$DEMs[marker_order, c(
-    "gene", "cluster", "logFC", "mean_auc",
+    "feature", "group", "logFC", "mean_auc",
     "min_auc", "mean_cohen", "direction_stability"
 )])
 demsHeatmap(markers,
@@ -280,7 +280,7 @@ design.
 
 ```{r replicate-design, eval=FALSE}
 replicate_de <- findAllDEMs(object,
-    ident = "condition", assay = "main",
+    ident = "condition",
     assayName = "logcounts", method = "replicate", replicate = "patient_id",
     contrasts = list(treatment_control = list(
         numerator = "treated", denominator = "control", paired = TRUE
@@ -347,7 +347,7 @@ protonated ion and its one- and two-water-loss hypotheses. The measured m/z and
 mean spectrum come from the same mouse section used in the full
 [annotation example](Metabolite_Annotation_Pipeline.html#sphingosine-within-the-complete-candidate-search).
 
-```{r myelin-structure-family, message=FALSE}
+```{r myelin-structure-family, message=FALSE, warning=FALSE}
 chemical_reference <- loadSpaMTPDatabase("chem_props", version = "3.0.7")$chem_props
 structure_family <- chemical_reference[
     which(chemical_reference$mol_formula == "C18H37NO2"),
@@ -484,10 +484,10 @@ plotSpaMTPWorkflow(fit)
 ## Embeddings and spatial partitions {#report-panels}
 
 These panels use all 876 archived mouse-brain locations and are drawn from
-`fit` with `plotSpaMTPWorkflow(fit, which = ...)`. Embedding colours in
-Figure 7.\@ref(fig:report-embedding) show archived regions. Spatial colours in
-Figure 7.\@ref(fig:report-spatial) show method-specific clusters. Each method
-assigns its own cluster numbers.
+`fit` with `plotSpaMTPWorkflow(fit, which = ...)`. Embedding colours in the
+first figure below show archived regions; spatial colours in the second figure
+below show method-specific clusters. Each method assigns its own cluster
+numbers.
 
 ```{r report-embedding, fig.width=12, fig.height=7.5, out.width="960px", fig.cap="Individual and joint embeddings of all 876 archived DHB/Visium locations. Each point is a paired location coloured by its archived anatomical region. Axes are the first two components of each representation; their scales are method-specific."}
 plotSpaMTPWorkflow(fit, which = "structure_embedding")

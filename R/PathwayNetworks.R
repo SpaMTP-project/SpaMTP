@@ -12,20 +12,25 @@
 #' @param ident Metadata column used to identify spatial clusters or regions.
 #' @param regpathway Data frame returned by [findRegionalPathways()].
 #' @param deList One differential-expression data frame per requested analyte
-#'   type. Data frames must contain `cluster`, `gene`, `avg_log2FC` (or
-#'   `logFC`), and `p_val_adj` (or `FDR`). Descriptive native marker tables
-#'   containing `mean_auc` and `mean_cohen` are also supported; their P values
-#'   remain unavailable. A named list is recommended.
+#'   type. Data frames must contain `group` (or `cluster`), `feature` (or
+#'   `gene`), `avg_log2FC` (or `logFC`), and `p_val_adj` (or `FDR`).
+#'   Descriptive native marker tables containing `mean_auc` and `mean_cohen`
+#'   are also supported; their P values remain unavailable. A named list is
+#'   recommended.
 #' @param selectedPathways Optional pathway names or source IDs. Matching is
 #'   case-insensitive. When `NULL`, the most important pathways are selected by
 #'   summed absolute NES.
 #' @param path Output directory for the generated HTML file. Defaults to the
 #'   session's temporary directory; supply a persistent directory to retain it.
-#' @param smAssay Primary (`"main"`) or alternative experiment containing MSI.
-#' @param stAssay Paired transcriptome alternative experiment name.
-#' @param smAssayName Expression assay name within the `smAssay` experiment.
+#' @param smAltExp Primary (`NULL` or `"main"`) or alternative experiment
+#'   containing MSI (default = `NULL`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
-#' @param stAssayName Expression assay name within the `stAssay` experiment.
+#' @param stAltExp Paired transcriptome alternative experiment name (default =
+#'   `"transcriptome"`).
+#'   See [experimentAccess] for the experiment/matrix distinction.
+#' @param smAssayName Expression assay name within the `smAltExp` experiment.
+#'   See [experimentAccess] for the experiment/matrix distinction.
+#' @param stAssayName Expression assay name within the `stAltExp` experiment.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param colourPalette Colours used for the spatial abundance raster.
 #' @param analyteTypes One or both of `"genes"` and `"metabolites"`.
@@ -110,7 +115,7 @@
 #'     NES = 1.5, padj = 0.03, leadingEdge = I(list(c("RAMP_G_1", "RAMP_G_2")))
 #' )
 #' de <- data.frame(
-#'     gene = c("GENE1", "GENE2"), cluster = "left",
+#'     feature = c("GENE1", "GENE2"), group = "left",
 #'     avg_log2FC = c(1, 0.5), p_val_adj = c(0.01, 0.02)
 #' )
 #' folder <- tempfile("network-")
@@ -130,8 +135,8 @@ pathwayNetworkPlots <- function(
     smAssayName = "counts",
     stAssayName = "counts",
     colourPalette = NULL,
-    smAssay = "main",
-    stAssay = "transcriptome",
+    smAltExp = NULL,
+    stAltExp = "transcriptome",
     analyteTypes = c("genes", "metabolites"),
     annotationSource = c("current", "auto", "legacy"),
     annotationScoreThreshold = NULL,
@@ -204,10 +209,10 @@ pathwayNetworkPlots <- function(
     }
 
     if ("genes" %in% analyteTypes) {
-        .assayData(object, stAssay, stAssayName)
+        .assayData(object, stAltExp, stAssayName)
     }
     if ("metabolites" %in% analyteTypes) {
-        .assayData(object, smAssay, smAssayName)
+        .assayData(object, smAltExp, smAssayName)
     }
     regpathway_annotation <- attr(regpathway, "annotation_metadata", exact = TRUE)
     if (is.null(annotationScoreThreshold)) {
@@ -227,13 +232,13 @@ pathwayNetworkPlots <- function(
         annotationScoreFloor, annotationScoreThreshold
     )
     compound_ids <- if ("metabolites" %in% analyteTypes) {
-        rownames(.assayData(object, smAssay, smAssayName))
+        rownames(.assayData(object, smAltExp, smAssayName))
     } else {
         character()
     }
     identity_input <- length(compound_ids) > 0L && all(grepl("^RAMP_C_", compound_ids))
     if (identity_input) {
-        identity_mapping <- S4Vectors::metadata(.experimentForAssay(object, smAssay))$pathway_mapping
+        identity_mapping <- S4Vectors::metadata(.experimentForAssay(object, smAltExp))$pathway_mapping
         rank_index <- attr(regpathway, "pathway_index", exact = TRUE)
         if (!is.null(identity_mapping$provenance) && !is.null(rank_index) &&
             !identical(identity_mapping$provenance, rank_index)) {
@@ -349,7 +354,7 @@ pathwayNetworkPlots <- function(
         geneReference, geneIndex, geneReferenceVersion, geneReferenceLocalDir, organism, pathwayIndex
     )
     if ("genes" %in% analyteTypes) {
-        if (!is.null(gene_view$index)) .gene_check_experiment_species(object, stAssay, organism)
+        if (!is.null(gene_view$index)) .gene_check_experiment_species(object, stAltExp, organism)
         gene_de <- .pn_prepare_gene_de(
             differential[["genes"]],
             source_df,
@@ -357,13 +362,13 @@ pathwayNetworkPlots <- function(
         )
     }
     if ("metabolites" %in% analyteTypes) {
-        ids <- rownames(.assayData(object, smAssay, smAssayName))
+        ids <- rownames(.assayData(object, smAltExp, smAssayName))
         if (length(ids) && all(grepl("^RAMP_C_", ids))) {
             # A createPathwayAssay result already has explicit identities. Reusing the
             # original mass-candidate expansion here would change the member universe.
             db_3 <- data.frame(
-                ramp_id = ids, mz_name = ids, Adduct = "",
-                IsomerNames = NA_character_, observed_mz = NA_real_, chem_source_id = ""
+                ramp_id = ids, mz_name = ids, adduct = "",
+                metabolite_names = NA_character_, observed_mz = NA_real_, chem_source_id = ""
             )
             attr(db_3, "annotation_metadata") <- list(
                 engine = "explicit-compound-identities",
@@ -373,7 +378,7 @@ pathwayNetworkPlots <- function(
             )
         } else {
             db_3 <- .resolve_pathway_metabolite_annotations(
-                .pathwayAnnotationObject(object, smAssay),
+                .pathwayAnnotationObject(object, smAltExp),
                 annotationSource = annotationSource,
                 scoreThreshold = annotationScoreFloor,
                 chemicalProperties = chem_props
@@ -426,12 +431,12 @@ pathwayNetworkPlots <- function(
 
     verbose_message("Extracting only plotted assay features ... ", verbose)
     gene_matrix <- if ("genes" %in% analyteTypes) {
-        .pn_layer_data(object, stAssay, stAssayName)
+        .pn_layer_data(object, stAltExp, stAssayName)
     } else {
         NULL
     }
     metabolite_matrix <- if ("metabolites" %in% analyteTypes) {
-        .pn_layer_data(object, smAssay, smAssayName)
+        .pn_layer_data(object, smAltExp, smAssayName)
     } else {
         NULL
     }

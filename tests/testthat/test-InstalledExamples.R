@@ -280,9 +280,9 @@ test_that("the installed network demo uses native effects and preserves paired R
         annotationArgs <<- list(...)
         annotations <- data.frame(
             mz_name = rownames(data),
-            observed_mz = c(100, 200, 300), Adduct = "M+H",
-            Ramp_IDs = ids, Score = .9, MassScore = .99, ChemicalScore = 1,
-            IsotopeScore = NA_real_, AdductNetworkScore = NA_real_
+            observed_mz = c(100, 200, 300), adduct = "M+H",
+            ramp_ids = ids, score = .9, mass_score = .99, chemical_score = 1,
+            isotope_score = NA_real_, adduct_network_score = NA_real_
         )
         S4Vectors::metadata(data)$mz_annotation <- list(
             results = annotations,

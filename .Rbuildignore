@@ -1,10 +1,6 @@
 ^LICENSE\.md$
-^BIOCONDUCTOR_MIGRATION\.md$
 ^\.git
 ^data-raw$
-^man/figures/SpaMTP_Fig\.png$
-^man/figures/GML_invert\.png$
-^\.local($|/)
 ^\.Rproj\.user($|/)
 ^.*\.Rproj$
 (^|/)\.Rhistory$

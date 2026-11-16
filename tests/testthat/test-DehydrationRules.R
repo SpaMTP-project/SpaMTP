@@ -194,7 +194,7 @@ test_that("annotation wrappers preserve gated water-loss candidates", {
     )
     expect_identical(SummarizedExperiment::assay(annotated, "counts"), counts)
     candidates <- S4Vectors::metadata(annotated)$mz_annotation$results
-    expect_equal(candidates$Adduct, "M+H-2H2O")
+    expect_equal(candidates$adduct, "M+H-2H2O")
 })
 
 test_that("malformed custom water-loss rules fail before candidate search", {

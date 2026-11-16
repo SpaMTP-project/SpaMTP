@@ -6,7 +6,7 @@
 \usage{
 createMergedModalityAssay(
   object,
-  assaysToMerge,
+  modalities,
   outputExperiment = "merged",
   returnOriginal = TRUE
 )
@@ -14,8 +14,8 @@ createMergedModalityAssay(
 \arguments{
 \item{object}{A SpatialExperiment containing at least two paired modalities.}
 
-\item{assaysToMerge}{At least two distinct modality names: \code{"main"} and/or
-names in \code{SingleCellExperiment::altExpNames(SpaMTP)}. Multiple aliases for
+\item{modalities}{At least two distinct modality names: \code{"main"} and/or
+names in \code{SingleCellExperiment::altExpNames(object)}. Multiple aliases for
 the same primary experiment are not distinct modalities. See
 \link{experimentAccess}.}
 
@@ -27,7 +27,7 @@ feature space.}
 }
 \value{
 If \code{returnOriginal = TRUE}, the input SpatialExperiment with
-\code{altExp(SpaMTP, outputExperiment)} containing a \code{scaled} assay. Otherwise a new
+\code{altExp(object, outputExperiment)} containing a \code{scaled} assay. Otherwise a new
 SpatialExperiment with merged rows, the same pixels and a \code{scaled} assay.
 }
 \description{
@@ -60,7 +60,7 @@ rna <- matrix(c(1, 3, 2, 4),
     dimnames = list("gene1", colnames(x))
 )
 x <- addTranscriptome(x, rna)
-x <- createMergedModalityAssay(x, c("main", "transcriptome"))
+x <- createMergedModalityAssay(x, modalities = c("main", "transcriptome"))
 merged <- SingleCellExperiment::altExp(x, "merged")
 SummarizedExperiment::assay(merged, "scaled")
 }

@@ -7,8 +7,8 @@
 calculateSingleAnnotationStatistics(
   mz,
   data,
-  mzAssay = "main",
-  pathwayAssay = "pathway",
+  mzAltExp = NULL,
+  pathwayAltExp = "pathway",
   mzAssayName = "counts",
   pathwayAssayName = "pathwayScores",
   corrThreshold = 0,
@@ -26,9 +26,13 @@ calculateSingleAnnotationStatistics(
 
 \item{data}{A SingleCellExperiment or SpatialExperiment with paired altExp.}
 
-\item{mzAssay}{Primary experiment ("main") or alternative MSI experiment.}
+\item{mzAltExp}{Primary (\code{NULL} or \code{"main"}) or alternative MSI experiment
+(default = \code{NULL}).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{pathwayAssay}{Alternative experiment containing pathway-level scores.}
+\item{pathwayAltExp}{Alternative experiment containing pathway-level scores
+(default = \code{"pathway"}).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{mzAssayName}{Expression assay in the MSI experiment.
 See \link{experimentAccess} for the experiment/matrix distinction.}
@@ -55,8 +59,7 @@ ramp_id, n_sig_path, max_cor, z_score, pval and pval_adj.
 }
 \description{
 Pearson correlations are calculated directly between a selected m/z assay
-and pathway expression in altExp, aligned by pixel IDs. This replaces the
-former temporary Seurat assay and synthetic-mass Cardinal conversion.
+and pathway expression in \code{altExp}, aligned by pixel IDs.
 }
 \details{
 For each candidate, max_cor is the signed correlation of the
@@ -84,7 +87,7 @@ Duplicate candidate IDs are counted once.
 data(spamtp_example)
 spe <- spamtp_example$experiment
 index <- buildPathwayIndex(spamtp_example$database)
-spe <- createPathwayObject(spe, assay = "transcriptome", pathwayIndex = index)
+spe <- createPathwayObject(spe, altExp = "transcriptome", pathwayIndex = index)
 calculateSingleAnnotationStatistics(149.04445, spe,
     database = spamtp_example$database
 )

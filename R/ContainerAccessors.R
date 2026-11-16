@@ -13,10 +13,10 @@
     inherits(object, "SummarizedExperiment")
 }
 
-.experimentForAssay <- function(object, assay = NULL) {
+.experimentForAssay <- function(object, assay = NULL, argName = "altExp") {
     .requireExperiment(object)
     if (is.null(assay)) return(object)
-    .validateAssayName(assay, "assay")
+    .validateAssayName(assay, argName)
     alternatives <- if (inherits(object, "SingleCellExperiment")) {
         SingleCellExperiment::altExpNames(object)
     } else {
@@ -34,8 +34,9 @@
     }
     if (!is.null(assay) && !assay %in% primary) {
         stop(
-            "Unknown assay or modality `", assay, "`. Use `main`, an assay name, ",
-            "or an altExp name: ", paste(alternatives, collapse = ", "), ".",
+            "Unknown alternative experiment `", assay, "`. Use `NULL` (or ",
+            "`\"main\"`) for the primary experiment, or an `altExp` name: ",
+            paste(alternatives, collapse = ", "), ".",
             call. = FALSE
         )
     }
@@ -129,9 +130,20 @@
     experiment <- .experimentForAssay(object, assay)
     available <- SummarizedExperiment::assayNames(experiment)
     if (!layer %in% available) {
+        alt_hint <- if (is.null(assay) &&
+            inherits(object, "SingleCellExperiment") &&
+            length(layer) == 1L &&
+            layer %in% SingleCellExperiment::altExpNames(object)) {
+            paste0(
+                " (`", layer,
+                "` is an altExp; use `altExp = \"", layer, "\"`.)"
+            )
+        } else {
+            ""
+        }
         stop(
             "Assay `", paste(layer, collapse = ", "), "` was not found. Available assays: ",
-            paste(available, collapse = ", "), ".",
+            paste(available, collapse = ", "), ".", alt_hint,
             call. = FALSE
         )
     }
@@ -174,4 +186,31 @@
     metadata[[name]] <- value
     S4Vectors::metadata(object) <- metadata
     object
+}
+
+.parseNumeric <- function(x) {
+    if (is.null(x)) return(numeric())
+    if (is.numeric(x) && !is.complex(x)) return(as.double(x))
+    if (is.logical(x)) return(rep(NA_real_, length(x)))
+    s <- trimws(as.character(x))
+    out <- rep(NA_real_, length(s))
+    num <- !is.na(s) & grepl(
+        "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$",
+        s
+    )
+    if (any(num)) out[num] <- as.numeric(s[num])
+    pos_inf <- !is.na(s) & s %in% c("Inf", "+Inf")
+    neg_inf <- !is.na(s) & s == "-Inf"
+    if (any(pos_inf)) out[pos_inf] <- Inf
+    if (any(neg_inf)) out[neg_inf] <- -Inf
+    out
+}
+
+.parseInteger <- function(x) {
+    val <- .parseNumeric(x)
+    bad <- is.na(val) | !is.finite(val) | val != floor(val) |
+        abs(val) > .Machine$integer.max
+    out <- rep(NA_integer_, length(val))
+    if (any(!bad)) out[!bad] <- as.integer(val[!bad])
+    out
 }

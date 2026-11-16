@@ -6,7 +6,7 @@
 \usage{
 annotateGeneIdentifiers(
   object,
-  assay = "main",
+  altExp = NULL,
   idColumn = NULL,
   idType = c("auto", "symbol", "entrez", "ensembl", "uniprot", "hgnc"),
   ...
@@ -16,7 +16,9 @@ annotateGeneIdentifiers(
 \item{object}{A SummarizedExperiment, SingleCellExperiment or
 SpatialExperiment, including native objects provided by SpaMTPData.}
 
-\item{assay}{The primary experiment (\code{"main"}) or transcriptome altExp name.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment
+(such as \code{"transcriptome"}) to annotate. Defaults to \code{NULL}. See
+\link{experimentAccess}.}
 
 \item{idColumn}{Gene identifier column in the selected \code{rowData()}.
 \code{NULL} uses its row names.}
@@ -42,7 +44,7 @@ enrichment performs gene-level deduplication separately.
 data(spamtp_example)
 spe <- spamtp_example$experiment
 spe <- annotateGeneIdentifiers(spe,
-    assay = "transcriptome",
+    altExp = "transcriptome",
     database = spamtp_example$database, geneReference = spamtp_example$gene_reference
 )
 head(SummarizedExperiment::rowData(SingleCellExperiment::altExp(spe, "transcriptome")))

@@ -70,13 +70,13 @@ hclust object (default = TRUE).}
 columns are divided into, based on the hierarchical clustering(using
 cutree), if cols are not clustered, the argument is ignored (default = 9).}
 
-\item{silent}{Boolean value indicating if the plot should not be draw
+\item{silent}{Boolean value indicating if the plot should not be drawn
 (default = TRUE).}
 
 \item{plotAnnotationsColumn}{Character string indicating the column name
 that contains the metabolite annotations to plot. Annotations = TRUE must
 be used in findAllDEMs() for edgeR output to include annotations. If
-plotAnnotationsColumn = NULL, m/z vaues will be plotted (default = NULL).}
+plotAnnotationsColumn = NULL, m/z values will be plotted (default = NULL).}
 
 \item{saveToPath}{Character string defining the full filepath and name of
 the plot to be saved as.}
@@ -97,7 +97,7 @@ documentation for details. If set to 'NA', default coloring will be used
 }
 \value{
 A heatmap plot of significantly differentially expressed metabolites
-defined in the edgeR ouput object.
+defined in the edgeR output object.
 }
 \description{
 Generates a heatmap of DEMs generated from edgeR analysis run using
@@ -118,6 +118,4 @@ if (requireNamespace("pheatmap", quietly = TRUE)) {
     )
     heatmap
 }
-
-# demsHeatmap(DEMs)
 }

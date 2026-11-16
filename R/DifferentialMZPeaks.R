@@ -16,12 +16,14 @@
 #'   against.
 #' @param n An integer defining the amount of pseudo-replicates to generate for
 #'   each sample (default = 3).
-#' @param assay Primary (`"main"`) or alternative experiment name.
-#' @param assayName Expression assay name within the selected experiment. Values
-#'   must be finite and non-negative for technical pooling.
+#' @param altExp Primary (`NULL` or `"main"`) or alternative experiment name.
+#'   See [experimentAccess] for the experiment/matrix distinction.
+#' @param assayName Expression assay name within the selected experiment
+#'   (default = `"counts"`). Values must be finite and non-negative for
+#'   technical pooling.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default = TRUE).
+#'   message will be shown, else the message will be suppressed (default = TRUE).
 #' @param seed Numeric value used to set the seed for reproducible randomisation
 #'   (default = 1234).
 #'
@@ -33,7 +35,7 @@
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
 #' pooled <- runPooling(spe,
-#'     idents = "region", n = 3, assay = "main",
+#'     idents = "region", n = 3, altExp = NULL,
 #'     assayName = "counts", verbose = FALSE
 #' )
 #' dim(pooled)
@@ -41,8 +43,8 @@ runPooling <- function(
     dataFilt,
     idents,
     n,
-    assay,
-    assayName,
+    altExp = NULL,
+    assayName = "counts",
     seed = 1234,
     verbose = TRUE
 ) {
@@ -68,9 +70,9 @@ runPooling <- function(
             seed + i,
             sample(rep(seq_len(n), length.out = length(wo)))
         )
-        cell_metadata[wo, "orig.ident2"] <- paste0("group", i, "_pool", pooled_ids)
+        cell_metadata[wo, "pool_id"] <- paste0("group", i, "_pool", pooled_ids)
     }
-    expression <- .assayData(dataFilt, assay, assayName)
+    expression <- .assayData(dataFilt, altExp, assayName)
     if (!nrow(expression) || !ncol(expression) || !.allFiniteAssay(expression) ||
         any(expression < 0)) {
         stop(
@@ -88,22 +90,22 @@ runPooling <- function(
     pooledCounts <- do.call(rbind, lapply(blocks, function(rows) {
         edgeR::sumTechReps(
             expression[rows, , drop = FALSE],
-            ID = cell_metadata$orig.ident2
+            ID = cell_metadata$pool_id
         )
     }))
     pools <- colnames(pooledCounts)
-    pooledMetadata <- cell_metadata[match(pools, cell_metadata$orig.ident2), , drop = FALSE]
+    pooledMetadata <- cell_metadata[match(pools, cell_metadata$pool_id), , drop = FALSE]
     for (column in colnames(cell_metadata)) {
         for (index in seq_along(pools)) {
-            values <- cell_metadata[[column]][cell_metadata$orig.ident2 == pools[index]]
+            values <- cell_metadata[[column]][cell_metadata$pool_id == pools[index]]
             if (length(unique(values)) != 1L) pooledMetadata[[column]][index] <- NA
         }
     }
     rownames(pooledMetadata) <- pools
-    pooledMetadata$ncells <- as.integer(table(factor(cell_metadata$orig.ident2, levels = pools)))
+    pooledMetadata$ncells <- as.integer(table(factor(cell_metadata$pool_id, levels = pools)))
     summed <- SingleCellExperiment::SingleCellExperiment(
         assays = list(counts = pooledCounts),
-        rowData = S4Vectors::DataFrame(.featureMetadata(dataFilt, assay)),
+        rowData = S4Vectors::DataFrame(.featureMetadata(dataFilt, altExp)),
         colData = S4Vectors::DataFrame(pooledMetadata)
     )
     S4Vectors::metadata(summed)$spamtp_pooling <- list(
@@ -139,10 +141,11 @@ runPooling <- function(
 #'   1.2 tests against a 20 percent change and 2 tests against a twofold change.
 #' @param annotationColumn Column in the selected experiment's `rowData()`
 #'   containing feature annotations, or NULL to omit annotations.
-#' @param assay Primary (`"main"`) or alternative experiment name in `data`.
-#'   Pooled expression is always read from `counts(pooledData)`.
+#' @param altExp Primary (`NULL` or `"main"`) or alternative experiment name in
+#'   `data`. Pooled expression is always read from `counts(pooledData)`.
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default = TRUE).
+#'   message will be shown, else the message will be suppressed (default = TRUE).
 #' @param returnIndividual Boolean value defining whether to return a list of
 #'   individual edgeR objects for each designated ident. If FALSE, one merged
 #'   edgeR object will be returned (default = FALSE).
@@ -158,13 +161,13 @@ runPooling <- function(
 #' spe <- spamtp_example$experiment
 #' # Random pools are technical subdivisions of pixels.
 #' pooled <- runPooling(spe,
-#'     idents = "region", n = 3, assay = "main",
+#'     idents = "region", n = 3, altExp = NULL,
 #'     assayName = "counts", verbose = FALSE
 #' )
 #' result <- runDE(pooled, spe,
 #'     ident = "region", outputDir = NULL,
 #'     runName = "example", foldChangeThreshold = 1.2,
-#'     annotationColumn = "all_IsomerNames", assay = "main", verbose = FALSE
+#'     annotationColumn = "all_IsomerNames", altExp = NULL, verbose = FALSE
 #' )
 #' head(result$DEMs)
 runDE <- function(
@@ -175,7 +178,7 @@ runDE <- function(
     runName,
     foldChangeThreshold,
     annotationColumn,
-    assay,
+    altExp = NULL,
     returnIndividual = FALSE,
     verbose = TRUE
 ) {
@@ -204,7 +207,7 @@ runDE <- function(
 
         y <- edgeR::DGEList(
             SingleCellExperiment::counts(pooledData),
-            samples = SingleCellExperiment::colData(pooledData)$orig.ident2,
+            samples = SingleCellExperiment::colData(pooledData)$pool_id,
             group = groups
         )
 
@@ -263,12 +266,12 @@ runDE <- function(
             colnames(de_group_limma)
         )
 
-        # Add gene/metabolite names
-        de_group_limma$gene <- rownames(de_group_limma)
+        # Add feature names
+        de_group_limma$feature <- rownames(de_group_limma)
 
         # Add annotations if requested
         if (!is.null(annotationColumn)) {
-            annotation.data <- .featureMetadata(data, assay)
+            annotation.data <- .featureMetadata(data, altExp)
             if (!(annotationColumn %in% colnames(annotation.data))) {
                 stop("The annotation column does not exist in the assay feature metadata.")
             } else {
@@ -299,7 +302,7 @@ runDE <- function(
 
     if (returnIndividual) {
         annotation_result <- lapply(names(annotation_result), function(x) {
-            annotation_result[[x]]$DEMs$cluster <- x
+            annotation_result[[x]]$DEMs$group <- x
             annotation_result[[x]]
         })
 
@@ -313,13 +316,13 @@ runDE <- function(
         edger$samples$condition <- NULL
 
         dems <- lapply(names(annotation_result), function(x) {
-            annotation_result[[x]]$DEMs$cluster <- x
+            annotation_result[[x]]$DEMs$group <- x
             rownames(annotation_result[[x]]$DEMs) <- NULL
             annotation_result[[x]]$DEMs
         })
 
         combined_dems <- do.call(rbind, dems)
-        rownames(combined_dems) <- seq_along(combined_dems$cluster)
+        rownames(combined_dems) <- seq_along(combined_dems$group)
 
         edger$expression <- annotation_result[[1]]$expression
         edger$DEMs <- combined_dems
@@ -349,8 +352,9 @@ runDE <- function(
 #'   that will be used when saving DEMs to .csv file (default = 'findAllDEMs').
 #' @param annotationColumn Optional column in the selected experiment's
 #' `rowData()`, such as `"all_IsomerNames"` from `annotateSM()` (default NULL).
-#' @param assay Primary (`"main"`) or alternative experiment name. The default
-#'   is `"main"` for the primary experiment.
+#' @param altExp Primary (`NULL` or `"main"`) or alternative experiment name
+#'   (default = `NULL` for the primary experiment).
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param assayName Expression assay name within the selected experiment
 #'   (default = `"counts"`). Choose the value scale for the analysis: technical
 #'   pooling mode requires finite non-negative unlogged values; marker and
@@ -359,7 +363,7 @@ runDE <- function(
 #' @param returnIndividual In technical mode, return one result per group
 #'   instead of a merged result. Unsupported in marker/replicate modes.
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default = TRUE).
+#'   message will be shown, else the message will be suppressed (default = TRUE).
 #' @param seed Numeric value used to set the seed for reproducible randomisation
 #'   (default = 1234).
 #'
@@ -407,7 +411,7 @@ runDE <- function(
 #'     colData = S4Vectors::DataFrame(design)
 #' )
 #' fit <- findAllDEMs(sce,
-#'     ident = "condition", assay = "main",
+#'     ident = "condition", altExp = NULL,
 #'     assayName = "logcounts", method = "replicate", replicate = "patient_id",
 #'     contrasts = list(treated_vs_control = list(
 #'         numerator = "treated", denominator = "control", paired = TRUE
@@ -416,7 +420,7 @@ runDE <- function(
 #' )
 #' head(fit$tests$treated_vs_control$table)
 findAllDEMs <- function(
-    data, ident, n = 3, foldChangeThreshold = 1.2, outputDir = NULL, runName = "findAllDEMs", annotationColumn = NULL, assay = "main", assayName = "counts", returnIndividual = FALSE, verbose = TRUE, seed = 1234,
+    data, ident, n = 3, foldChangeThreshold = 1.2, outputDir = NULL, runName = "findAllDEMs", annotationColumn = NULL, altExp = NULL, assayName = "counts", returnIndividual = FALSE, verbose = TRUE, seed = 1234,
     method = c("markers", "replicate", "technical"), replicate = NULL,
     contrasts = list(), minRegionSize = 3, spatialBlocks = 0
 ) {
@@ -435,12 +439,12 @@ findAllDEMs <- function(
         }
         if (method == "replicate") {
             return(.replicateRegionContrasts(
-                .assayData(data, assay, assayName), as.data.frame(SummarizedExperiment::colData(data)),
+                .assayData(data, altExp, assayName), as.data.frame(SummarizedExperiment::colData(data)),
                 ident, replicate, contrasts
             ))
         }
         return(.nativeRegionMarkers(
-            data, ident, assay, assayName, minRegionSize,
+            data, ident, altExp, assayName, minRegionSize,
             spatialBlocks, seed, annotationColumn
         ))
     }
@@ -467,7 +471,7 @@ findAllDEMs <- function(
         data,
         ident,
         n = n,
-        assay = assay,
+        altExp = altExp,
         assayName = assayName,
         verbose = verbose,
         seed = seed
@@ -482,7 +486,7 @@ findAllDEMs <- function(
         runName = runName,
         foldChangeThreshold = foldChangeThreshold,
         annotationColumn = annotationColumn,
-        assay = assay,
+        altExp = altExp,
         verbose = verbose,
         returnIndividual = returnIndividual
     )
@@ -536,12 +540,12 @@ findAllDEMs <- function(
 #' @param cutreeCols A numeric value defining the number of clusters the
 #'   columns are divided into, based on the hierarchical clustering(using
 #'   cutree), if cols are not clustered, the argument is ignored (default = 9).
-#' @param silent Boolean value indicating if the plot should not be draw
+#' @param silent Boolean value indicating if the plot should not be drawn
 #'   (default = TRUE).
 #' @param plotAnnotationsColumn Character string indicating the column name
 #'   that contains the metabolite annotations to plot. Annotations = TRUE must
 #'   be used in findAllDEMs() for edgeR output to include annotations. If
-#'   plotAnnotationsColumn = NULL, m/z vaues will be plotted (default = NULL).
+#'   plotAnnotationsColumn = NULL, m/z values will be plotted (default = NULL).
 #' @param saveToPath Character string defining the full filepath and name of
 #'   the plot to be saved as.
 #' @param plotSaveWidth Integer value representing the width of the saved pdf
@@ -556,7 +560,7 @@ findAllDEMs <- function(
 #'   (default = NA).
 #'
 #' @returns A heatmap plot of significantly differentially expressed metabolites
-#'   defined in the edgeR ouput object.
+#'   defined in the edgeR output object.
 #' @export
 #'
 #' @examples
@@ -573,8 +577,6 @@ findAllDEMs <- function(
 #'     )
 #'     heatmap
 #' }
-#'
-#' # demsHeatmap(DEMs)
 demsHeatmap <- function(
     edgerOutput,
     n = 5,
@@ -611,20 +613,22 @@ demsHeatmap <- function(
         )
     }
     if (!markers) degs <- degs[!is.na(degs$FDR) & degs$FDR < fdrThreshold, , drop = FALSE]
-    selected <- lapply(unique(degs$cluster), function(g) {
-        d <- degs[degs$cluster == g, , drop = FALSE]
+    fcol <- if ("feature" %in% names(degs)) "feature" else "gene"
+    gcol <- if ("group" %in% names(degs)) "group" else "cluster"
+    selected <- lapply(unique(degs[[gcol]]), function(g) {
+        d <- degs[degs[[gcol]] == g, , drop = FALSE]
         positive <- d[d$logFC > logFCThreshold & !is.na(d$logFC), , drop = FALSE]
         negative <- d[d$logFC < -logFCThreshold & !is.na(d$logFC), , drop = FALSE]
         pos <- head(
             positive[order(
                 if (orderBy == "FDR") positive$FDR else -positive[[orderBy]],
-                positive$gene,
+                positive[[fcol]],
                 na.last = TRUE
             ), , drop = FALSE],
             n
         )
         neg <- if (onlyPos) NULL else head(
-            negative[order(negative[[orderBy]], negative$gene, na.last = TRUE), , drop = FALSE],
+            negative[order(negative[[orderBy]], negative[[fcol]], na.last = TRUE), , drop = FALSE],
             n
         )
         rbind(pos, neg)
@@ -638,7 +642,7 @@ demsHeatmap <- function(
     # analysis. Do not re-normalize already transformed values through edgeR CPM.
     expression <- edgerOutput$expression
     if (is.null(expression)) expression <- edgeR::cpm(edgerOutput, log = TRUE)
-    genes <- unique(df$gene)
+    genes <- unique(df[[fcol]])
     mtx <- as.matrix(expression[genes, , drop = FALSE])
     if (scale == "row") {
         variable <- apply(mtx, 1, stats::sd) > 0
@@ -653,7 +657,7 @@ demsHeatmap <- function(
     labels <- genes
     if (!is.null(plotAnnotationsColumn)) {
         if (!plotAnnotationsColumn %in% names(df)) stop("Unknown annotation column.", call. = FALSE)
-        annotation <- as.character(df[[plotAnnotationsColumn]][match(genes, df$gene)])
+        annotation <- as.character(df[[plotAnnotationsColumn]][match(genes, df[[fcol]])])
         if (!is.null(nlabelsToShow)) annotation <- labels_to_show(annotation, n = nlabelsToShow)
         good <- !is.na(annotation) & nzchar(annotation)
         labels[good] <- paste0(annotation[good], " [", genes[good], "]")

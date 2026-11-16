@@ -7,7 +7,7 @@
 plot3DFeature(
   data,
   features,
-  assays = c("transcriptome", "main"),
+  modalities = c("transcriptome", "main"),
   assayNames = "counts",
   betweenLayerHeight = 100,
   names = NULL,
@@ -32,7 +32,8 @@ plot3DFeature(
 \item{features}{One or two feature IDs or numeric colData column names.
 A single feature is repeated for comparison across two experiments.}
 
-\item{assays}{One or two primary/altExp names.}
+\item{modalities}{One or two primary (\code{"main"}) / \code{altExp} names. See
+\link{experimentAccess}.}
 
 \item{assayNames}{One or two expression assay names.
 See \link{experimentAccess} for the experiment/matrix distinction.}
@@ -70,6 +71,6 @@ data(spamtp_example)
 spe <- spamtp_example$experiment
 plot3DFeature(spe,
     features = c("GENE1", "ion1"),
-    assays = c("transcriptome", "main")
+    modalities = c("transcriptome", "main")
 )
 }

@@ -64,7 +64,7 @@ fit <- runSpaMTPWorkflow(spe,
         transcriptome = list(type = "transcriptomics", layer = "logcounts")
     ),
     npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
-    structure = list(spatial = FALSE, umap = FALSE, stability_blocks = 0)
+    structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 )
 fit <- analyzeSpaMTPRegions(fit, regions = "region", spatialBlocks = 0)
 fit$region_analysis$summary

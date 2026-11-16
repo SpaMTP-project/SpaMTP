@@ -6,11 +6,11 @@
 \usage{
 readSMMatrix(
   mtxFile,
-  assay = "Spatial",
+  mainExpName = NULL,
   verbose = TRUE,
   featureStartColumn = 1,
   mzPrefix = NULL,
-  projectName = "SpaMTP",
+  sampleId = "sample01",
   returnType = "SpatialExperiment"
 )
 }
@@ -18,11 +18,12 @@ readSMMatrix(
 \item{mtxFile}{Character string defining the path of the spatial metabolomic
 image matrix .csv file.}
 
-\item{assay}{Label stored in mainExpName(); intensities are in the counts
-assay.}
+\item{mainExpName}{Optional character string stored in
+\code{SingleCellExperiment::mainExpName()} (default = \code{NULL}). Intensities are
+stored in the \code{counts} assay.}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE, the
-message will be shown; else, it will be suppressed (default = TRUE).}
+message will be shownn; else, it will be suppressed (default = TRUE).}
 
 \item{featureStartColumn}{Numeric value defining the start index containing
 the x, y, and m/z value columns within the table (default = 1).}
@@ -30,8 +31,8 @@ the x, y, and m/z value columns within the table (default = 1).}
 \item{mzPrefix}{Character string matching the prefix string in front of each
 m/z name (default = NULL).}
 
-\item{projectName}{Character string defining the name of the sample to be
-assigned as \code{orig.ident} (default = "SpaMTP").}
+\item{sampleId}{Character string defining the sample identifier stored in
+\code{colData()$sample_id} (default = \code{"sample01"}).}
 
 \item{returnType}{Output container; only \code{"SpatialExperiment"} is supported.}
 }
@@ -73,7 +74,7 @@ utils::write.csv(data.frame(
     x = 1:4, y = c(0, 0, 1, 1),
     mz100 = c(1, 3, 2, 4), mz200 = c(4, 2, 3, 1)
 ), file, row.names = FALSE)
-spe <- readSMMatrix(file, mzPrefix = "mz", verbose = FALSE)
+spe <- readSMMatrix(file, mzPrefix = "mz", sampleId = "example_section", verbose = FALSE)
 SpatialExperiment::spatialCoords(spe)
 unlink(file)
 }

@@ -8,7 +8,7 @@ mzViolinPlot(
   data,
   groupBy = NULL,
   mzs = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   title = "Expression",
   xLab = "var",
@@ -30,7 +30,8 @@ data.}
 \item{mzs}{Vector of characters defining which features (m/z's) to label on
 the plot. If \code{NULL} no features will be labeled (default = NULL).}
 
-\item{assay}{Primary (\code{main}) or alternative experiment name.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name within the selected experiment.
 See \link{experimentAccess} for the experiment/matrix distinction.}
@@ -59,7 +60,7 @@ values (default = FALSE).}
 vector should match the length of unique groups (default = NULL).}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default =
+message will be shown, else the message will be suppressed (default =
 FALSE).}
 }
 \value{

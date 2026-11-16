@@ -7,7 +7,7 @@
 createPathwayAssay(
   object,
   analyteType = "metabolites",
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   outputExperiment = "pathway",
   annotationScoreThreshold = 0.05,
@@ -36,8 +36,9 @@ metabolomic or transcriptomic expression.}
 \item{analyteType}{Character string specifying the type of analytes to
 process.Must be either "genes" or "metabolites" (default = "metabolites").}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment name. The default
-is \code{"main"} for the primary experiment.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment name
+(default = \code{NULL} for the primary experiment).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{assayName}{Expression assay name within the selected experiment
 (default = \code{"counts"}), read with \code{SummarizedExperiment::assay()}.
@@ -110,7 +111,7 @@ features and exact aggregation weights are retained in metadata.}
 }
 \value{
 The input container with a new
-\code{SingleCellExperiment::altExp(SpaMTP, outputExperiment)}. Its expression assay
+\code{SingleCellExperiment::altExp(object, outputExperiment)}. Its expression assay
 retains the name supplied in \code{assayName}, and its \code{rowData()} describes the
 RaMP identities and original measured features.
 }
@@ -134,11 +135,8 @@ data(spamtp_example)
 spe <- spamtp_example$experiment
 index <- buildPathwayIndex(spamtp_example$database)
 mapped <- createPathwayAssay(spe,
-    analyteType = "genes", assay = "transcriptome",
+    analyteType = "genes", altExp = "transcriptome",
     outputExperiment = "gene_ids", pathwayIndex = index, verbose = FALSE
 )
 rownames(SingleCellExperiment::altExp(mapped, "gene_ids"))
-
-## Create a pathway assay from gene data with verbose output
-# spamtp_obj <- createPathwayAssay(spamtp_obj, analyteType = "genes", assay = "SPT", outputExperiment = "gene_pathway", verbose = TRUE)
 }

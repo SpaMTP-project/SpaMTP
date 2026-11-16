@@ -22,14 +22,15 @@ or aligned to a common feature-by-pixel matrix.
 }
 \section{Experiments and expression assays}{
 
-In analysis functions, \code{assay} selects the primary experiment (\code{"main"})
-or a named \code{SingleCellExperiment::altExp()}. The arguments \code{assayName},
-\code{assayNames}, \code{smAssayName}, \code{stAssayName}, \code{mzAssayName} and
-\code{pathwayAssayName} select expression assays within those experiments, as
-read by \code{SummarizedExperiment::assay()}. Supply exact, non-empty character
-names, not numeric matrix positions. For example, \code{assay = "transcriptome"}
-and
-\code{assayName = "logcounts"} read
+In analysis functions, \code{altExp} (\code{NULL} or \code{"main"} for the primary
+experiment, or a name in \code{SingleCellExperiment::altExpNames(x)}) selects the
+experiment. Paired multi-omic functions use \code{smAltExp}, \code{stAltExp},
+\code{mzAltExp}, \code{pathwayAltExp} or \code{modalities} for the same purpose. The
+arguments \code{assayName}, \code{assayNames}, \code{smAssayName}, \code{stAssayName},
+\code{mzAssayName} and \code{pathwayAssayName} select expression assays within those
+experiments, as read by \code{SummarizedExperiment::assay()}. Supply exact,
+non-empty character names, not numeric matrix positions. For example,
+\code{altExp = "transcriptome"} and \code{assayName = "logcounts"} read
 \code{SummarizedExperiment::assay(SingleCellExperiment::altExp(x, "transcriptome"), "logcounts")}.
 
 The expression assays within one experiment share feature and pixel axes;
@@ -39,12 +40,11 @@ feature rows and the same paired pixel columns. Inspect \code{assayNames()} and
 \code{altExpNames()} before selecting data. No automatic alias maps \code{data} to
 \code{logcounts} or \code{scale.data} to \code{scaled} during matrix access.
 
-For older analysis calls, \code{NULL}, \code{"primary"}, \code{"Spatial"}, \code{"SPM"}, the
-primary experiment's \code{mainExpName()}, and its expression assay names can
-also select the primary experiment. An exact alternative-experiment name
-takes precedence over these aliases. Prefer \code{"main"} and explicit
-\code{altExpNames()} in new code. An expression name supplied as \code{assay} does
-not replace the separate \code{assayName} selection. Constructors and explicit
+For compatibility with extracted or converted containers, \code{NULL} and
+\code{"main"} both select the primary experiment, while an exact
+alternative-experiment name in \code{altExpNames()} selects that \code{altExp()}.
+Prefer \code{altExp = NULL} for the primary experiment and explicit
+\code{altExpNames()} for paired modalities. Constructors and explicit
 converters have their own documented naming arguments.
 }
 
@@ -87,7 +87,7 @@ rna <- matrix(c(1, 3, 2, 4),
 )
 x <- addTranscriptome(x, rna)
 x <- normalizeSMData(x, "LogNormalize",
-    assay = "transcriptome",
+    altExp = "transcriptome",
     assayName = "counts", verbose = FALSE
 )
 rna <- SingleCellExperiment::altExp(x, "transcriptome")

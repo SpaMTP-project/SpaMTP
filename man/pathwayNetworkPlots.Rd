@@ -14,8 +14,8 @@ pathwayNetworkPlots(
   smAssayName = "counts",
   stAssayName = "counts",
   colourPalette = NULL,
-  smAssay = "main",
-  stAssay = "transcriptome",
+  smAltExp = NULL,
+  stAltExp = "transcriptome",
   analyteTypes = c("genes", "metabolites"),
   annotationSource = c("current", "auto", "legacy"),
   annotationScoreThreshold = NULL,
@@ -52,10 +52,11 @@ Subset to one sample before exporting. Metabolomics must be annotated by
 \item{regpathway}{Data frame returned by \code{\link[=findRegionalPathways]{findRegionalPathways()}}.}
 
 \item{deList}{One differential-expression data frame per requested analyte
-type. Data frames must contain \code{cluster}, \code{gene}, \code{avg_log2FC} (or
-\code{logFC}), and \code{p_val_adj} (or \code{FDR}). Descriptive native marker tables
-containing \code{mean_auc} and \code{mean_cohen} are also supported; their P values
-remain unavailable. A named list is recommended.}
+type. Data frames must contain \code{group} (or \code{cluster}), \code{feature} (or
+\code{gene}), \code{avg_log2FC} (or \code{logFC}), and \code{p_val_adj} (or \code{FDR}).
+Descriptive native marker tables containing \code{mean_auc} and \code{mean_cohen}
+are also supported; their P values remain unavailable. A named list is
+recommended.}
 
 \item{selectedPathways}{Optional pathway names or source IDs. Matching is
 case-insensitive. When \code{NULL}, the most important pathways are selected by
@@ -64,17 +65,21 @@ summed absolute NES.}
 \item{path}{Output directory for the generated HTML file. Defaults to the
 session's temporary directory; supply a persistent directory to retain it.}
 
-\item{smAssayName}{Expression assay name within the \code{smAssay} experiment.
+\item{smAssayName}{Expression assay name within the \code{smAltExp} experiment.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{stAssayName}{Expression assay name within the \code{stAssay} experiment.
+\item{stAssayName}{Expression assay name within the \code{stAltExp} experiment.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{colourPalette}{Colours used for the spatial abundance raster.}
 
-\item{smAssay}{Primary (\code{"main"}) or alternative experiment containing MSI.}
+\item{smAltExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment
+containing MSI (default = \code{NULL}).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{stAssay}{Paired transcriptome alternative experiment name.}
+\item{stAltExp}{Paired transcriptome alternative experiment name (default =
+\code{"transcriptome"}).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{analyteTypes}{One or both of \code{"genes"} and \code{"metabolites"}.}
 
@@ -205,7 +210,7 @@ regional <- data.frame(
     NES = 1.5, padj = 0.03, leadingEdge = I(list(c("RAMP_G_1", "RAMP_G_2")))
 )
 de <- data.frame(
-    gene = c("GENE1", "GENE2"), cluster = "left",
+    feature = c("GENE1", "GENE2"), group = "left",
     avg_log2FC = c(1, 0.5), p_val_adj = c(0.01, 0.02)
 )
 folder <- tempfile("network-")

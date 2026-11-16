@@ -7,7 +7,7 @@
 binMetabolites(
   data,
   mzs,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   binName = "Binned_Metabolites"
 )
@@ -17,7 +17,8 @@ binMetabolites(
 
 \item{mzs}{Character feature IDs to sum. Duplicates count once.}
 
-\item{assay}{Primary or alternative experiment.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay.
 See \link{experimentAccess} for the experiment/matrix distinction.}

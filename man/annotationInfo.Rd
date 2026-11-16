@@ -2,7 +2,7 @@
 % Please edit documentation in R/AnnotationStore.R
 \name{annotationInfo}
 \alias{annotationInfo}
-\title{Inspect the metabolite annotation provenance stored in a SpaMTP object}
+\title{Inspect stored metabolite annotation provenance}
 \usage{
 annotationInfo(object)
 }

@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 annotatedFixture <- function() {
     chemical <- data.frame(
         ramp_id = paste0("RAMP_C_", 1:3), chem_source_id = paste0("hmdb:HMDB", 1:3),
@@ -35,7 +33,7 @@ test_that("annotation candidates are ranked per feature with identity counts", {
     )))
     expect_identical(unique(candidates$identities[candidates$feature == "a"]), 2L)
     expect_identical(unique(candidates$identities[candidates$feature == "b"]), 1L)
-    expect_true(all(diff(candidates$Score[candidates$feature == "a"]) <= 0))
+    expect_true(all(diff(candidates$score[candidates$feature == "a"]) <= 0))
     expect_identical(unique(annotationCandidates(annotated, features = 181.07)$feature), "b")
     expect_identical(nrow(annotationCandidates(annotated, features = "constant")), 0L)
     expect_identical(nrow(annotationCandidates(annotated, minScore = 2)), 0L)
@@ -65,14 +63,14 @@ test_that("candidate tables, summaries and plots exclude removed features", {
     retained <- annotated["b", , drop = FALSE]
     candidates <- annotationCandidates(retained)
     expect_identical(unique(candidates$feature), "b")
-    expect_equal(candidates$Score, original$Score[original$feature == "b"])
+    expect_equal(candidates$score, original$score[original$feature == "b"])
 
     summary <- summarizeAnnotationScores(retained, thresholds = c(0, 2))
     expect_identical(summary$candidates, c(nrow(candidates), 0L))
     expect_identical(summary$matched_features, c(1L, 0L))
     expect_identical(summary$single_identity_features, c(1L, 0L))
     expect_identical(summary$ambiguous_features, c(0L, 0L))
-    expect_equal(plotAnnotationScores(retained)$data$score, max(candidates$Score))
+    expect_equal(plotAnnotationScores(retained)$data$score, max(candidates$score))
     expect_identical(annotationCandidates(annotated), original)
 
     unmatched <- annotated["constant", , drop = FALSE]
@@ -122,7 +120,7 @@ test_that("stored feature keys distinguish duplicate measured masses", {
     original <- annotationCandidates(object)
     retained <- annotationCandidates(object["b", , drop = FALSE])
     expect_identical(unique(retained$feature), "b")
-    expect_equal(retained$ID, original$ID[original$feature == "b"])
+    expect_equal(retained$id, original$id[original$feature == "b"])
     expect_equal(nrow(retained), sum(original$feature == "b"))
 })
 
@@ -246,7 +244,7 @@ test_that("candidate helpers cannot borrow an alternative experiment's store", {
         common_name = "other", chem_data_source = "hmdb",
         mol_formula = "C5H8O5", monoisotop_mass = 148.037173366
     )
-    result <- annotateSM(object, assay = "transcriptome", db = db,
+    result <- annotateSM(object, altExp = "transcriptome", db = db,
         adducts = "M+H", minScore = 0, returnOnlyAnnotated = FALSE,
         inferStructure = "never", verbose = FALSE
     )
@@ -259,7 +257,7 @@ test_that("candidate helpers cannot borrow an alternative experiment's store", {
     alternative <- SingleCellExperiment::altExp(object, "transcriptome")
     SummarizedExperiment::rowData(alternative)$mz <- c(149.04445, 200)
     SingleCellExperiment::altExp(object, "transcriptome") <- alternative
-    result <- annotateSM(object, assay = "transcriptome", db = db,
+    result <- annotateSM(object, altExp = "transcriptome", db = db,
         adducts = "M+H", returnOnlyAnnotated = FALSE,
         inferStructure = "never", verbose = FALSE
     )
@@ -392,7 +390,7 @@ test_that("marker statistics become complete feature-by-region rank matrices", {
     markers <- list(
         expression = matrix(0, 3, 2, dimnames = list(c("f1", "f2", "f3"), c("A", "B"))),
         DEMs = data.frame(
-            gene = c("f1", "f2", "f1", "f3"), cluster = c("A", "A", "B", "B"),
+            feature = c("f1", "f2", "f1", "f3"), group = c("A", "A", "B", "B"),
             logFC = c(1.5, -0.5, 0.2, 2), mean_auc = c(0.9, 0.2, 0.6, 0.8)
         )
     )

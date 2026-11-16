@@ -87,7 +87,7 @@ test_that("differential features are never arbitrarily chosen after gene merging
     db <- gene_mapping_fixture()
     index <- buildGeneMappingIndex(db$source_df, db$gene_reference)
     de <- data.frame(
-        gene = c("GENEA", "OLDA", "GENEB"), cluster = "N",
+        feature = c("GENEA", "OLDA", "GENEB"), group = "N",
         avg_log2FC = c(1, 1, -1), p_val_adj = 0.01
     )
     compact <- .gene_prepare_de(de, index)
@@ -146,7 +146,7 @@ test_that("SpaMTPData paired experiments retain alignment and assays after mappi
     db <- gene_mapping_fixture()
     index <- buildGeneMappingIndex(db$source_df, db$gene_reference)
     expect_warning(mapped <- annotateGeneIdentifiers(object,
-        assay = "transcriptome",
+        altExp = "transcriptome",
         idColumn = "symbol", index = index
     ), "2 gene input")
     target <- SingleCellExperiment::altExp(mapped, "transcriptome")
@@ -160,9 +160,9 @@ test_that("SpaMTPData paired experiments retain alignment and assays after mappi
         c("mapped", "mapped", "mapped", "ambiguous", "not_in_ramp")
     )
     expect_equal(S4Vectors::metadata(target)$gene_mapping$provenance$organism, "Homo sapiens")
-    expect_error(annotateGeneIdentifiers(object, assay = "transcriptome", idColumn = "missing", index = index), "idColumn")
+    expect_error(annotateGeneIdentifiers(object, altExp = "transcriptome", idColumn = "missing", index = index), "idColumn")
     S4Vectors::metadata(object)$SpaMTPData <- list(organism = "Mus musculus")
-    expect_error(annotateGeneIdentifiers(object, assay = "transcriptome", idColumn = "symbol", index = index), "Experiment species")
+    expect_error(annotateGeneIdentifiers(object, altExp = "transcriptome", idColumn = "symbol", index = index), "Experiment species")
 })
 
 test_that("mapping preserves row order, empty inputs and duplicate feature IDs", {
@@ -212,8 +212,8 @@ test_that("regional pathway ranks and memberships use the same gene identities",
     db$chem_props <- data.frame()
     db$pathway$pathwayName <- c("first", "second", "conflict", "orphan")
     de <- data.frame(
-        gene = rep(c("GENEA", "OLDA", "GENEB", "GENEC"), 2),
-        cluster = rep(c("edge", "core"), each = 4),
+        feature = rep(c("GENEA", "OLDA", "GENEB", "GENEC"), 2),
+        group = rep(c("edge", "core"), each = 4),
         avg_log2FC = rep(c(2, 2, -1, 0), 2), p_val_adj = 0.01
     )
     seen <- list()

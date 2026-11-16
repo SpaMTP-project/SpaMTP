@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 test_that("CSV import chooses storage without changing values or metadata", {
     cases <- list(
         dense = rbind(c(1, 2, 3), c(4, 5, 6)),
@@ -17,7 +15,7 @@ test_that("CSV import chooses storage without changing values or metadata", {
         path <- withr::local_tempfile(fileext = ".csv")
         utils::write.csv(table, path, row.names = FALSE)
         object <- readSMMatrix(path,
-            mzPrefix = "mz", projectName = "sample", verbose = FALSE
+            mzPrefix = "mz", sampleId = "sample", verbose = FALSE
         )
         counts <- SummarizedExperiment::assay(object, "counts")
         if (name == "dense") {
@@ -34,12 +32,15 @@ test_that("CSV import chooses storage without changing values or metadata", {
             unname(SpatialExperiment::spatialCoords(object)),
             unname(as.matrix(table[c("x", "y")]))
         )
-        expect_identical(object$orig.ident, rep("sample", 3))
-        expect_identical(SingleCellExperiment::mainExpName(object), "Spatial")
-        expect_identical(
-            S4Vectors::metadata(object)$spamtp_assay_name, "Spatial"
-        )
+        expect_false("orig.ident" %in% colnames(SummarizedExperiment::colData(object)))
+        expect_identical(object$sample_id, rep("sample", 3))
+        expect_null(SingleCellExperiment::mainExpName(object))
+        expect_null(S4Vectors::metadata(object)$spamtp_assay_name)
     }
+    named_path <- withr::local_tempfile(fileext = ".csv")
+    utils::write.csv(data.frame(x = 1:2, y = 1, mz100 = c(1, 2)), named_path, row.names = FALSE)
+    named_obj <- readSMMatrix(named_path, mzPrefix = "mz", mainExpName = "MSI", verbose = FALSE)
+    expect_identical(SingleCellExperiment::mainExpName(named_obj), "MSI")
 })
 
 test_that("single-feature CSVs retain a two-dimensional assay", {

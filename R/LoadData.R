@@ -10,16 +10,18 @@
 #'   file name.
 #' @param massRange Optional two-element mass range for binning. Requires
 #'   resolution; raw spectral filtering should be performed in Cardinal.
-#' @param resolution Numeric value defining the the accuracy to which the m/z
+#' @param resolution Numeric value defining the accuracy to which the m/z
 #'   values will be binned after reading. This value can be in either "ppm" or
 #'   "mz" depending on the units type specified. Default `NA` preserves raw spectra.
 #' @param units Character string defining the resolution value unit type, either
 #'   c("ppm", "mz") (default = "ppm")
 #' @param verbose Boolean indicating whether to show informative processing
-#'   messages. If TRUE the message will be show, else the message will be
+#'   messages. If TRUE, messages are shown; otherwise they are
 #'   suppressed (default = TRUE)
-#' @param assay Label stored in mainExpName(); intensities are in the counts
-#'   assay.
+#' @param mainExpName Optional character string stored in
+#'   `SingleCellExperiment::mainExpName()` when returning a
+#'   `SpatialExperiment` (default = `NULL`). Intensities are stored in the
+#'   `counts` assay.
 #' @param returnType Output container. `"auto"` returns Cardinal for raw data
 #' and SpatialExperiment after binning. SpatialExperiment output requires
 #'   resolution.
@@ -46,7 +48,7 @@ loadSM <- function(
     resolution = NA,
     units = "ppm",
     verbose = TRUE,
-    assay = "Spatial",
+    mainExpName = NULL,
     returnType = c("auto", "Cardinal", "SpatialExperiment")
 ) {
     returnType <- match.arg(returnType)
@@ -86,7 +88,10 @@ loadSM <- function(
         return(data)
     }
     data <- cardinalToSpatialExperiment(data)
-    SingleCellExperiment::mainExpName(data) <- assay
+    if (!is.null(mainExpName)) {
+        .validateAssayName(mainExpName, "mainExpName")
+        SingleCellExperiment::mainExpName(data) <- mainExpName
+    }
     data
 }
 
@@ -105,16 +110,17 @@ loadSM <- function(
 #'
 #' @param mtxFile Character string defining the path of the spatial metabolomic
 #'   image matrix .csv file.
-#' @param assay Label stored in mainExpName(); intensities are in the counts
-#'   assay.
+#' @param mainExpName Optional character string stored in
+#'   `SingleCellExperiment::mainExpName()` (default = `NULL`). Intensities are
+#'   stored in the `counts` assay.
 #' @param verbose Boolean indicating whether to show the message. If TRUE, the
-#'   message will be shown; else, it will be suppressed (default = TRUE).
+#'   message will be shownn; else, it will be suppressed (default = TRUE).
 #' @param featureStartColumn Numeric value defining the start index containing
 #'   the x, y, and m/z value columns within the table (default = 1).
 #' @param mzPrefix Character string matching the prefix string in front of each
 #'   m/z name (default = NULL).
-#' @param projectName Character string defining the name of the sample to be
-#'   assigned as `orig.ident` (default = "SpaMTP").
+#' @param sampleId Character string defining the sample identifier stored in
+#'   `colData()$sample_id` (default = `"sample01"`).
 #' @param returnType Output container; only `"SpatialExperiment"` is supported.
 #'
 #' @details
@@ -144,16 +150,16 @@ loadSM <- function(
 #'     x = 1:4, y = c(0, 0, 1, 1),
 #'     mz100 = c(1, 3, 2, 4), mz200 = c(4, 2, 3, 1)
 #' ), file, row.names = FALSE)
-#' spe <- readSMMatrix(file, mzPrefix = "mz", verbose = FALSE)
+#' spe <- readSMMatrix(file, mzPrefix = "mz", sampleId = "example_section", verbose = FALSE)
 #' SpatialExperiment::spatialCoords(spe)
 #' unlink(file)
 readSMMatrix <- function(
     mtxFile,
-    assay = "Spatial",
+    mainExpName = NULL,
     verbose = TRUE,
     featureStartColumn = 1,
     mzPrefix = NULL,
-    projectName = "SpaMTP",
+    sampleId = "sample01",
     returnType = "SpatialExperiment"
 ) {
     returnType <- match.arg(returnType)
@@ -204,7 +210,7 @@ readSMMatrix <- function(
         rawNames <- sub(mzPrefix, "", rawNames)
     }
     rawNames <- sub("^mz-", "", rawNames)
-    mz <- suppressWarnings(as.numeric(rawNames))
+    mz <- .parseNumeric(rawNames)
     if (any(!is.finite(mz))) {
         stop(
             "All feature columns must resolve to numeric m/z values.",
@@ -213,9 +219,10 @@ readSMMatrix <- function(
     }
     featureNames <- make.unique(paste0("mz-", rawNames))
 
-    if (is.null(projectName)) {
-        projectName <- "SpaMTP"
+    if (is.null(sampleId)) {
+        sampleId <- "sample01"
     }
+    .validateAssayName(sampleId, "sampleId")
 
     intensity <- t(as.matrix(data))
     storage.mode(intensity) <- "double"
@@ -228,18 +235,17 @@ readSMMatrix <- function(
         mz_names = featureNames,
         row.names = featureNames
     )
-    pixelData <- S4Vectors::DataFrame(
-        orig.ident = rep(projectName, length(barcodes)),
-        row.names = barcodes
-    )
+    pixelData <- S4Vectors::DataFrame(row.names = barcodes)
     object <- SpatialExperiment::SpatialExperiment(
         assays = list(counts = intensity),
         rowData = featureData,
         colData = pixelData,
         spatialCoords = as.matrix(coords[, c("x", "y"), drop = FALSE]),
-        sample_id = projectName
+        sample_id = sampleId
     )
-    S4Vectors::metadata(object)$spamtp_assay_name <- assay
-    SingleCellExperiment::mainExpName(object) <- assay
+    if (!is.null(mainExpName)) {
+        .validateAssayName(mainExpName, "mainExpName")
+        SingleCellExperiment::mainExpName(object) <- mainExpName
+    }
     object
 }

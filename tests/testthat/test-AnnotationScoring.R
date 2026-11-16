@@ -1,5 +1,4 @@
-# Regression cases from the annotation accuracy and usability review.
-review_spe <- function(mz) {
+sample_spe <- function(mz) {
     counts <- matrix(seq_len(length(mz) * 2L), nrow = length(mz),
         dimnames = list(paste0("ion", seq_along(mz)), c("p1", "p2")))
     SpatialExperiment::SpatialExperiment(
@@ -7,7 +6,7 @@ review_spe <- function(mz) {
         spatialCoords = cbind(x = 1:2, y = c(0, 0)))
 }
 
-review_db <- function(formula = "C6H12O6") {
+sample_db <- function(formula = "C6H12O6") {
     data.frame(formula = formula, exactmass = MetaboCoreUtils::calculateMass(formula),
         isomers_names = paste0("candidate ", seq_along(formula)))
 }
@@ -15,7 +14,7 @@ review_db <- function(formula = "C6H12O6") {
 test_that("accurate CHO acids and large lipids retain their chemical evidence", {
     for (mode in c("positive", "negative")) {
         adduct <- if (mode == "positive") "M+H" else "M-H"
-        index <- buildMZAnnotationIndex(review_db(c("C2H2O4", "C60H116O6", "C61H114O6")),
+        index <- buildMZAnnotationIndex(sample_db(c("C2H2O4", "C60H116O6", "C61H114O6")),
             polarity = mode, adducts = adduct, inferStructure = "never")
         result <- queryMZAnnotationIndex(index$expected_mz, index, ppm = 0)
         expect_equal(result$chemical_score, rep(1, 3))
@@ -35,13 +34,13 @@ test_that("FMP10 net product masses include the observed cation charge", {
 })
 
 test_that("equal-mass features receive one copy of each candidate", {
-    index <- buildMZAnnotationIndex(review_db(), adducts = "M+H")
+    index <- buildMZAnnotationIndex(sample_db(), adducts = "M+H")
     mz <- index$expected_mz
     table <- annotateTable(data.frame(row_id = c(8, 2, 5), mz = rep(mz, 3)),
         index = index, ppm = 0, verbose = FALSE)
     expect_equal(nrow(table), 3L)
-    expect_setequal(table$ID, c(8, 2, 5))
-    obj <- annotateSM(review_spe(rep(mz, 3)), index = index, ppm = 0,
+    expect_setequal(table$id, c(8, 2, 5))
+    obj <- annotateSM(sample_spe(rep(mz, 3)), index = index, ppm = 0,
         returnOnlyAnnotated = FALSE, verbose = FALSE)
     expect_equal(nrow(annotationCandidates(obj)), 3L)
     expect_equal(annotationInfo(obj)$candidates, 3L)
@@ -52,14 +51,14 @@ test_that("equal-mass features receive one copy of each candidate", {
 })
 
 test_that("index reuse honors restrictions and rejects conflicting construction options", {
-    db <- review_db()
+    db <- sample_db()
     index <- buildMZAnnotationIndex(db, adducts = c("M+H", "M+Na"), inferStructure = "never")
     mz <- index$expected_mz
     hit <- annotateMZ(mz, index = index, adducts = "M+Na", ppm = 0)
     expect_identical(hit$adduct, "M+Na")
     hit <- annotateTable(data.frame(row_id = 1:2, mz = mz), index = index,
         adducts = "[M+Na]+", ppm = 0, verbose = FALSE)
-    expect_identical(hit$Adduct, "M+Na")
+    expect_identical(hit$adduct, "M+Na")
     expect_error(annotateMZ(mz, index = index, adducts = "M+K"), "unavailable")
     expect_error(annotateMZ(mz, index = index, db = db), "omit db")
     expect_error(annotateMZ(mz, index = index, rules = adductRules()), "omit db")
@@ -71,21 +70,21 @@ test_that("index reuse honors restrictions and rejects conflicting construction 
 
 test_that("annotation storage and inspection never fetch database provenance", {
     local_mocked_bindings(.spamtp_db_resource = function(...) stop("unexpected resource fetch"))
-    db <- review_db()
+    db <- sample_db()
     index <- buildMZAnnotationIndex(db, adducts = "M+H", inferStructure = "never")
-    obj <- annotateSM(review_spe(index$expected_mz), index = index, ppm = 0,
+    obj <- annotateSM(sample_spe(index$expected_mz), index = index, ppm = 0,
         verbose = FALSE, returnOnlyAnnotated = FALSE)
     expect_true(is.na(annotationInfo(obj)$ramp_version))
     S4Vectors::metadata(obj)$mz_annotation <- NULL
     expect_true(is.na(annotationInfo(obj)$ramp_version))
     attr(db, "spamtp_database") <- list(version = "test-release", source = "spamtpdb")
     index <- buildMZAnnotationIndex(db, adducts = "M+H", inferStructure = "never")
-    obj <- annotateSM(review_spe(index$expected_mz), index = index, verbose = FALSE)
+    obj <- annotateSM(sample_spe(index$expected_mz), index = index, verbose = FALSE)
     expect_identical(annotationInfo(obj)$ramp_version, "test-release")
 })
 
 test_that("custom labels append without erasing unmatched annotations", {
-    obj <- review_spe(c(100, 200, 500))
+    obj <- sample_spe(c(100, 200, 500))
     SummarizedExperiment::rowData(obj)$all_IsomerNames <- c("2-HG", "hexose; inositol", "No Annotation")
     SummarizedExperiment::rowData(obj)$all_Scores <- c("0.9", "0.8; 0.8", "No Annotation")
     labels <- data.frame(annotation = c("manual", "candidate A"), mass = c(100, 500.125))
@@ -109,19 +108,19 @@ test_that("curated FMP10 stores use exact reference row identities and ppm error
     reference <- data.frame(mass = mass, annotation = "dopamine derivative", Adduct = "M+FMP10",
         Formula = "C8H11NO2", Isomers = "dopamine", Isomers_IDs = "hmdb:1", IsomerNames = "dopamine derivative")
     database <- list(filtered_fmp10 = reference, chem_props = data.frame(ramp_id = "RAMP_C_1", chem_source_id = "hmdb:1"))
-    obj <- review_spe(c(mass, mass, 900))
+    obj <- sample_spe(c(mass, mass, 900))
     out <- addFMP10Annotations(obj, database = database, massThreshold = 0)
     candidates <- annotationCandidates(out)
     expect_equal(nrow(candidates), 2L)
-    expect_identical(candidates$Reference_mz, rep(mass, 2))
-    expect_equal(candidates$Score, c(1, 1))
+    expect_identical(candidates$expected_mz, rep(mass, 2))
+    expect_equal(candidates$score, c(1, 1))
     expect_identical(as.character(SummarizedExperiment::rowData(out)$all_IsomerNames),
         c("dopamine derivative", "dopamine derivative", "No Annotation"))
-    obj <- review_spe(mass + 0.001)
+    obj <- sample_spe(mass + 0.001)
     out <- addFMP10Annotations(obj, database = database)
     expect_equal(as.numeric(SummarizedExperiment::rowData(out)$all_Errors),
-        round(annotationCandidates(out)$Error, 4))
-    empty <- addFMP10Annotations(review_spe(900), database = database)
+        round(annotationCandidates(out)$ppm_error, 4))
+    empty <- addFMP10Annotations(sample_spe(900), database = database)
     expect_equal(nrow(annotationCandidates(empty)), 0L)
 })
 
@@ -134,7 +133,7 @@ test_that("single-pixel profiles report unavailable correlations without crashin
 })
 
 test_that("literal annotation lookup and metadata helpers handle edge cases", {
-    obj <- review_spe(c(100, 200, 300, 400, 500))
+    obj <- sample_spe(c(100, 200, 300, 400, 500))
     SummarizedExperiment::rowData(obj)$all_IsomerNames <- c("2-{[amino]}acetic acid; a|b", "banana; 17xbeta", "17.beta", "No Annotation", "No Annotation")
     expect_identical(rownames(searchAnnotations(obj, "a|b")), "ion1")
     expect_identical(rownames(searchAnnotations(obj, "2-{[amino]}acetic acid", searchExact = TRUE)), "ion1")
@@ -149,10 +148,10 @@ test_that("literal annotation lookup and metadata helpers handle edge cases", {
 })
 
 test_that("refinement counts stored candidates rather than semicolons in names", {
-    db <- review_db()
+    db <- sample_db()
     db$isomers_names <- "hexose; glucose"
     index <- buildMZAnnotationIndex(db, adducts = "M+H")
-    obj <- annotateSM(review_spe(c(index$expected_mz, 999)), index = index,
+    obj <- annotateSM(sample_spe(c(index$expected_mz, 999)), index = index,
         returnOnlyAnnotated = FALSE, verbose = FALSE)
     expect_identical(rownames(getRefinedAnnotations(obj, n = 1)), "ion1")
 })
@@ -170,14 +169,14 @@ test_that("functional group perception separates amines from nitro and sulfonami
 
 test_that("isotope evidence accounts for multimers and derivatization carbons", {
     for (adduct in c("2M+H", "M+ACN+H")) {
-        index <- buildMZAnnotationIndex(review_db(), adducts = adduct)
+        index <- buildMZAnnotationIndex(sample_db(), adducts = adduct)
         carbon <- if (adduct == "2M+H") 12 else 8
         mz <- index$expected_mz
         spectrum <- data.frame(mz = c(mz, mz + 1.00335483507), intensity = c(100, 100 * carbon * 0.0107))
         out <- queryMZAnnotationIndex(mz, index, ms1Spectrum = spectrum, checkAdductNetwork = FALSE)
         expect_equal(out$isotope_score, 1)
     }
-    db <- review_db("C8H11NO2")
+    db <- sample_db("C8H11NO2")
     db$fmp10_reactive_sites <- 3
     index <- buildMZAnnotationIndex(db, maldiMatrix = "FMP-10", adducts = "M+FMP10")
     mz <- index$expected_mz
@@ -187,7 +186,7 @@ test_that("isotope evidence accounts for multimers and derivatization carbons", 
 })
 
 test_that("adduct aliases are deduplicated and FDR supports numeric spectra", {
-    index <- buildMZAnnotationIndex(review_db(), adducts = c("M+H", "[M+H]+"))
+    index <- buildMZAnnotationIndex(sample_db(), adducts = c("M+H", "[M+H]+"))
     expect_length(index$expected_mz, 1L)
     mz <- index$expected_mz
     expect_equal(nrow(queryMZAnnotationIndex(mz, index)), 1L)
@@ -199,8 +198,8 @@ test_that("adduct aliases are deduplicated and FDR supports numeric spectra", {
 })
 
 test_that("annotation rejects mistyped mass columns and missing feature names", {
-    index <- buildMZAnnotationIndex(review_db(), adducts = "M+H")
-    obj <- review_spe(index$expected_mz)
+    index <- buildMZAnnotationIndex(sample_db(), adducts = "M+H")
+    obj <- sample_spe(index$expected_mz)
     expect_error(annotateSM(obj, index = index, rawMzColumn = "typo"), "column 'typo'")
     rownames(obj) <- NULL
     expect_error(annotateSM(obj, index = index), "feature rownames")
@@ -212,7 +211,7 @@ test_that("explicit structure parsing choices do not fetch precomputed tables", 
         calls <<- calls + 1L
         stop("unexpected resource fetch")
     })
-    db <- review_db("C6H7NO2S")
+    db <- sample_db("C6H7NO2S")
     db$smiles <- "NS(=O)(=O)c1ccccc1"
     attr(db, "spamtp_database") <- list(source = "spamtpdb", version = "old")
     buildMZAnnotationIndex(db, adducts = "M+H", inferStructure = "never")

@@ -30,11 +30,11 @@ NULL).}
 \item{relative}{Logical, if TRUE, normalizes pixel intensities (0-1 range)
 (default = FALSE).}
 
-\item{transform}{Boolean specifiying whether to transform/flip the image
+\item{transform}{Boolean specifying whether to transform/flip the image
 (default = FALSE).}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default = TRUE).}
+message will be shown, else the message will be suppressed (default = TRUE).}
 
 \item{returnType}{Output container; only \code{"SpatialExperiment"} is supported.}
 

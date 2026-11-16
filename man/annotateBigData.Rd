@@ -37,7 +37,7 @@ validated general rules for the selected polarity when no matrix is given.}
 it from a supplied index or MALDI matrix profile, otherwise use positive.}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default = TRUE).}
+message will be shown, else the message will be suppressed (default = TRUE).}
 
 \item{maldiMatrix}{Optional MALDI matrix/reagent profile used for automatic
 rule selection. The \code{adducts} argument remains an optional restriction.}
@@ -62,7 +62,7 @@ based on the mass difference between the observed value and the theoretical
 value documented in the reference database.
 This function is to be used when dealing with large datasets as a
 preprocessing step. Users can annotate m/z values first and then subset their
-data accordinly before loading it into a Bioconductor experiment.
+data accordingly before loading it into a Bioconductor experiment.
 }
 \examples{
 data(spamtp_example)

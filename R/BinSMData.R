@@ -67,7 +67,7 @@ spectralBinning <- function(
     data,
     resolution,
     units,
-    assay,
+    altExp,
     assayName,
     method
 ) {
@@ -77,8 +77,8 @@ spectralBinning <- function(
         !is.finite(resolution) || resolution <= 0) {
         stop("resolution must be one positive finite number.", call. = FALSE)
     }
-    expression <- .assayData(data, assay, assayName)
-    mz <- .massValues(.featureMetadata(data, assay), rownames(expression))
+    expression <- .assayData(data, altExp, assayName)
+    mz <- .massValues(.featureMetadata(data, altExp), rownames(expression))
     if (!nrow(expression) || length(mz) != nrow(expression)) {
         stop("Binning needs an m/z value for every feature.", call. = FALSE)
     }
@@ -147,8 +147,9 @@ spectralBinning <- function(
 #'   `MSImagingExperiment`.
 #' @param resolution Positive bin resolution.
 #' @param units Resolution units, either `"ppm"` or `"mz"`.
-#' @param assay Primary MSI experiment name; alternative modalities cannot be
-#'   binned.
+#' @param altExp Experiment selector (`NULL` or `"main"` for the primary MSI
+#'   experiment; alternative modalities cannot be binned). See
+#'   [experimentAccess].
 #' @param assayName Matrix layer or SpatialExperiment assay to bin.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param method Aggregation method.
@@ -157,14 +158,17 @@ spectralBinning <- function(
 #' @return A binned `SpatialExperiment` or matrix.
 #' @export
 #' @examples
-#' methods::showMethods("binSpaMTP")
+#' data(spamtp_example)
+#' spe <- spamtp_example$experiment
+#' binned <- binSpaMTP(spe, resolution = 100, units = "ppm")
+#' dim(binned)
 methods::setGeneric(
     "binSpaMTP",
     function(
         data,
                      resolution,
                      units = "ppm",
-                     assay = "main",
+                     altExp = NULL,
                      assayName = "counts",
                      method = c("sum", "mean", "max", "min"),
                      returnOnlyMtx = FALSE
@@ -182,13 +186,13 @@ methods::setMethod(
         data,
                      resolution,
                      units = "ppm",
-                     assay = "main",
+                     altExp = NULL,
                      assayName = "counts",
                      method = c("sum", "mean", "max", "min"),
                      returnOnlyMtx = FALSE
     ) {
         method <- match.arg(method)
-        if (assay %in% SingleCellExperiment::altExpNames(data)) {
+        if (!is.null(altExp) && altExp %in% SingleCellExperiment::altExpNames(data)) {
             stop(
                 "Bin the primary MSI experiment, not an alternative modality.",
                 call. = FALSE
@@ -198,16 +202,16 @@ methods::setMethod(
             data,
             resolution,
             units,
-            assay,
+            altExp,
             assayName,
             method
         )
         if (isTRUE(returnOnlyMtx)) {
             return(matrix)
         }
-        mz <- suppressWarnings(as.numeric(sub("^mz-", "", rownames(matrix))))
+        mz <- .parseNumeric(sub("^mz-", "", rownames(matrix)))
         if (any(!is.finite(mz))) {
-            mz <- .massValues(.featureMetadata(data, assay), rownames(matrix))
+            mz <- .massValues(.featureMetadata(data, altExp), rownames(matrix))
         }
         featureNames <- make.unique(
             paste0("mz-", format(mz, digits = 15, trim = TRUE))
@@ -255,11 +259,14 @@ methods::setMethod(
         data,
                      resolution,
                      units = "ppm",
-                     assay = "main",
+                     altExp = NULL,
                      assayName = "counts",
                      method = c("sum", "mean", "max", "min"),
                      returnOnlyMtx = FALSE
     ) {
+        if (!is.null(altExp) && !identical(altExp, "main")) {
+            stop("Cardinal objects do not contain alternative experiments.", call. = FALSE)
+        }
         .binCardinal(
             data,
             resolution,
@@ -316,9 +323,12 @@ methods::setMethod(
 methods::setMethod(
     "binSpaMTP", "MSImagingArrays",
     function(
-        data, resolution, units = "ppm", assay = "main", assayName = "counts",
+        data, resolution, units = "ppm", altExp = NULL, assayName = "counts",
                      method = c("sum", "mean", "max", "min"), returnOnlyMtx = FALSE
     ) {
+        if (!is.null(altExp) && !identical(altExp, "main")) {
+            stop("Cardinal objects do not contain alternative experiments.", call. = FALSE)
+        }
         .binCardinal(
             data,
             resolution,
@@ -338,7 +348,7 @@ methods::setMethod(
         data,
                      resolution,
                      units = "ppm",
-                     assay = "main",
+                     altExp = NULL,
                      assayName = "counts",
                      method = c("sum", "mean", "max", "min"),
                      returnOnlyMtx = FALSE

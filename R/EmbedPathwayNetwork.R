@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 #' Embed a pathway network in an HTML document
 #'
 #' Includes the interactive viewer created by [pathwayNetworkPlots()] in an

@@ -28,9 +28,9 @@ identities and adduct within a feature.}
 }
 \value{
 A data frame with \code{feature}, \code{rank} and \code{identities} followed by
-the stored candidate columns (for example \code{observed_mz}, \code{IsomerNames},
-\code{Adduct}, \code{Error} in ppm, \code{Score} and \code{Ramp_IDs}), ordered by feature and
-rank.
+the stored candidate columns (for example \code{observed_mz},
+\code{metabolite_names}, \code{adduct}, \code{ppm_error}, \code{score}, \code{formula_status}
+and \code{ramp_ids}), ordered by feature and rank.
 }
 \description{
 Returns the candidate identities stored by \code{\link[=annotateSM]{annotateSM()}} (with

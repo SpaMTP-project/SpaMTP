@@ -53,7 +53,6 @@ chemistry to spatial patterns.
 ```{r load-package, message=FALSE, warning=FALSE}
 library(SpaMTP)
 library(SpatialExperiment)
-library(SpaMTPData)
 ```
 
 # RaMP snapshot and identifiers
@@ -63,7 +62,7 @@ records retain structures, formulae, masses, names, source IDs and `RAMP_C_*`
 IDs. `source = "auto"` resolves these resources; a staged directory supports
 offline use. The registry below describes the `chem_props` resource.
 
-```{r load-ramp-resources}
+```{r load-ramp-resources, message=FALSE, warning=FALSE}
 ramp_registry <- spaMTPDatabaseInfo(version = "3.0.7")
 chem_props_registry <- ramp_registry[ramp_registry$resource == "chem_props", ]
 chem_props_registry[, c("resource", "version", "rows", "columns", "bytes", "md5")]
@@ -81,7 +80,7 @@ is its HMDB record of D-2-hydroxyglutaric acid (2HG; neutral mass 148.0372 Da).
 `annotateSMILESStructure()` adds functional groups and ionization-site counts
 from its `iso_smiles` structure.
 
-```{r target-database}
+```{r target-database, message=FALSE, warning=FALSE}
 database <- loadSpaMTPDatabase(c(
     "chem_props", "source_df", "analytehaspathway",
     "pathway", "ramp_db_metadata"
@@ -251,7 +250,7 @@ unique(annotationIndexIons(negative_index)$adduct)
 the same retention-time window, pixel or coherent region.
 
 `ppm = 5` sets the mass tolerance; `minScore = 0` retains all candidates
-within it for later filtering. The returned `ppm` is the absolute mass
+within it for later filtering. The returned `ppm_error` is the absolute mass
 difference divided by expected m/z, multiplied by one million.
 
 ```{r query-index}
@@ -390,13 +389,14 @@ Pinned data and references are cached after download. `ms1` pools mean
 intensities across these locations for section-level scoring. For pixel-specific
 co-occurrence, supply spectra from matching locations.
 
-`assay = "main"` selects MSI and `rawMzColumn = "mz"` supplies measured masses.
+By default (`altExp = NULL`), `annotateSM()` selects the primary MSI experiment
+and `rawMzColumn = "mz"` supplies measured masses.
 `returnOnlyAnnotated = FALSE` retains unmatched features; `saveIntermediate`
 stores ranked candidates in `metadata()$mz_annotation`. `annotationInfo()`
 reports the annotation engine and reference provenance.
 
-```{r production-pattern}
-object <- spaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
+```{r production-pattern, message=FALSE, warning=FALSE}
+object <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
 ms1 <- data.frame(mz = rowData(object)$mz, intensity = rowMeans(counts(object)))
 object$full_panel_total <- colSums(counts(object))
 selected_features <- unique(c(
@@ -409,7 +409,7 @@ ramp_positive_index <- buildMZAnnotationIndex(database$chem_props,
 )
 
 object <- annotateSM(object,
-    index = ramp_positive_index, assay = "main",
+    index = ramp_positive_index,
     rawMzColumn = "mz", polarity = "positive", maldiMatrix = "DHB",
     ms1Spectrum = ms1, ppm = 5, minScore = 0,
     saveIntermediate = TRUE, returnOnlyAnnotated = FALSE, verbose = FALSE
@@ -418,7 +418,7 @@ annotationInfo(object)
 ```
 
 Use `annotationCandidates(object)` to inspect candidate identities, score
-components and `FormulaStatus` for each measured feature.
+components and `formula_status` for each measured feature.
 
 ## Inspect isotope and matrix-ion candidates
 
@@ -471,7 +471,7 @@ also falls below the threshold, reducing coverage.
 plotAnnotationScores(object, threshold = 0.05)
 ```
 
-Figure 4.\@ref(fig:annotation-score-distribution) summarizes the score range.
+The histogram above summarizes the score range.
 
 ## Candidate identities for selected mass features
 
@@ -481,49 +481,49 @@ and [association analysis](End_to_End_Workflow.html#raw-and-adjusted-correlation
 in guide 7. They were selected before inspecting candidate scores.
 `annotationCandidates()` ranks the stored candidates of each nearest measured
 feature by score and then mass error. The first table shows up to three
-distinct compound/adduct hypotheses per feature; `Error` (ppm) measures mass
-agreement. The second gives the number of distinct RaMP identities with
+distinct compound/adduct hypotheses per feature; `ppm_error` measures mass
+agreement in ppm. The second gives the number of distinct RaMP identities with
 scores of at least 0.05, which records the remaining chemical ambiguity.
 
 ```{r real-candidate-examples}
 example_mz <- c(264.2686, 400.1466)
 candidate_columns <- c(
-    "feature", "rank", "observed_mz", "IsomerNames",
-    "Adduct", "Error", "Score"
+    "feature", "rank", "observed_mz", "metabolite_names",
+    "adduct", "ppm_error", "score"
 )
 annotationCandidates(object, features = example_mz, n = 3)[, candidate_columns]
 at_cutoff <- annotationCandidates(object, features = example_mz, minScore = 0.05)
 unique(at_cutoff[, c("feature", "identities")])
 
 focal_candidates <- annotationCandidates(object, features = 400.1466)
-difloxacin <- focal_candidates[focal_candidates$IsomerNames == "Difloxacin" &
-    focal_candidates$Adduct == "M+H", ]
+difloxacin <- focal_candidates[focal_candidates$metabolite_names == "Difloxacin" &
+    focal_candidates$adduct == "M+H", ]
 ```
 
 Both selected features retain multiple compound identities at 0.05 and are
 excluded from the compound pathway assay below. At m/z
 `r sprintf("%.4f", difloxacin$observed_mz)`, difloxacin `[M+H]+`
 ranks `r difloxacin$rank`, with score
-`r sprintf("%.3f", difloxacin$Score)`.
+`r sprintf("%.3f", difloxacin$score)`.
 
 ## Sphingosine within the complete candidate search
 
 Guide 7 follows the spatial association of m/z 264.2686 with myelin-related
 transcripts. The table below locates the sphingosine `[M+H-2H2O]+` hypothesis
 within this complete database search. `rank` orders distinct compound/adduct
-hypotheses by score, then mass error. `MaxWaterLosses` gives the
-structure-derived capacity and `DehydrationStatus` records the engine's
+hypotheses by score, then mass error. `max_water_losses` gives the
+structure-derived capacity and `dehydration_status` records the engine's
 eligibility decision.
 
 ```{r sphingosine-full-search}
 myelin_candidates <- annotationCandidates(object, features = 264.2686)
 sphingosine <- myelin_candidates[
-    grepl("RAMP_C_000042035", myelin_candidates$Ramp_IDs) &
-        myelin_candidates$Adduct == "M+H-2H2O",
+    grepl("RAMP_C_000042035", myelin_candidates$ramp_ids) &
+        myelin_candidates$adduct == "M+H-2H2O",
 ]
 sphingosine[, c(
-    "rank", "IsomerNames", "Adduct", "Error", "Score",
-    "MaxWaterLosses", "DehydrationStatus"
+    "rank", "metabolite_names", "adduct", "ppm_error", "score",
+    "max_water_losses", "dehydration_status"
 )]
 ```
 
@@ -555,13 +555,13 @@ normalization denominator is the recorded total across all 2,075 input features.
 The MS1 context also uses the full panel.
 
 `pathwayNetworkPlots()` writes the HTML network to the temporary directory.
-`topNPathways` and `maxNodes` limit display size; `smAssay`/`smAssayName` select compound logcounts. `deList`
+`topNPathways` and `maxNodes` limit display size; `smAltExp`/`smAssayName` select compound logcounts. `deList`
 supplies node scores, and `analyteTypes = "metabolites"` restricts the
 measured-data overlay to compounds. Reference gene nodes can still provide
 interaction context. The spatial panel plots abundances at the experiment's
 coordinates on a plain background.
 
-```{r downstream-thresholds, message=FALSE}
+```{r downstream-thresholds, message=FALSE, warning=FALSE}
 pathway_index <- buildPathwayIndex(database,
     geneMapping = "ramp",
     organism = "Mus musculus"
@@ -571,14 +571,14 @@ object <- normalizeSMData(object, "LogNormalize",
     verbose = FALSE
 )
 object <- createPathwayAssay(object,
-    assay = "main", assayName = "logcounts",
+    assayName = "logcounts",
     outputExperiment = "compound", pathwayIndex = pathway_index, database = database,
     organism = "Mus musculus", annotationSource = "current",
     annotationScoreThreshold = 0.05, metaboliteAmbiguity = "exclude",
     verbose = FALSE
 )
 markers <- findAllDEMs(object,
-    ident = "RegionLoupe", assay = "compound",
+    ident = "RegionLoupe", altExp = "compound",
     assayName = "logcounts", method = "markers", spatialBlocks = 0,
     verbose = FALSE
 )
@@ -595,7 +595,7 @@ database$ramp_reactome <- loadSpaMTPDatabase("ramp_reactome",
 network_file <- pathwayNetworkPlots(object,
     ident = "RegionLoupe",
     regpathway = regional_pathways, deList = list(metabolites = markers$DEMs),
-    smAssay = "compound", smAssayName = "logcounts",
+    smAltExp = "compound", smAssayName = "logcounts",
     analyteTypes = "metabolites", database = database,
     pathwayIndex = pathway_index, organism = "Mus musculus",
     metaboliteDetection = "annotated",
@@ -635,9 +635,9 @@ unique(network_summary[, c("pathway", "nodes", "edges", "measured_compounds")])
 ```
 
 The displayed networks contain
-`r min(network_summary$measured_compounds)`–`r max(network_summary$measured_compounds)`
+`r paste(unique(range(network_summary$measured_compounds)), collapse = "–")`
 measured compounds among
-`r min(network_summary$nodes)`–`r max(network_summary$nodes)` nodes.
+`r paste(unique(range(network_summary$nodes)), collapse = "–")` nodes.
 Most nodes therefore provide reference topology around the measured compounds.
 The measured-node overlay identifies the signals contributing experimental
 coverage to each pathway.

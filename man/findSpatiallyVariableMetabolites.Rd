@@ -6,7 +6,7 @@
 \usage{
 findSpatiallyVariableMetabolites(
   object,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   nfeatures = 2000,
   maxSpots = 5000,
@@ -18,7 +18,8 @@ findSpatiallyVariableMetabolites(
 \arguments{
 \item{object}{A SpatialExperiment or aligned MSImagingExperiment.}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment to analyse.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Assay containing expression values.
 See \link{experimentAccess} for the experiment/matrix distinction.}

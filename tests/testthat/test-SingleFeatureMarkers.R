@@ -23,7 +23,7 @@ test_that("single-feature markers preserve dimensions with spatial sensitivity",
             object <- singleFeatureMarkerFixture(sparse)
             before <- object
             fit <- findAllDEMs(object, "region",
-                assay = "main", assayName = "logcounts",
+                altExp = "main", assayName = "logcounts",
                 method = "markers", spatialBlocks = blocks
             )
             E <- as.matrix(SummarizedExperiment::assay(object))
@@ -37,7 +37,7 @@ test_that("single-feature markers preserve dimensions with spatial sensitivity",
             expect_identical(fit$status, "completed")
             expect_equal(fit$expression, expected)
             expect_identical(dim(fit$expression), c(1L, 2L))
-            expect_equal(fit$DEMs$gene, rep("feature1", 2))
+            expect_equal(fit$DEMs$feature, rep("feature1", 2))
             expect_true(all(is.finite(fit$DEMs$mean_auc)))
             expect_equal(fit$DEMs$detected_reference, rep(1, 2))
             if (blocks) {
@@ -57,13 +57,13 @@ test_that("single-feature replicate summaries and contrasts remain matrices", {
             object <- singleFeatureMarkerFixture(sparse)
             if (!paired) object$patient <- paste(object$patient, object$region, sep = "_")
             summary <- findAllDEMs(object, "region",
-                assay = "main", assayName = "logcounts",
+                altExp = "main", assayName = "logcounts",
                 method = "replicate"
             )
             expect_identical(dim(summary$group_means), c(1L, 2L))
             expect_identical(rownames(summary$group_means), "feature1")
             fit <- findAllDEMs(object, "region",
-                assay = "main", assayName = "logcounts",
+                altExp = "main", assayName = "logcounts",
                 method = "replicate", replicate = "patient",
                 contrasts = list(B_A = list(numerator = "B", denominator = "A", paired = paired))
             )

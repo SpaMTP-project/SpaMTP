@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 #' Provenance of bundled pathway corrections and spatial calibration
 #'
 #' Small support files are installed in `extdata`. They can be located with

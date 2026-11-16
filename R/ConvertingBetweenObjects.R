@@ -482,7 +482,7 @@ binnedCardinalToSeurat <- function(
     verbose = TRUE
 ) {
     featureData <- Cardinal::MassDataFrame(
-        mz = suppressWarnings(as.numeric(rownames(mtx)))
+        mz = .parseNumeric(rownames(mtx))
     )
     binned <- Cardinal::MSImagingExperiment(
         spectraData = mtx,

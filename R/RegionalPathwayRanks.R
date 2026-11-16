@@ -154,7 +154,7 @@
 #' ranking.
 #'
 #' @param markers A [findAllDEMs()] result with `DEMs` (one row per feature
-#'   and region, with `gene` and `cluster` columns) and `expression` (feature
+#'   and region, with `feature` and `group` columns) and `expression` (feature
 #'   by region means, defining the row and column order).
 #' @param statistic Column of `markers$DEMs` to arrange, e.g. `"logFC"` or
 #'   `"mean_auc"`.
@@ -165,7 +165,7 @@
 #' markers <- list(
 #'     expression = matrix(0, 2, 2, dimnames = list(c("f1", "f2"), c("A", "B"))),
 #'     DEMs = data.frame(
-#'         gene = c("f1", "f2", "f1"), cluster = c("A", "A", "B"),
+#'         feature = c("f1", "f2", "f1"), group = c("A", "A", "B"),
 #'         logFC = c(1.5, -0.5, 0.2)
 #'     )
 #' )
@@ -189,8 +189,10 @@ markerRanks <- function(markers, statistic = "logFC") {
     ranks <- matrix(NA_real_, length(features), length(regions),
         dimnames = list(features, regions)
     )
-    row <- match(dems$gene, features)
-    column <- match(as.character(dems$cluster), regions)
+    feat <- if ("feature" %in% names(dems)) dems$feature else dems$gene
+    grp <- if ("group" %in% names(dems)) dems$group else dems$cluster
+    row <- match(feat, features)
+    column <- match(as.character(grp), regions)
     keep <- !is.na(row) & !is.na(column)
     ranks[cbind(row[keep], column[keep])] <- dems[[statistic]][keep]
     ranks

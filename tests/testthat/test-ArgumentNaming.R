@@ -17,8 +17,8 @@ test_that("technical fold-change ratios reject invalid values before pooling", {
     for (threshold in c(1, 1.2)) {
         expect_warning(result <- findAllDEMs(object, "region", method = "technical",
             foldChangeThreshold = threshold, verbose = FALSE), "technical subdivisions")
-        hits <- result$DEMs[result$DEMs$cluster == "high" &
-            result$DEMs$gene %in% paste0("f", 1:4), ]
+        hits <- result$DEMs[result$DEMs$group == "high" &
+            result$DEMs$feature %in% paste0("f", 1:4), ]
         expect_equal(nrow(hits), 4L)
         expect_true(all(hits$FDR < 0.05 & hits$logFC > 0.9 & hits$logFC < 1.1))
     }
@@ -37,7 +37,7 @@ test_that("feature summaries combine paired modalities using their aligned value
         actual <- observed[observed$feature == feature, ]
         expect_equal(actual$mean, as.numeric(expected[actual$group]))
     }
-    expect_error(summarizeFeatures(object, features, groupBy = "region", assay = "main"),
+    expect_error(summarizeFeatures(object, features, groupBy = "region", altExp = "main"),
         "existing rows")
     SingleCellExperiment::altExp(object, "duplicate") <- rna
     expect_error(summarizeFeatures(object, features, groupBy = "region"),
@@ -64,7 +64,7 @@ test_that("workflow metrics expose the computed representation comparisons", {
     fit <- runSpaMTPWorkflow(spamtp_example$experiment,
         modalities = list(main = list(type = "metabolomics", layer = "counts")),
         group = "region", npcs = 2, clusters = 2, associationFeatures = 0,
-        structure = list(spatial = FALSE, umap = FALSE, stability_blocks = 0))
+        structure = list(spatial = FALSE, umap = FALSE, kGrid = c(2, 3), stabilityBlocks = 0))
     metrics <- workflowMetrics(fit)
     expect_s3_class(metrics, "data.frame")
     expect_true(all(c("representation", "k", "approx_silhouette") %in% names(metrics)))
@@ -173,9 +173,13 @@ test_that("functions and S4 methods reject misspelt or legacy arguments in ...",
     idx <- buildPathwayIndex(db)
     expect_error(
         plotPathwaysSpatially(
-            "P1", spe, assay = "transcriptome", pathwayIndex = idx,
+            "P1", spe, altExp = "transcriptome", pathwayIndex = idx,
             min.cutoff = -1
         ),
         "minCutoff"
+    )
+    expect_error(
+        normalizeSMData(spe, assay = "transcriptome"),
+        "altExp"
     )
 })

@@ -8,7 +8,7 @@
 \usage{
 multiOmicIntegration(
   multiomicData,
-  reductionList = list("spm.pca", "spt.pca"),
+  reductionList = list("pca", "pca"),
   dimsList = list(seq_len(30), seq_len(30)),
   returnIntermediate = FALSE,
   verbose = FALSE,
@@ -18,7 +18,7 @@ multiOmicIntegration(
 
 \S4method{multiOmicIntegration}{SpatialExperiment}(
   multiomicData,
-  reductionList = list("spm.pca", "spt.pca"),
+  reductionList = list("pca", "pca"),
   dimsList = list(seq_len(30), seq_len(30)),
   returnIntermediate = FALSE,
   verbose = FALSE,
@@ -28,7 +28,7 @@ multiOmicIntegration(
 
 \S4method{multiOmicIntegration}{ANY}(
   multiomicData,
-  reductionList = list("spm.pca", "spt.pca"),
+  reductionList = list("pca", "pca"),
   dimsList = list(seq_len(30), seq_len(30)),
   returnIntermediate = FALSE,
   verbose = FALSE,
@@ -41,10 +41,10 @@ multiOmicIntegration(
 alternative experiments in \code{SingleCellExperiment::altExps()}.}
 
 \item{reductionList}{Reduction names for the primary MSI and alternative
-modalities (default = list("spm.pca", "spt.pca")).}
+modalities (default = \code{list("pca", "pca")}).}
 
-\item{dimsList}{List containing the numeric range of principle component
-dimension to include for each modality (default = list(1:30,1:30)).}
+\item{dimsList}{List containing the numeric range of principal component
+dimensions to include for each modality (default = \code{list(1:30, 1:30)}).}
 
 \item{returnIntermediate}{Retain per-modality PCA results in reducedDims().}
 
@@ -63,9 +63,8 @@ SpatialExperiment this is \code{reducedDim(x, "integrated")}.
 }
 \description{
 SpatialExperiment input uses paired alternative experiments and combines
-equal-weight PCA embeddings generated with \code{\link[scrapper:runPca]{scrapper::runPca()}}. This is not
-Seurat WNN;
-the historical WNN workflow remains in the published-workflow branch.
+equal-weight PCA embeddings generated with \code{\link[scrapper:runPca]{scrapper::runPca()}} (distinct
+from Seurat weighted-nearest-neighbour integration).
 }
 \examples{
 data(spamtp_example)

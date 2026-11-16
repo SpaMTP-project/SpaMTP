@@ -2,7 +2,7 @@
 % Please edit documentation in R/SpatialMultiomicAlignment.R
 \name{combineTransformations}
 \alias{combineTransformations}
-\title{Combines rigid tranformation matrices}
+\title{Combines rigid transformation matrices}
 \usage{
 combineTransformations(
   centerCur,
@@ -28,7 +28,7 @@ or y axis before rotation.}
 A 3-by-3 homogeneous affine-transformation matrix.
 }
 \description{
-Combines rigid tranformation matrices in the following order:
+Combines rigid transformation matrices in the following order:
 translation of points to origin (0, 0) -> reflection of points
 -> rotation by alpha degrees and translation of points to new center
 }

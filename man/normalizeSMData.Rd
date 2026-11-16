@@ -12,7 +12,7 @@ normalizeSMData(
   data,
   normalizationType = "TIC",
   scaleFactor = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   verbose = TRUE,
   libSizes = NULL
@@ -22,7 +22,7 @@ normalizeSMData(
   data,
   normalizationType = "TIC",
   scaleFactor = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   verbose = TRUE,
   libSizes = NULL
@@ -32,7 +32,7 @@ normalizeSMData(
   data,
   normalizationType = "TIC",
   scaleFactor = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   verbose = TRUE,
   libSizes = NULL
@@ -42,7 +42,7 @@ normalizeSMData(
   data,
   normalizationType = "TIC",
   scaleFactor = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   verbose = TRUE,
   libSizes = NULL
@@ -52,7 +52,7 @@ normalizeSMData(
   data,
   normalizationType = "TIC",
   scaleFactor = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   verbose = TRUE,
   libSizes = NULL
@@ -72,13 +72,14 @@ NULL, native TIC uses the number of features and RC/LogNormalize use
 10000. Set to 1e6 explicitly for counts/intensities per million. Zero-total
 pixels remain zero. Cardinal requires NULL and uses its own TIC scaling.}
 
-\item{assay}{Primary (\code{main}) or alternative experiment name.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name within the selected experiment.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default = TRUE).}
+message will be shown, else the message will be suppressed (default = TRUE).}
 
 \item{libSizes}{Optional pixel totals used instead of the column sums of
 \code{assayName}: one non-negative number per pixel, or the name of a numeric

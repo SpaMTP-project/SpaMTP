@@ -8,7 +8,7 @@ plotPathways(
   pathways,
   object,
   title = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "logcounts",
   reduction = NULL,
   colors = c("darkblue", "lightgrey", "darkred"),
@@ -36,7 +36,9 @@ database pathway names.}
 
 \item{title}{Optional plot title.}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment name.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment name
+(default = \code{NULL} for the primary experiment).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{assayName}{Expression assay name within the selected experiment
 (default = \code{"logcounts"}), read with \code{SummarizedExperiment::assay()}.
@@ -106,6 +108,6 @@ data(spamtp_example)
 spe <- spamtp_example$experiment
 index <- buildPathwayIndex(spamtp_example$database)
 if (requireNamespace("scater", quietly = TRUE)) {
-    plotPathways(c("P1", "P2"), spe, assay = "transcriptome", pathwayIndex = index)
+    plotPathways(c("P1", "P2"), spe, altExp = "transcriptome", pathwayIndex = index)
 }
 }

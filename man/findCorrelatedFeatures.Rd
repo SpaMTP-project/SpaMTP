@@ -9,8 +9,8 @@ findCorrelatedFeatures(
   mz = NULL,
   gene = NULL,
   ident = NULL,
-  smAssay = "main",
-  stAssay = NULL,
+  smAltExp = NULL,
+  stAltExp = NULL,
   smAssayName = "counts",
   stAssayName = "counts",
   nfeatures = 10,
@@ -23,15 +23,16 @@ findCorrelatedFeatures(
 
 \item{mz}{Numeric m/z or exact primary feature name.}
 
-\item{gene}{Exact feature name in ST.assay.}
+\item{gene}{Exact feature name in \code{stAltExp}.}
 
 \item{ident}{A colData column defining groups. Supply exactly one of mz,
 gene and ident. Groups are compared with binary membership vectors.}
 
-\item{smAssay}{MSI experiment name; \code{main} selects the primary
-experiment. Legacy \code{SPM} and \code{Spatial} also select the primary experiment.}
+\item{smAltExp}{Metabolomics experiment selector (\code{NULL} or \code{"main"} for the
+primary experiment, or an \code{altExp} name). See \link{experimentAccess}.}
 
-\item{stAssay}{Alternative experiment name, or NULL for metabolites only.}
+\item{stAltExp}{Transcriptomics alternative experiment name, or \code{NULL}
+(default) for metabolites only. See \link{experimentAccess}.}
 
 \item{smAssayName}{Assay containing metabolite values.
 See \link{experimentAccess} for the experiment/matrix distinction.}

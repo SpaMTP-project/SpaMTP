@@ -39,7 +39,7 @@ refineLipids <- function(
     pb <- .progressBar(nrow(data), verbose)
     rows_list <- lapply(seq_len(nrow(data)), function(idx) {
         annotations <- strsplit(data[[annotationColumn]][idx], "; ")[[1]]
-        lipid.df <- suppressMessages(rgoslin::parseLipidNames(annotations, grammar = database))
+        lipid.df <- rgoslin::parseLipidNames(annotations, grammar = database)
         add_information <- if (lipidInfo == "all") {
             c(colnames(lipid.df), "Species.Name.Simple")
         } else {

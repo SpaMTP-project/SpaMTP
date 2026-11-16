@@ -15,8 +15,9 @@
 #' @param outdir Character string of the directory to save the mtx.mtx,
 #'   barcode.tsv, features.tsv, barcode_metadata.csv and feature_metadata.csv
 #'   in.
-#' @param assay Character string defining the primary or alternative experiment
-#'   that contains the m/z count data (default = "Spatial").
+#' @param altExp Alternative experiment name in
+#'   `SingleCellExperiment::altExpNames(data)`, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment
 #'   (default = `"counts"`), read with `SummarizedExperiment::assay()`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
@@ -29,13 +30,13 @@
 #'   (e.g. scanpy.load_visium). If `FALSE`, only a filtered_feature_bc_matrix
 #'   folder will be generated (default = TRUE).
 #' @param verbose Boolean indicating whether to show informative processing
-#'   messages. If TRUE the message will be show, else the message will be
-#'   suppressed (default = TRUE).
+#'   messages. If TRUE, messages are shown; otherwise they are suppressed
+#'   (default = TRUE).
 #'
-#' ### Details
-#' * This can be used for saving data for transfer to python. Can be read in as
-#' Anndata using scanpy.read_10x_mtx().
-#' * For saving in R saveRDS() is recommended.
+#' @details
+#' * This can be used for saving data for transfer to Python. It can be read in
+#'   as AnnData using `scanpy.read_10x_mtx()`.
+#' * For saving in R, `saveRDS()` is recommended.
 #'
 #' @return The output-directory path, invisibly.
 #'
@@ -46,14 +47,14 @@
 #' spe <- spamtp_example$experiment
 #' if (requireNamespace("DropletUtils", quietly = TRUE)) {
 #'     folder <- tempfile("export-")
-#'     saveSpaMTPData(spe, folder, assay = "main", generateH5 = FALSE, verbose = FALSE)
+#'     saveSpaMTPData(spe, folder, generateH5 = FALSE, verbose = FALSE)
 #'     list.files(folder)
 #'     unlink(folder, recursive = TRUE)
 #' }
 saveSpaMTPData <- function(
     data,
     outdir,
-    assay = "Spatial",
+    altExp = NULL,
     assayName = "counts",
     image = NULL,
     annotations = FALSE,
@@ -88,7 +89,7 @@ saveSpaMTPData <- function(
         "Writing expression assay ", assayName,
         " to filtered_feature_bc_matrix"
     ), verbose = verbose)
-    assayMatrix <- .assayData(data, assay, assayName)
+    assayMatrix <- .assayData(data, altExp, assayName)
     if (!inherits(assayMatrix, "sparseMatrix")) {
         assayMatrix <- Matrix::Matrix(assayMatrix, sparse = TRUE)
     }
@@ -184,7 +185,7 @@ saveSpaMTPData <- function(
             verbose = verbose
         )
         data.table::fwrite(
-            .featureMetadata(data, assay),
+            .featureMetadata(data, altExp),
             paste0(outdir, "/feature_metadata.csv")
         )
     }

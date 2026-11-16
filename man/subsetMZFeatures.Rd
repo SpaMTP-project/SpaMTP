@@ -4,7 +4,7 @@
 \alias{subsetMZFeatures}
 \title{Subset a Bioconductor experiment by a list of m/z's}
 \usage{
-subsetMZFeatures(data, features, assay = "main")
+subsetMZFeatures(data, features, altExp = NULL)
 }
 \arguments{
 \item{data}{A Bioconductor experiment for subsetting.}
@@ -12,8 +12,9 @@ subsetMZFeatures(data, features, assay = "main")
 \item{features}{A list of character strings defining the features/mz values
 to subset against.}
 
-\item{assay}{A character string identifying the primary or alternative
-experiment which contains the count data being subset.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment
+containing the count data being subset. Defaults to \code{NULL}. See
+\link{experimentAccess}.}
 }
 \value{
 A subset Bioconductor experiment containing only m/z values that

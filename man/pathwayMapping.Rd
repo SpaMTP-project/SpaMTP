@@ -4,13 +4,14 @@
 \alias{pathwayMapping}
 \title{Inspect pathway identity mapping and coverage}
 \usage{
-pathwayMapping(object, assay = "main")
+pathwayMapping(object, altExp = NULL)
 }
 \arguments{
 \item{object}{A container produced by \code{\link[=createPathwayAssay]{createPathwayAssay()}} or
 \code{\link[=createPathwayObject]{createPathwayObject()}}, or the returned alternative experiment.}
 
-\item{assay}{Experiment to inspect: \code{"main"} or an \code{altExp()} name.}
+\item{altExp}{Experiment to inspect: \code{NULL} (default) or \code{"main"} for the
+primary experiment, or an \code{altExp()} name. See \link{experimentAccess}.}
 }
 \value{
 The mapping audit, including coverage where pathway scores were
@@ -22,7 +23,7 @@ Inspect pathway identity mapping and coverage
 \examples{
 data(spamtp_example)
 x <- createPathwayAssay(spamtp_example$experiment, analyteType = "genes",
-    assay = "transcriptome", database = spamtp_example$database,
+    altExp = "transcriptome", database = spamtp_example$database,
     geneMapping = "ramp", organism = "custom", verbose = FALSE)
 names(pathwayMapping(x, "pathway"))
 }

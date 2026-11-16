@@ -63,7 +63,7 @@ estimateAnnotationFDR <- function(
             call. = FALSE
         )
     }
-    observedMz <- suppressWarnings(as.numeric(observedMz))
+    observedMz <- .parseNumeric(observedMz)
     if (!length(observedMz) || any(!is.finite(observedMz) | observedMz <= 0)) {
         stop("observedMz must contain positive finite values.", call. = FALSE)
     }
@@ -346,7 +346,7 @@ flagMatrixPeaks <- function(
     polarity = c("positive", "negative"), ppm = 5,
     maxMolecules = 3L
 ) {
-    mz <- suppressWarnings(as.numeric(mz))
+    mz <- .parseNumeric(mz)
     if (any(!is.finite(mz))) stop("mz must be finite.", call. = FALSE)
     ions <- matrixIonTable(maldiMatrix, match.arg(polarity), maxMolecules)
     hit <- vapply(mz, function(x) {
@@ -403,7 +403,7 @@ flagMatrixPeaks <- function(
         }
         return(exclude %in% TRUE)
     }
-    idx <- suppressWarnings(as.integer(exclude))
+    idx <- .parseInteger(exclude)
     if (any(is.na(idx) | idx < 1L | idx > n)) {
         stop("exclude must be logical or valid peak indices.", call. = FALSE)
     }
@@ -452,7 +452,7 @@ flagIsotopePeaks <- function(
     mz, intensity, ppm = 3, charge = 1L,
     minCor = 0.5, maxRatio = NULL
 ) {
-    mz <- suppressWarnings(as.numeric(mz))
+    mz <- .parseNumeric(mz)
     if (any(!is.finite(mz) | mz <= 0)) {
         stop("mz must contain positive finite values.", call. = FALSE)
     }
@@ -558,7 +558,7 @@ groupAdductPeaks <- function(
     polarity = c("positive", "negative"),
     splitPpm = 0, exclude = NULL
 ) {
-    mz <- suppressWarnings(as.numeric(mz))
+    mz <- .parseNumeric(mz)
     if (any(!is.finite(mz) | mz <= 0)) {
         stop("mz must contain positive finite values.", call. = FALSE)
     }

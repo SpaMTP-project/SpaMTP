@@ -10,7 +10,7 @@ loadSM(
   resolution = NA,
   units = "ppm",
   verbose = TRUE,
-  assay = "Spatial",
+  mainExpName = NULL,
   returnType = c("auto", "Cardinal", "SpatialExperiment")
 )
 }
@@ -21,7 +21,7 @@ file name.}
 \item{massRange}{Optional two-element mass range for binning. Requires
 resolution; raw spectral filtering should be performed in Cardinal.}
 
-\item{resolution}{Numeric value defining the the accuracy to which the m/z
+\item{resolution}{Numeric value defining the accuracy to which the m/z
 values will be binned after reading. This value can be in either "ppm" or
 "mz" depending on the units type specified. Default \code{NA} preserves raw spectra.}
 
@@ -29,11 +29,13 @@ values will be binned after reading. This value can be in either "ppm" or
 c("ppm", "mz") (default = "ppm")}
 
 \item{verbose}{Boolean indicating whether to show informative processing
-messages. If TRUE the message will be show, else the message will be
+messages. If TRUE, messages are shown; otherwise they are
 suppressed (default = TRUE)}
 
-\item{assay}{Label stored in mainExpName(); intensities are in the counts
-assay.}
+\item{mainExpName}{Optional character string stored in
+\code{SingleCellExperiment::mainExpName()} when returning a
+\code{SpatialExperiment} (default = \code{NULL}). Intensities are stored in the
+\code{counts} assay.}
 
 \item{returnType}{Output container. \code{"auto"} returns Cardinal for raw data
 and SpatialExperiment after binning. SpatialExperiment output requires

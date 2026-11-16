@@ -184,7 +184,7 @@ alignSpatialOmics <- function(
 #'   units.
 #' @param names Two labels for the source and target measurements.
 #' @param cols Two point colours.
-#' @param imageSlice Optional image ID in ST.data. With multiple samples,
+#' @param imageSlice Optional image ID in `stData`. With multiple samples,
 #'   subset to one sample before drawing an image overlay.
 #' @param size Point size.
 #' @return A ggplot; multiple samples are shown in separate panels.

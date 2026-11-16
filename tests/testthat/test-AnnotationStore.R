@@ -1,15 +1,15 @@
 current_annotation_fixture <- function() {
     data.frame(
         observed_mz = 149.04445,
-        Adduct = "M+H",
-        Ramp_IDs = "RAMP_C_000219574",
-        IsomerNames = "legacy display name",
-        Score = 0.95,
-        MassScore = 0.99,
-        ChemicalScore = 1,
-        IsotopeScore = NA_real_,
-        AdductNetworkScore = NA_real_,
-        Error = 0.2,
+        adduct = "M+H",
+        ramp_ids = "RAMP_C_000219574",
+        metabolite_names = "legacy display name",
+        score = 0.95,
+        mass_score = 0.99,
+        chemical_score = 1,
+        isotope_score = NA_real_,
+        adduct_network_score = NA_real_,
+        ppm_error = 0.2,
         stringsAsFactors = FALSE
     )
 }
@@ -46,7 +46,7 @@ test_that("current annotation store is preferred over legacy db_3", {
 
     result <- SpaMTP:::.select_mz_annotations(tools, "current")
 
-    expect_equal(result$Ramp_IDs, "RAMP_C_000219574")
+    expect_equal(result$ramp_ids, "RAMP_C_000219574")
     expect_equal(attr(result, "annotation_source"), "mz_annotation")
     expect_equal(
         attr(result, "annotation_metadata")$engine,
@@ -93,16 +93,16 @@ test_that("current Ramp IDs map directly to current chemical metadata", {
 
     expect_equal(result$ramp_id, "RAMP_C_000219574")
     expect_equal(result$chem_source_id, "hmdb:HMDB0000606")
-    expect_equal(result$IsomerNames, "D-2-Hydroxyglutaric acid")
-    expect_equal(result$Score, 0.95)
+    expect_equal(result$metabolite_names, "D-2-Hydroxyglutaric acid")
+    expect_equal(result$score, 0.95)
 })
 
 test_that("pathway resolver keeps the best scored adduct hypothesis", {
     object <- annotation_object_fixture()
     annotations <- current_annotation_fixture()[c(1, 1), ]
-    annotations$Adduct <- c("M+Na", "M+H")
-    annotations$Score <- c(0.2, 0.9)
-    annotations$Error <- c(4.5, 0.4)
+    annotations$adduct <- c("M+Na", "M+H")
+    annotations$score <- c(0.2, 0.9)
+    annotations$ppm_error <- c(4.5, 0.4)
     object <- SpaMTP:::.setStoredData(
         object, "mz_annotation", SpaMTP:::.annotation_store(annotations)
     )
@@ -119,16 +119,16 @@ test_that("pathway resolver keeps the best scored adduct hypothesis", {
     )
 
     expect_equal(nrow(result), 1L)
-    expect_equal(result$Adduct, "M+H")
-    expect_equal(result$Score, 0.9)
+    expect_equal(result$adduct, "M+H")
+    expect_equal(result$score, 0.9)
 })
 
 test_that("pathway annotation score threshold is user adjustable", {
     object <- annotation_object_fixture()
     annotations <- current_annotation_fixture()[c(1, 1), ]
     annotations$observed_mz <- c(149.04445, 150.00000)
-    annotations$Ramp_IDs <- c("RAMP_C_HIGH", "RAMP_C_LOW")
-    annotations$Score <- c(0.8, 0.02)
+    annotations$ramp_ids <- c("RAMP_C_HIGH", "RAMP_C_LOW")
+    annotations$score <- c(0.8, 0.02)
     object <- SpaMTP:::.setStoredData(
         object, "mz_annotation", SpaMTP:::.annotation_store(annotations)
     )
@@ -203,10 +203,10 @@ test_that("curated FMP10 annotations are mapped into the current RaMP schema", {
 
     expect_true(SpaMTP:::.annotation_has_current_schema(result))
     expect_setequal(
-        result$Ramp_IDs,
+        result$ramp_ids,
         c("RAMP_C_000000123", "RAMP_C_000000456")
     )
-    expect_true(all(result$Score > 0 & result$Score <= 1))
+    expect_true(all(result$score > 0 & result$score <= 1))
     expect_equal(store$metadata$engine, "curated-fmp10-v2")
 })
 
@@ -218,7 +218,7 @@ test_that("annotation search falls back to current stored labels", {
         SpaMTP:::.annotation_store(current_annotation_fixture())
     )
 
-    result <- searchAnnotations(object, "display name", assay = "RNA")
+    result <- searchAnnotations(object, "display name", altExp = "RNA")
 
     expect_equal(nrow(result), 1L)
     expect_equal(result$mz_names, "mz-149.04445")
@@ -242,7 +242,7 @@ test_that("FMP10 exact ties keep names, identities and scores together", {
     candidates <- annotationCandidates(annotated)
     expect_identical(candidates$feature, rownames(object))
     expect_identical(length(unique(candidates$feature_id)), 2L)
-    expect_identical(length(unique(candidates$ID)), 2L)
+    expect_identical(length(unique(candidates$id)), 2L)
     expect_identical(
         summarizeAnnotationScores(annotated, 0)$matched_features, 2L
     )
@@ -254,7 +254,7 @@ test_that("FMP10 exact ties keep names, identities and scores together", {
         rep("RAMP_C_TEST", 2)
     )
     expect_equal(as.numeric(metadata$all_Scores),
-        candidates$Score
+        candidates$score
     )
     expect_identical(annotationCandidates(
         SpaMTP:::.pathwayAnnotationObject(annotated, "main")
@@ -270,7 +270,7 @@ test_that("FMP10 exact ties keep names, identities and scores together", {
     expect_identical(annotationCandidates(again)$feature_id,
         rev(candidates$feature_id)
     )
-    expect_equal(annotationCandidates(again)$Score, rev(candidates$Score))
+    expect_equal(annotationCandidates(again)$score, rev(candidates$score))
     expect_identical(nrow(annotationCandidates(again[1, ])), 1L)
     expect_identical(nrow(addFMP10Annotations(object,
         database = database, returnOnlyAnnotated = TRUE
@@ -302,14 +302,58 @@ test_that("FMP10 alternative experiments preserve the primary legacy store", {
     database <- list(filtered_fmp10 = reference, chem_props = data.frame(
         ramp_id = "RAMP_C_TEST", chem_source_id = "hmdb:TEST"
     ))
-    annotated <- addFMP10Annotations(object, assay = "fmp", database = database)
+    annotated <- addFMP10Annotations(object, altExp = "fmp", database = database)
     primary <- SpaMTP:::.pathwayAnnotationObject(annotated, "main")
     alternative <- SpaMTP:::.pathwayAnnotationObject(annotated, "fmp")
     expect_identical(S4Vectors::metadata(primary)$db_3, legacy)
     expect_null(S4Vectors::metadata(primary)$mz_annotation)
     expect_identical(annotationCandidates(alternative)$feature, "mz-149.04445")
-    expect_identical(annotationCandidates(alternative)$Ramp_IDs, "RAMP_C_TEST")
+    expect_identical(annotationCandidates(alternative)$ramp_ids, "RAMP_C_TEST")
     expect_identical(summarizeAnnotationScores(alternative, 0)$matched_features,
         1L
     )
+})
+
+test_that("legacy PascalCase candidate tables are normalised to snake_case on read", {
+    object <- annotation_object_fixture()
+    legacy_pascal <- data.frame(
+        ID = 1L,
+        Match = 1L,
+        observed_mz = 149.04445,
+        Reference_mz = 149.044449,
+        Error = 0.2,
+        Adduct = "M+H",
+        Formula = "C5H8O5",
+        FormulaStatus = "parsed",
+        Exactmass = 148.037173,
+        Isomers = "HMDB0000606",
+        Isomers_IDs = "hmdb:HMDB0000606",
+        InchiKeys = "HWXBTNAVRSUOJR-GSVOUGTGSA-N",
+        IsomerNames = "D-2-Hydroxyglutaric acid",
+        Ramp_IDs = "RAMP_C_000219574",
+        Score = 0.95,
+        MassScore = 0.99,
+        ChemicalScore = 1,
+        IsotopeScore = NA_real_,
+        AdductNetworkScore = NA_real_,
+        MaxWaterLosses = 1L,
+        DehydrationStatus = "not_applicable",
+        stringsAsFactors = FALSE
+    )
+    object <- SpaMTP:::.setStoredData(
+        object,
+        "mz_annotation",
+        SpaMTP:::.annotation_store(legacy_pascal)
+    )
+
+    expect_true(SpaMTP:::.annotation_has_current_schema(legacy_pascal))
+    candidates <- annotationCandidates(object)
+    expect_identical(candidates$adduct, "M+H")
+    expect_identical(candidates$ramp_ids, "RAMP_C_000219574")
+    expect_identical(candidates$metabolite_names, "D-2-Hydroxyglutaric acid")
+    expect_equal(candidates$ppm_error, 0.2)
+    expect_equal(candidates$score, 0.95)
+    expect_identical(candidates$formula_status, "parsed")
+    expect_identical(candidates$max_water_losses, 1L)
+    expect_identical(candidates$dehydration_status, "not_applicable")
 })

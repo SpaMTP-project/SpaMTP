@@ -10,7 +10,7 @@ spatialMZAnnotationPlot(
   plusminus = NULL,
   images = NULL,
   crop = TRUE,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   keepScale = "feature",
   minCutoff = NA,
@@ -38,7 +38,8 @@ spatialMZAnnotationPlot(
 
 \item{crop}{Crop to the selected pixels.}
 
-\item{assay}{Primary experiment ("main") or altExp name.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name, e.g. "counts" or "logcounts".
 See \link{experimentAccess} for the experiment/matrix distinction.}

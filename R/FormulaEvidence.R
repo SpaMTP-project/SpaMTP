@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 # Cache complete element counts within one query. MetaboCoreUtils can return
 # partial counts after dropping unsupported isotope names; these are unavailable
 # evidence, just like a formula containing an unspecified R group.
@@ -53,7 +51,7 @@
         message <- paste0(
             "Formula-based evidence is unavailable for ", length(formulas),
             " distinct matched reference formula(s). Inspect formula_status ",
-            "in query results or FormulaStatus in annotationCandidates(); ",
+            "in query results or formula_status in annotationCandidates(); ",
             "exact-mass matching remains available."
         )
         condition <- structure(

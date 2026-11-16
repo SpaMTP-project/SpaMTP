@@ -1,4 +1,4 @@
-metaspace_review_client <- function() {
+mock_metaspace_client <- function() {
     client <- metaspaceClient()
     annotation <- list(sumFormula = "C6H12O6", adduct = "+H", mz = 181.070664,
         msmScore = 0.9, fdrLevel = 0.1, rhoSpatial = 0.9, rhoSpectral = 0.9,
@@ -20,7 +20,7 @@ metaspace_review_client <- function() {
 }
 
 test_that("METASPACE null URLs remain list entries through pagination and image lookup", {
-    client <- metaspace_review_client()
+    client <- mock_metaspace_client()
     ann <- client$get_results("fixture")
     expect_equal(nrow(ann), 2L)
     expect_identical(names(ann), c("formula", "adduct", "chemMod", "neutralLoss", "mz", "msm", "fdr", "rhoSpatial", "rhoSpectral", "moc", "offSample", "intensity", "moleculeNames", "isotopeImages"))
@@ -40,7 +40,7 @@ test_that("METASPACE null URLs remain list entries through pagination and image 
 })
 
 test_that("METASPACE duplicate display masses and missing images preserve alignment", {
-    client <- metaspace_review_client()
+    client <- mock_metaspace_client()
     local_mocked_bindings(metaspaceClient = function(...) client,
         .metaspace_image_pixels = function(imgInfo, ...) {
             if (is.null(imgInfo$url)) NULL else matrix(1:6, 2)
@@ -84,7 +84,7 @@ test_that("METASPACE authentication failure reports how to authenticate", {
 })
 
 test_that("rounded-mass collision suffixes never replace numeric feature masses", {
-    client <- metaspace_review_client()
+    client <- mock_metaspace_client()
     local_mocked_bindings(metaspaceClient = function(...) client,
         .metaspace_image_pixels = function(...) matrix(1:6, 2))
     object <- loadMetaspace("fixture", verbose = FALSE)

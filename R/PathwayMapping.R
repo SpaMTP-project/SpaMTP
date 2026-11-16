@@ -501,13 +501,13 @@ buildPathwayIndex <- function(
 }
 
 .pathway_score_context <- function(
-    object, assay, assayName, database, pathwayIndex,
+    object, altExp, assayName, database, pathwayIndex,
     geneMapping, geneReference, geneIndex, geneReferenceVersion,
     geneReferenceLocalDir, organism, databaseVersion, databaseSource,
     databaseLocalDir, duplicateGenes, minPathSize = 1, maxPathSize = Inf
 ) {
     # Validate the assay before touching external resources.
-    E <- .assayData(object, assay, assayName)
+    E <- .assayData(object, altExp, assayName)
     database <- .pathway_database(database, pathwayIndex)
     if (is.null(pathwayIndex)) {
         pathwayIndex <- buildPathwayIndex(
@@ -521,8 +521,8 @@ buildPathwayIndex <- function(
             geneReferenceVersion, geneReferenceLocalDir, organism, pathwayIndex
         )
     }
-    if (!is.null(pathwayIndex$gene_index)) .gene_check_experiment_species(object, assay, organism)
-    prior <- S4Vectors::metadata(.experimentForAssay(object, assay))$pathway_mapping$provenance
+    if (!is.null(pathwayIndex$gene_index)) .gene_check_experiment_species(object, altExp, organism)
+    prior <- S4Vectors::metadata(.experimentForAssay(object, altExp))$pathway_mapping$provenance
     if (!is.null(prior) && identical(prior$gene_mapping, "hgnc") &&
         !identical(prior, pathwayIndex$provenance)) {
         stop(

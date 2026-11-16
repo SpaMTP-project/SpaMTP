@@ -4,7 +4,7 @@
 \alias{findNearestMZ}
 \title{Find the measured features nearest to target m/z values}
 \usage{
-findNearestMZ(data, mz, assay = NULL)
+findNearestMZ(data, mz, altExp = NULL)
 }
 \arguments{
 \item{data}{A SummarizedExperiment, including SingleCellExperiment or
@@ -12,9 +12,9 @@ SpatialExperiment, with feature m/z values in \code{rowData()} or feature names.
 
 \item{mz}{Numeric vector of target m/z values.}
 
-\item{assay}{Primary (\code{"main"} or NULL) or alternative experiment name.
-The mass lookup uses the selected experiment's \code{rowData()}, not an
-expression layer; see \link{experimentAccess}.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. The mass lookup uses the selected experiment's
+\code{rowData()}, not an expression layer; see \link{experimentAccess}.}
 }
 \value{
 A character vector with the feature identifier of the nearest

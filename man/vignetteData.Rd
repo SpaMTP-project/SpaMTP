@@ -39,6 +39,7 @@ their processed intensities, coordinates and \code{ssc} labels are retained.
 \code{compartment} gives the archived interpretation of SSC classes 2, 5
 and 6 (adventitia, muscle, urothelium); other classes, including
 background, are grouped as \code{"Other SSC classes"}.
+\code{sample_id} identifies the section (\code{"mouse_bladder"}).
 \code{archived_lipid_candidates} preserves historical candidate names.
 The source workflow applies TIC normalization before peak integration.}
 \item{\code{pig_demo.rds}}{All 4,959 locations from the PIGII_206 pig fetal
@@ -59,7 +60,7 @@ The subset does not pool RNA across cells.}
 }
 
 All files contain a \code{counts} assay; the human file also contains
-paired RNA counts in \code{altExp(x, "SPT")}. Pig \code{logcounts} is
+paired RNA counts in \code{altExp(x, "transcriptome")}. Pig \code{logcounts} is
 \code{log2(1 + window intensity / total ion current * 10000)}, using all 10,200
 original profile bins for the stored \code{total_ion_current}. Bladder
 \code{counts} preserves the upstream processed peak intensities. The

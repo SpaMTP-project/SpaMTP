@@ -10,7 +10,7 @@ plotPathwaysSpatially(
   images = NULL,
   title = NULL,
   imageAlpha = 1,
-  assay = "main",
+  altExp = NULL,
   assayName = "logcounts",
   colors = c("darkblue", "lightgrey", "darkred"),
   guide = "colourbar",
@@ -43,7 +43,9 @@ database pathway names.}
 
 \item{imageAlpha}{Image opacity.}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment name.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment name
+(default = \code{NULL} for the primary experiment).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{assayName}{Expression assay name within the selected experiment
 (default = \code{"logcounts"}), read with \code{SummarizedExperiment::assay()}.
@@ -117,7 +119,7 @@ data(spamtp_example)
 spe <- spamtp_example$experiment
 index <- buildPathwayIndex(spamtp_example$database)
 plotPathwaysSpatially(c("P1", "P2"), spe,
-    assay = "transcriptome",
+    altExp = "transcriptome",
     pathwayIndex = index, combine = TRUE
 )
 }

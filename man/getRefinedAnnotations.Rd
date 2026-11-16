@@ -4,15 +4,16 @@
 \alias{getRefinedAnnotations}
 \title{Refines and reduces m/z annotations}
 \usage{
-getRefinedAnnotations(obj, assay = "main", n = 1)
+getRefinedAnnotations(obj, altExp = NULL, n = 1)
 }
 \arguments{
 \item{obj}{A SummarizedExperiment, including SingleCellExperiment or
 SpatialExperiment. The selected experiment must have annotations in
 \code{rowData()}.}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment whose \code{rowData()}
-contains the annotations (default = \code{"main"}).}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment whose
+\code{rowData()} contains the annotations (default = \code{NULL}). See
+\link{experimentAccess}.}
 
 \item{n}{Integer defining the number of entries an annotation can have
 assigned. Any higher counts will be removed (default = 1).}

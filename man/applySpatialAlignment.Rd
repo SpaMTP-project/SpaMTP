@@ -50,8 +50,8 @@ frame or matrix of final coordinates; a 2-by-3 or 3-by-3 homogeneous
 transformation matrix; a list containing \code{aligned_coordinates},
 \code{coordinates}, \code{transformation}, or \code{matrix}; a CSV/TSV/RDS/JSON file; or a
 SMINT output directory containing \code{aligned_coordinates.csv} and optionally
-\code{transformation.json}. Coordinate columns produced by the existing SpaMTP
-and SMINT notebooks (\code{x_transformed}, \code{x_new}, and \code{x_final}, with their y
+\code{transformation.json}. Standard coordinate columns exported by SpaMTP and
+SMINT (\code{x_transformed}, \code{x_new}, and \code{x_final}, with their y
 counterparts) are detected automatically.}
 
 \item{method}{Alignment method used when \code{alignment} is \code{NULL}. \code{"affine"}
@@ -74,13 +74,13 @@ ST landmarks must use the target coordinate system after any
 \code{stScaleFactor} has been applied.}
 
 \item{landmarkOrder}{Coordinate-column order in both landmark inputs.
-\code{"xy"} is the R/SpaMTP convention. Use \code{"yx"} for row-column arrays saved
-by the notebook's point annotator.}
+\code{"xy"} is the R/SpaMTP convention. Use \code{"yx"} for row-column point-annotator
+arrays.}
 
 \item{smLandmarkSpace}{Whether SM landmarks use the \code{"original"} FOV
 coordinates or the \code{"preprocessed"} coordinates after source scaling,
-rotation, reflection, translation, and origin adjustment. Point-annotator
-landmarks made from the rasterized notebook output are preprocessed.}
+rotation, reflection, translation, and origin adjustment. Landmarks placed
+on rasterized preprocessed images use \code{"preprocessed"}.}
 
 \item{coordinateColumns}{Optional names or integer positions of the x and y
 columns in a precomputed coordinate table.}
@@ -94,9 +94,8 @@ numeric value or a scale-factor name such as \code{"hires"} or \code{"lowres"} f
 Visium images. \code{NULL} uses full-resolution coordinates.}
 
 \item{sourceScale}{Numeric scalar or x-y vector applied to moving
-coordinates
-before fitting. This reproduces the initial SM scaling step in the SMINT
-notebooks.}
+coordinates before fitting (for example, to match initial pre-registration
+SM coordinate scaling).}
 
 \item{sourceRotate}{Counter-clockwise rotation in degrees, around the
 origin,

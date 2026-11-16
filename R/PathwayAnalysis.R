@@ -348,18 +348,23 @@ fishersPathwayAnalysis <- function(
 #'   metadata.
 #' @param deList A list consisting of differential expression data.frames for
 #'   each input modality. Within each data.frame column names MUST include
-#'   'cluster', 'gene', ('avg_log2FC' or 'logFC') and ('p_val_adj' or 'FDR').
+#'   'group' (or 'cluster'), 'feature' (or 'gene'), ('avg_log2FC' or 'logFC')
+#'   and ('p_val_adj' or 'FDR').
 #' @param analyteTypes Vector of character strings defining which analyte types
 #'   to use. Options can be c("genes"), c("metabolites") or both (default =
 #'   c("genes", "metabolites")).
-#' @param smAssay Primary MSI experiment name (default = "main").
-#' @param stAssay Paired transcriptome altExp name (default = "transcriptome").
+#' @param smAltExp Primary (`NULL` or `"main"`) or alternative experiment
+#'   containing metabolomics data (default = `NULL`).
+#'   See [experimentAccess] for the experiment/matrix distinction.
+#' @param stAltExp Paired transcriptome alternative experiment name (default =
+#'   `"transcriptome"`).
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param smAssayName Expression assay name within the metabolomics experiment
-#'   selected by `smAssay` (default = `"counts"`).
+#'   selected by `smAltExp` (default = `"counts"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param stAssayName Expression assay name within the transcriptomics
 #'   experiment
-#'   selected by `stAssay` (default = `"counts"`).
+#'   selected by `stAltExp` (default = `"counts"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param minPathSize The min number of metabolites in a specific pathway
 #'   (default = 5).
@@ -436,8 +441,8 @@ findRegionalPathways <- function(
     ident,
     deList = NULL,
     analyteTypes = c("genes", "metabolites"),
-    smAssay = "main",
-    stAssay = "transcriptome",
+    smAltExp = NULL,
+    stAltExp = "transcriptome",
     smAssayName = "counts",
     stAssayName = "counts",
     minPathSize = 5,
@@ -494,7 +499,7 @@ findRegionalPathways <- function(
         geneReference, geneIndex, geneReferenceVersion, geneReferenceLocalDir, organism, pathwayIndex
     )
     database_resources <- gene_view$resources
-    if (!is.null(gene_view$index)) .gene_check_experiment_species(object, stAssay, organism)
+    if (!is.null(gene_view$index)) .gene_check_experiment_species(object, stAltExp, organism)
     chem_props <- database_resources$chem_props
     source_df <- database_resources$source_df
     analytehaspathway <- database_resources$analytehaspathway
@@ -513,7 +518,7 @@ findRegionalPathways <- function(
     cluster <- levels(cluster_vector)
     # Match each selected assay to the observation labels.
     if ("genes" %in% analyteTypes) {
-        st_obj <- .assayData(object, stAssay, stAssayName)
+        st_obj <- .assayData(object, stAltExp, stAssayName)
         if (length(cluster_vector) != ncol(st_obj)) {
             stop(
                 "ident must have one label per observation in the gene assay.",
@@ -522,7 +527,7 @@ findRegionalPathways <- function(
         }
     }
     if ("metabolites" %in% analyteTypes) {
-        sm_obj <- .assayData(object, smAssay, smAssayName)
+        sm_obj <- .assayData(object, smAltExp, smAssayName)
         if (length(cluster_vector) != ncol(sm_obj)) {
             stop(
                 "ident must have one label per observation in the metabolite assay.",
@@ -533,14 +538,14 @@ findRegionalPathways <- function(
     annotation_metadata <- NULL
     db_3 <- NULL
     if ("metabolites" %in% analyteTypes) {
-        # (2) Resolve annotations. Scored Ramp_IDs from the indexed pipeline are
+        # (2) Resolve annotations. Scored ramp_ids from the indexed pipeline are
         # the primary key; source-ID joins are only available in legacy mode.
         verbose_message(
             messageText = "Resolving current RaMP metabolite annotations ... ",
             verbose = verbose
         )
         db_3 <- .resolve_pathway_metabolite_annotations(
-            .pathwayAnnotationObject(object, smAssay),
+            .pathwayAnnotationObject(object, smAltExp),
             annotationSource = annotationSource,
             scoreThreshold = annotationScoreThreshold,
             chemicalProperties = chem_props
@@ -613,7 +618,7 @@ findRegionalPathways <- function(
     measured_ids <- character()
     if ("genes" %in% analyteTypes) {
         measured_ids <- .pathway_gene_ids(
-            rownames(.assayData(object, stAssay, stAssayName)),
+            rownames(.assayData(object, stAltExp, stAssayName)),
             gene_view$pathway_index
         )
     }
@@ -659,15 +664,13 @@ findRegionalPathways <- function(
         pathway_db <- .pathway_sets_from_coverage(coverage)
         gsea_result <- c()
         if (length(cluster_ranks) > 0) {
-            suppressWarnings({
-                gsea_result <- fgsea::fgsea(
-                    pathways = pathway_db,
-                    stats = cluster_ranks,
-                    minSize = minPathSize,
-                    maxSize = maxPathSize,
-                    BPPARAM = BPPARAM
-                ) %>% dplyr::mutate(Cluster_id = i)
-            })
+            gsea_result <- fgsea::fgsea(
+                pathways = pathway_db,
+                stats = cluster_ranks,
+                minSize = minPathSize,
+                maxSize = maxPathSize,
+                BPPARAM = BPPARAM
+            ) %>% dplyr::mutate(Cluster_id = i)
         } else {
             gsea_result <- data.table::data.table(
                 pathway = character(0),
@@ -863,8 +866,9 @@ runRAMPGeseca <- function(
 #'   metabolomic or transcriptomic expression.
 #' @param analyteType Character string specifying the type of analytes to
 #'   process.Must be either "genes" or "metabolites" (default = "metabolites").
-#' @param assay Primary (`"main"`) or alternative experiment name. The default
-#'   is `"main"` for the primary experiment.
+#' @param altExp Primary (`NULL` or `"main"`) or alternative experiment name
+#'   (default = `NULL` for the primary experiment).
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param assayName Expression assay name within the selected experiment
 #'   (default = `"counts"`), read with `SummarizedExperiment::assay()`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
@@ -898,7 +902,7 @@ runRAMPGeseca <- function(
 #'   duplicate handling and index provenance are stored in
 #'   metadata(altExp(x, outputExperiment))$pathway_mapping.
 #' @return The input container with a new
-#'   `SingleCellExperiment::altExp(SpaMTP, outputExperiment)`. Its expression assay
+#'   `SingleCellExperiment::altExp(object, outputExperiment)`. Its expression assay
 #'   retains the name supplied in `assayName`, and its `rowData()` describes the
 #'   RaMP identities and original measured features.
 #' @export
@@ -912,19 +916,16 @@ runRAMPGeseca <- function(
 #' spe <- spamtp_example$experiment
 #' index <- buildPathwayIndex(spamtp_example$database)
 #' mapped <- createPathwayAssay(spe,
-#'     analyteType = "genes", assay = "transcriptome",
+#'     analyteType = "genes", altExp = "transcriptome",
 #'     outputExperiment = "gene_ids", pathwayIndex = index, verbose = FALSE
 #' )
 #' rownames(SingleCellExperiment::altExp(mapped, "gene_ids"))
-#'
-#' ## Create a pathway assay from gene data with verbose output
-#' # spamtp_obj <- createPathwayAssay(spamtp_obj, analyteType = "genes", assay = "SPT", outputExperiment = "gene_pathway", verbose = TRUE)
 #' @param metaboliteAmbiguity Expand a mass feature into candidate compounds
 #' (historical behavior), or exclude features mapping to more than one compound.
 #'   The workflow explicitly defaults to exclude. Candidate pairs, excluded
 #'   features and exact aggregation weights are retained in metadata.
 createPathwayAssay <- function(
-    object, analyteType = "metabolites", assay = "main", assayName = "counts", outputExperiment = "pathway", annotationScoreThreshold = 0.05, annotationSource = c("current", "auto", "legacy"), verbose = TRUE, database = NULL, databaseVersion = "latest", databaseSource = c("auto", "spamtpdb"), databaseLocalDir = NULL,
+    object, analyteType = "metabolites", altExp = NULL, assayName = "counts", outputExperiment = "pathway", annotationScoreThreshold = 0.05, annotationSource = c("current", "auto", "legacy"), verbose = TRUE, database = NULL, databaseVersion = "latest", databaseSource = c("auto", "spamtpdb"), databaseLocalDir = NULL,
     geneMapping = c("auto", "hgnc", "ramp"), geneReference = NULL, geneIndex = NULL,
     geneReferenceVersion = "latest", geneReferenceLocalDir = NULL,
     organism = "Homo sapiens", pathwayIndex = NULL,
@@ -945,11 +946,11 @@ createPathwayAssay <- function(
             resources, database, geneMapping, geneReference, geneIndex,
             geneReferenceVersion, geneReferenceLocalDir, organism, pathwayIndex
         )
-        if (!is.null(view$index)) .gene_check_experiment_species(object, assay, organism)
-        E <- .assayData(object, assay, assayName)
+        if (!is.null(view$index)) .gene_check_experiment_species(object, altExp, organism)
+        E <- .assayData(object, altExp, assayName)
         ids <- rownames(E)
         if (!is.null(idColumn)) {
-            rd <- .featureMetadata(object, assay)
+            rd <- .featureMetadata(object, altExp)
             if (length(idColumn) != 1L || !idColumn %in% names(rd)) stop("idColumn was not found.", call. = FALSE)
             ids <- as.character(rd[[idColumn]])
         }
@@ -1001,9 +1002,9 @@ createPathwayAssay <- function(
         stop("Incorrect `analyteType` provided! must be either 'genes' or 'metabolites'. Please provided the correct analyte matching the selected assay data.")
     }
 
-    assayMatrix <- .assayData(object, assay, assayName)
+    assayMatrix <- .assayData(object, altExp, assayName)
     annotations <- .resolve_pathway_metabolite_annotations(
-        .pathwayAnnotationObject(object, assay),
+        .pathwayAnnotationObject(object, altExp),
         annotationSource = annotationSource,
         scoreThreshold = annotationScoreThreshold, chemicalProperties = chem_props
     )
@@ -1074,7 +1075,9 @@ createPathwayAssay <- function(
 #' @param object A SingleCellExperiment (including SpatialExperiment) with
 #'   expression
 #'   features indexed by gene identifiers or RaMP IDs.
-#' @param assay Primary or alternative experiment to score.
+#' @param altExp Primary (`NULL` or `"main"`) or alternative experiment to score
+#'   (default = `NULL` for the primary experiment).
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param assayName Expression assay. If omitted for a Bioconductor container,
 #'   prefers logcounts, normcounts, then counts in the selected experiment.
 #'   See [experimentAccess] for the experiment/matrix distinction.
@@ -1110,10 +1113,10 @@ createPathwayAssay <- function(
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
 #' index <- buildPathwayIndex(spamtp_example$database)
-#' spe <- createPathwayObject(spe, assay = "transcriptome", pathwayIndex = index)
+#' spe <- createPathwayObject(spe, altExp = "transcriptome", pathwayIndex = index)
 #' SummarizedExperiment::assay(SingleCellExperiment::altExp(spe, "pathway"), "pathwayScores")[, 1:4]
 createPathwayObject <- function(
-    object, assay = NULL, assayName = "logcounts",
+    object, altExp = NULL, assayName = "logcounts",
     outputExperiment = "pathway", removeNans = TRUE, database = NULL,
     databaseVersion = "latest", databaseSource = c("auto", "spamtpdb"),
     databaseLocalDir = NULL, geneMapping = c("auto", "hgnc", "ramp"),
@@ -1122,9 +1125,9 @@ createPathwayObject <- function(
     duplicateGenes = c("error", "mean", "sum"), minPathSize = 1, maxPathSize = Inf
 ) {
     .requireExperiment(object, "SingleCellExperiment")
-    if (missing(assayName)) assayName <- .integrationAssay(.experimentForAssay(object, assay))
+    if (missing(assayName)) assayName <- .integrationAssay(.experimentForAssay(object, altExp))
     context <- .pathway_score_context(
-        object, assay, assayName, database, pathwayIndex,
+        object, altExp, assayName, database, pathwayIndex,
         match.arg(geneMapping), geneReference, geneIndex, geneReferenceVersion,
         geneReferenceLocalDir, organism, databaseVersion, match.arg(databaseSource),
         databaseLocalDir, match.arg(duplicateGenes), minPathSize, maxPathSize

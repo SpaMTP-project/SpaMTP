@@ -6,7 +6,7 @@
 \usage{
 createPathwayObject(
   object,
-  assay = NULL,
+  altExp = NULL,
   assayName = "logcounts",
   outputExperiment = "pathway",
   removeNans = TRUE,
@@ -31,7 +31,9 @@ createPathwayObject(
 expression
 features indexed by gene identifiers or RaMP IDs.}
 
-\item{assay}{Primary or alternative experiment to score.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment to score
+(default = \code{NULL} for the primary experiment).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{assayName}{Expression assay. If omitted for a Bioconductor container,
 prefers logcounts, normcounts, then counts in the selected experiment.
@@ -118,6 +120,6 @@ Scores summarize observed expression; they are not pathway activity tests.
 data(spamtp_example)
 spe <- spamtp_example$experiment
 index <- buildPathwayIndex(spamtp_example$database)
-spe <- createPathwayObject(spe, assay = "transcriptome", pathwayIndex = index)
+spe <- createPathwayObject(spe, altExp = "transcriptome", pathwayIndex = index)
 SummarizedExperiment::assay(SingleCellExperiment::altExp(spe, "pathway"), "pathwayScores")[, 1:4]
 }

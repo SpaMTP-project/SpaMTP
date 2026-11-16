@@ -8,7 +8,7 @@ summarizeFeatures(
   data,
   features = NULL,
   groupBy,
-  assay = NULL,
+  altExp = NULL,
   assayName = "counts"
 )
 }
@@ -19,9 +19,10 @@ summarizeFeatures(
 
 \item{groupBy}{A colData column defining groups. Missing labels are excluded.}
 
-\item{assay}{Main or alternative experiment name. With \code{NULL} (default),
-explicit feature IDs are found in the main experiment first and then in
-paired alternative experiments, as in \code{\link[=plotSpatialFeature]{plotSpatialFeature()}}.}
+\item{altExp}{Primary (\code{"main"}) or alternative experiment name. With \code{NULL}
+(default), explicit feature IDs are found in the main experiment first and
+then in paired alternative experiments, as in \code{\link[=plotSpatialFeature]{plotSpatialFeature()}}; see
+\link{experimentAccess}.}
 
 \item{assayName}{Expression assay name. See \link{experimentAccess} for the
 distinction between an experiment and its expression matrices.}

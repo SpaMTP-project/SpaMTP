@@ -473,7 +473,9 @@ mapGeneIdentifiers <- function(
 #'
 #' @param object A SummarizedExperiment, SingleCellExperiment or
 #'   SpatialExperiment, including native objects provided by SpaMTPData.
-#' @param assay The primary experiment (`"main"`) or transcriptome altExp name.
+#' @param altExp Primary (`NULL` or `"main"`) or alternative experiment
+#'   (such as `"transcriptome"`) to annotate. Defaults to `NULL`. See
+#'   [experimentAccess].
 #' @param idColumn Gene identifier column in the selected `rowData()`.
 #'   `NULL` uses its row names.
 #' @param idType Identifier type. `"auto"` accepts the same input formats as
@@ -487,22 +489,22 @@ mapGeneIdentifiers <- function(
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
 #' spe <- annotateGeneIdentifiers(spe,
-#'     assay = "transcriptome",
+#'     altExp = "transcriptome",
 #'     database = spamtp_example$database, geneReference = spamtp_example$gene_reference
 #' )
 #' head(SummarizedExperiment::rowData(SingleCellExperiment::altExp(spe, "transcriptome")))
 annotateGeneIdentifiers <- function(
-    object, assay = "main", idColumn = NULL,
+    object, altExp = NULL, idColumn = NULL,
     idType = c("auto", "symbol", "entrez", "ensembl", "uniprot", "hgnc"), ...
 ) {
     idType <- match.arg(idType)
     args <- list(...)
     .gene_check_experiment_species(
         object,
-        assay,
+        altExp,
         args$organism %||% "Homo sapiens"
     )
-    experiment <- .experimentForAssay(object, assay)
+    experiment <- .experimentForAssay(object, altExp)
     metadata <- SummarizedExperiment::rowData(experiment)
     if (is.null(idColumn)) {
         ids <- rownames(experiment)
@@ -534,11 +536,11 @@ annotateGeneIdentifiers <- function(
         provenance = attr(mapping, "gene_mapping"), id_column = idColumn,
         id_type = idType, inputs = mapping
     )
-    .replaceExperiment(object, experiment, assay)
+    .replaceExperiment(object, experiment, altExp)
 }
 
-.gene_check_experiment_species <- function(object, assay, organism) {
-    target <- .experimentForAssay(object, assay)
+.gene_check_experiment_species <- function(object, altExp, organism) {
+    target <- .experimentForAssay(object, altExp)
     metadata <- list(S4Vectors::metadata(object), S4Vectors::metadata(target))
     declared <- unique(unlist(lapply(
         metadata,
@@ -605,23 +607,43 @@ annotateGeneIdentifiers <- function(
 }
 
 .gene_prepare_de <- function(de, index, expandRecords = FALSE) {
-    audit <- .map_gene_index(as.character(de$gene), index)
+    feature_col <- if ("feature" %in% names(de)) {
+        "feature"
+    } else if ("gene" %in% names(de)) {
+        "gene"
+    } else {
+        stop("de must contain a feature or gene column.", call. = FALSE)
+    }
+    group_col <- if ("group" %in% names(de)) {
+        "group"
+    } else if ("cluster" %in% names(de)) {
+        "cluster"
+    } else {
+        stop("de must contain a group or cluster column.", call. = FALSE)
+    }
+    audit <- .map_gene_index(as.character(de[[feature_col]]), index)
     keep <- audit$status %in% c("mapped", "mapped_ramp_only")
     result <- de[keep, , drop = FALSE]
     audit_keep <- audit[keep, , drop = FALSE]
     result$rampId <- audit_keep$canonical_ramp_id
     result$commonName <- ifelse(
         is.na(audit_keep$symbol),
-        result$gene,
+        as.character(result[[feature_col]]),
         audit_keep$symbol
     )
-    key <- paste(result$cluster, result$rampId, sep = "\r")
+    groups <- as.character(result[[group_col]])
+    key <- paste(groups, result$rampId, sep = "\r")
     duplicates <- split(seq_len(nrow(result)), key)
     for (rows in duplicates[lengths(duplicates) > 1L]) {
-        values <- result[rows, intersect(c("avg_log2FC", "p_val_adj"), names(result)), drop = FALSE]
+        values <- result[
+            rows,
+            intersect(c("avg_log2FC", "logFC", "p_val_adj", "FDR"), names(result)),
+            drop = FALSE
+        ]
         if (nrow(unique(values)) > 1L) {
             stop("Multiple features map to gene ", result$commonName[rows[1L]],
-                " with different differential statistics in cluster ", result$cluster[rows[1L]],
+                " with different differential statistics in ", group_col, " ",
+                groups[rows[1L]],
                 ". Resolve or aggregate gene features before differential analysis.",
                 call. = FALSE
             )

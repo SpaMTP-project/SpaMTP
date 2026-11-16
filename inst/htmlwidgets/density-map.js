@@ -1,5 +1,3 @@
-// Development assistance: see inst/COPYRIGHTS.
-
 function(el, x, json) {
     "use strict";
     const data = JSON.parse(json);

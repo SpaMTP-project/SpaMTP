@@ -144,7 +144,7 @@
 }
 
 .nativeRegionMarkers <- function(
-    data, ident, assay, assayName, minRegionSize,
+    data, ident, altExp, assayName, minRegionSize,
     spatialBlocks, seed, annotationColumn
 ) {
     .validateFeatureCount(minRegionSize, "min_region_size")
@@ -152,7 +152,7 @@
         is.na(spatialBlocks) || spatialBlocks < 0 || spatialBlocks != floor(spatialBlocks)) {
         stop("spatialBlocks must be a non-negative integer.", call. = FALSE)
     }
-    E <- .assayData(data, assay, assayName)
+    E <- .assayData(data, altExp, assayName)
     if (is.null(rownames(E)) || anyDuplicated(rownames(E)) || !.allFiniteAssay(E)) {
         stop(
             "Marker analysis requires unique feature IDs and finite values.",
@@ -214,7 +214,7 @@
             numeric(nrow(E))
         ), nrow = nrow(E), ncol = length(other)))
         tab <- data.frame(
-            gene = rownames(E), cluster = g,
+            feature = rownames(E), group = g,
             logFC = f$self.average - f$other.average,
             mean_region = f$self.average, mean_reference = f$other.average,
             detected_region = as.numeric(Matrix::rowMeans(E[, self, drop = FALSE] != 0)),
@@ -252,9 +252,9 @@
     })
     dems <- do.call(rbind, tables)
     if (!is.null(annotationColumn)) {
-        rd <- .featureMetadata(data, assay)
+        rd <- .featureMetadata(data, altExp)
         if (!annotationColumn %in% names(rd)) stop("Unknown annotation.column.", call. = FALSE)
-        dems[[annotationColumn]] <- rd[[annotationColumn]][match(dems$gene, rownames(E))]
+        dems[[annotationColumn]] <- rd[[annotationColumn]][match(dems$feature, rownames(E))]
     }
     means <- matrix(vapply(
         groups, function(g) {
@@ -271,7 +271,8 @@
             method = "scran::scoreMarkers: pairwise AUC and Cohen effect sizes, equally summarized across other eligible regions; no pixel P values",
             provenance = list(
                 function_name = "findAllDEMs", method = "markers", ident = ident,
-                assay = assay, layer = assayName, features = rownames(E), observations = colnames(E)[valid],
+                altExp = altExp, assay = altExp %||% "main", layer = assayName,
+                features = rownames(E), observations = colnames(E)[valid],
                 min_region_size = minRegionSize, spatial_blocks = spatialBlocks,
                 block_omissions = names(omissions), block_omissions_ineligible = setdiff(valid_blocks, names(omissions)),
                 stability = "Leave one coordinate-only k-means block out; region labels held fixed. Sensitivity, not independent replication or confidence intervals.",

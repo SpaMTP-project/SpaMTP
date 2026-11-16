@@ -54,8 +54,6 @@ rotate <- function(
     centerCur
 ) {
     alpha <- 2 * pi * (angle / 360)
-    # center.cur <- c(center.cur, 0)
-    # points(center.cur[1], center.cur[2], col = "red")
     tr <- rigid.transl(-centerCur[1], -centerCur[2])
     tr <- rigid.transf(centerCur[1], centerCur[2], alpha) %*% tr
     return(tr)
@@ -232,9 +230,9 @@ rigid.stretch <- function(
 }
 
 
-#' Combines rigid tranformation matrices
+#' Combines rigid transformation matrices
 #'
-#' Combines rigid tranformation matrices in the following order:
+#' Combines rigid transformation matrices in the following order:
 #' translation of points to origin (0, 0) -> reflection of points
 #' -> rotation by alpha degrees and translation of points to new center
 #'

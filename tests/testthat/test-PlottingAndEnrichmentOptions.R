@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 test_that("spatial plotting accepts unnamed pixels without changing the input", {
     object <- SpatialExperiment::SpatialExperiment(
         assays = list(counts = rbind(`mz-100` = 1:6, `mz-200` = 6:1)),

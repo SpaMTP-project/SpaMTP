@@ -5,9 +5,9 @@
 #' @param data A SummarizedExperiment, including SingleCellExperiment or
 #'   SpatialExperiment, with feature m/z values in `rowData()` or feature names.
 #' @param mz Numeric vector of target m/z values.
-#' @param assay Primary (`"main"` or NULL) or alternative experiment name.
-#'   The mass lookup uses the selected experiment's `rowData()`, not an
-#'   expression layer; see [experimentAccess].
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. The mass lookup uses the selected experiment's
+#'   `rowData()`, not an expression layer; see [experimentAccess].
 #'
 #' @returns A character vector with the feature identifier of the nearest
 #'   measured m/z for each target, not a numeric mass. Ties select the first
@@ -23,11 +23,11 @@
 #'     spatialCoords = cbind(x = 1:2, y = 1)
 #' )
 #' findNearestMZ(spe, c(200, 299.9))
-findNearestMZ <- function(data, mz, assay = NULL) {
-    featureMetadata <- .featureMetadata(data, assay)
+findNearestMZ <- function(data, mz, altExp = NULL) {
+    featureMetadata <- .featureMetadata(data, altExp)
     featureNames <- rownames(featureMetadata)
     if (is.null(featureNames)) {
-        featureNames <- rownames(.assayData(data, assay, "counts"))
+        featureNames <- rownames(.assayData(data, altExp, "counts"))
     }
     numbers <- .massValues(featureMetadata, featureNames)
     if (!is.numeric(mz) || !length(mz) || any(!is.finite(mz))) {
@@ -46,7 +46,8 @@ findNearestMZ <- function(data, mz, assay = NULL) {
 #' The sum is stored in colData without modifying the expression assays.
 #' @param data A SpatialExperiment or aligned Cardinal experiment.
 #' @param mzs Character feature IDs to sum. Duplicates count once.
-#' @param assay Primary or alternative experiment.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param binName Output colData column name. Existing columns are protected.
@@ -58,11 +59,11 @@ findNearestMZ <- function(data, mz, assay = NULL) {
 #' binned <- binMetabolites(spe, c("ion1", "ion2"), binName = "combined")
 #' head(binned$combined)
 binMetabolites <- function(
-    data, mzs, assay = "main", assayName = "counts",
+    data, mzs, altExp = NULL, assayName = "counts",
     binName = "Binned_Metabolites"
 ) {
     data <- .nativeSpatialObject(data)
-    values <- .nativeExpression(data, assay, assayName)
+    values <- .nativeExpression(data, altExp, assayName)
     if (!length(mzs) || anyNA(mzs) || any(!mzs %in% rownames(values))) {
         stop("Supply existing feature IDs.", call. = FALSE)
     }
@@ -142,7 +143,8 @@ pixelPlot <- function(plot) {
 #' @param axes Show axes.
 #' @param combine Combine panels; FALSE returns a list of ggplots.
 #' @param coordFixed Use a fixed coordinate aspect ratio.
-#' @param assay Primary experiment ("main") or altExp name.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name, e.g. "counts" or "logcounts".
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param plotPixel Draw square rather than circular point symbols.
@@ -165,14 +167,14 @@ imageMZPlot <- function(
     borderColor = "white", borderSize = 0, darkBackground = TRUE,
     crop = FALSE, cells = NULL, scale = c("feature", "all", "none"),
     axes = FALSE, combine = TRUE, coordFixed = TRUE,
-    assay = "main", assayName = "counts", plotPixel = FALSE, ...
+    altExp = NULL, assayName = "counts", plotPixel = FALSE, ...
 ) {
     if (length(list(...))) stop(
         "Seurat-specific plotting arguments are unsupported.",
         call. = FALSE
     )
     object <- .nativeSpatialObject(object)
-    values <- .mzPlotValues(object, mzs, assay, assayName, plusminus)
+    values <- .mzPlotValues(object, mzs, altExp, assayName, plusminus)
     .plotNativeExpression(object, values,
         sampleIds = fov, colors = cols,
         pointSize = size, minCutoff = minCutoff, maxCutoff = maxCutoff,
@@ -205,7 +207,7 @@ imageMZAnnotationPlot <- function(
     borderColor = "white", borderSize = 0, darkBackground = TRUE,
     crop = FALSE, cells = NULL, scale = c("feature", "all", "none"),
     axes = FALSE, combine = TRUE, coordFixed = TRUE,
-    assay = "main", assayName = "counts", columnName = "all_IsomerNames",
+    altExp = NULL, assayName = "counts", columnName = "all_IsomerNames",
     plotExact = TRUE, plotPixel = FALSE, ...
 ) {
     if (length(list(...))) stop(
@@ -214,7 +216,7 @@ imageMZAnnotationPlot <- function(
     )
     object <- .nativeSpatialObject(object)
     values <- .mzPlotValues(
-        object, NULL, assay, assayName, plusminus,
+        object, NULL, altExp, assayName, plusminus,
         metabolites, columnName, plotExact
     )
     .plotNativeExpression(object, values,
@@ -250,7 +252,7 @@ imageMZAnnotationPlot <- function(
 #' spatialMZPlot(spe, c("ion1", "ion3"))
 spatialMZPlot <- function(
     object, mzs, plusminus = NULL, images = NULL, crop = TRUE,
-    assay = "main", assayName = "counts", keepScale = "feature",
+    altExp = NULL, assayName = "counts", keepScale = "feature",
     minCutoff = NA, maxCutoff = NA, ncol = NULL, combine = TRUE,
     ptSizeFactor = 1.6, alpha = c(1, 1), imageAlpha = 1,
     stroke = 0.25, interactive = FALSE, information = NULL) {
@@ -261,7 +263,7 @@ spatialMZPlot <- function(
         )
     }
     object <- .nativeSpatialObject(object)
-    values <- .mzPlotValues(object, mzs, assay, assayName, plusminus)
+    values <- .mzPlotValues(object, mzs, altExp, assayName, plusminus)
     .plotNativeExpression(object, values,
         images = images, crop = crop,
         scale = keepScale %||% "none", minCutoff = minCutoff,
@@ -284,7 +286,7 @@ spatialMZPlot <- function(
 #' spatialMZAnnotationPlot(spe, "Glucose")
 spatialMZAnnotationPlot <- function(
     object, metabolites, plusminus = NULL, images = NULL, crop = TRUE,
-    assay = "main", assayName = "counts", keepScale = "feature",
+    altExp = NULL, assayName = "counts", keepScale = "feature",
     minCutoff = NA, maxCutoff = NA, ncol = NULL, combine = TRUE,
     ptSizeFactor = 1.6, alpha = c(1, 1), imageAlpha = 1,
     stroke = 0.25, interactive = FALSE, information = NULL,
@@ -297,7 +299,7 @@ spatialMZAnnotationPlot <- function(
     }
     object <- .nativeSpatialObject(object)
     values <- .mzPlotValues(
-        object, NULL, assay, assayName, plusminus,
+        object, NULL, altExp, assayName, plusminus,
         metabolites, columnName, plotExact
     )
     .plotNativeExpression(object, values,
@@ -316,16 +318,17 @@ spatialMZAnnotationPlot <- function(
 #' @param data A SpatialExperiment or aligned Cardinal experiment.
 #' @param groupBy Optional colData column defining overlaid groups.
 #' @param splitBy Optional colData column defining separate panels; mutually
-#'   exclusive with group.by.
+#'   exclusive with groupBy.
 #' @param cols Optional group colours.
-#' @param assay Primary or alternative experiment.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param labelAnnotations Display annotations instead of m/z labels.
 #' @param annotationColumn Annotation column in rowData.
 #' @param mzLabels Numeric m/z values to label using nearest measured peaks.
 #' @param metaboliteLabels Metabolite names to label; mutually exclusive with
-#'   mz.labels.
+#'   mzLabels.
 #' @param xlab,ylab Axis labels.
 #' @param massRange Optional two-value displayed mass range.
 #' @param yLim Optional y-axis limits.
@@ -340,15 +343,15 @@ spatialMZAnnotationPlot <- function(
 #' spe <- spamtp_example$experiment
 #' massIntensityPlot(spe, groupBy = "region")
 massIntensityPlot <- function(
-    data, groupBy = NULL, splitBy = NULL, cols = NULL, assay = "main",
+    data, groupBy = NULL, splitBy = NULL, cols = NULL, altExp = NULL,
     assayName = "counts", labelAnnotations = FALSE, annotationColumn = "all_IsomerNames",
     mzLabels = NULL, metaboliteLabels = NULL, xlab = "m/z", ylab = "intensity",
     massRange = NULL, yLim = NULL, labelCex = 5, labelAdj = -1,
     labelOffset = 0, labelCol = "#eb4034", nlabelsToShow = NULL
 ) {
     data <- .nativeSpatialObject(data)
-    expression <- .nativeExpression(data, assay, assayName)
-    metadata <- .featureMetadata(data, assay)
+    expression <- .nativeExpression(data, altExp, assayName)
+    metadata <- .featureMetadata(data, altExp)
     masses <- .massValues(metadata, rownames(expression))
     if (!is.null(groupBy) && !is.null(splitBy)) {
         stop("Choose groupBy or splitBy, not both.", call. = FALSE)
@@ -379,7 +382,7 @@ massIntensityPlot <- function(
     }
     if (!is.null(metaboliteLabels)) {
         selected <- unique(unlist(lapply(metaboliteLabels, function(metabolite) {
-            rows <- searchAnnotations(data, metabolite, assay,
+            rows <- searchAnnotations(data, metabolite, altExp = altExp,
                 searchExact = TRUE,
                 columnName = annotationColumn
             )
@@ -460,7 +463,8 @@ massIntensityPlot <- function(
 #' @param data A SpatialExperiment or aligned Cardinal experiment.
 #' @param features One or two feature IDs or numeric colData column names.
 #'   A single feature is repeated for comparison across two experiments.
-#' @param assays One or two primary/altExp names.
+#' @param modalities One or two primary (`"main"`) / `altExp` names. See
+#'   [experimentAccess].
 #' @param assayNames One or two expression assay names.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param betweenLayerHeight Distance between layers.
@@ -480,10 +484,10 @@ massIntensityPlot <- function(
 #' spe <- spamtp_example$experiment
 #' plot3DFeature(spe,
 #'     features = c("GENE1", "ion1"),
-#'     assays = c("transcriptome", "main")
+#'     modalities = c("transcriptome", "main")
 #' )
 plot3DFeature <- function(
-    data, features, assays = c("transcriptome", "main"), assayNames = "counts",
+    data, features, modalities = c("transcriptome", "main"), assayNames = "counts",
     betweenLayerHeight = 100, names = NULL, size = 3, colPalette = "Reds",
     xAxisLabel = "x", yAxisLabel = "y", zAxisLabel = "z",
     showXTicks = FALSE, showYTicks = FALSE, showZTicks = FALSE,
@@ -491,22 +495,22 @@ plot3DFeature <- function(
     downscaleImage = NULL, sampleId = NULL
 ) {
     data <- .nativeSingleSample(data, sampleId)
-    arguments <- list(features, assays, assayNames, colPalette)
+    arguments <- list(features, modalities, assayNames, colPalette)
     if (any(!lengths(arguments) %in% c(1L, 2L))) {
         stop(
-            "Supply one or two features, assays, assay names and palettes.",
+            "Supply one or two features, modalities, assay names and palettes.",
             call. = FALSE
         )
     }
     features <- rep(features, length.out = 2L)
-    assays <- rep(assays, length.out = 2L)
+    modalities <- rep(modalities, length.out = 2L)
     assayNames <- rep(assayNames, length.out = 2L)
     palettes <- rep(as.list(colPalette), length.out = 2L)
     if (!is.null(names) && !length(names) %in% c(1L, 2L)) {
         stop("Supply one or two layer labels.", call. = FALSE)
     }
     labels <- if (is.null(names)) {
-        paste(features, assays, sep = " | ")
+        paste(features, modalities, sep = " | ")
     } else {
         rep(names, length.out = 2L)
     }
@@ -517,7 +521,7 @@ plot3DFeature <- function(
         if (features[i] %in% colnames(metadata)) {
             values <- metadata[[features[i]]]
         } else {
-            expression <- .nativeExpression(data, assays[i], assayNames[i])
+            expression <- .nativeExpression(data, modalities[i], assayNames[i])
             if (!features[i] %in% rownames(expression)) stop("Unknown feature: ", features[i], call. = FALSE)
             values <- as.numeric(expression[features[i], ])
         }
@@ -572,7 +576,8 @@ plot3DFeature <- function(
 #' changing the input assays or annotations. The mass-axis controls use rowData
 #' masses, never mean intensities. No browser is launched by this function.
 #' @param obj A SpatialExperiment or aligned Cardinal experiment.
-#' @param assay Primary or alternative experiment.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param image Optional image ID from imgData.
@@ -585,7 +590,7 @@ plot3DFeature <- function(
 #' app <- interactiveSpatialPlot(spe)
 #' if (interactive()) shiny::runApp(app)
 interactiveSpatialPlot <- function(
-    obj, assay = "main", assayName = "counts",
+    obj, altExp = NULL, assayName = "counts",
     image = NULL, sampleId = NULL
 ) {
     obj <- if (is.null(sampleId)) {
@@ -593,8 +598,8 @@ interactiveSpatialPlot <- function(
     } else {
         .nativeSingleSample(obj, sampleId)
     }
-    expression <- .nativeExpression(obj, assay, assayName)
-    masses <- .massValues(.featureMetadata(obj, assay), rownames(expression))
+    expression <- .nativeExpression(obj, altExp, assayName)
+    masses <- .massValues(.featureMetadata(obj, altExp), rownames(expression))
     if (!length(masses)) stop("No features to plot.", call. = FALSE)
     means <- as.numeric(Matrix::rowMeans(expression))
     if (any(!is.finite(means))) stop("Expression must be finite.", call. = FALSE)

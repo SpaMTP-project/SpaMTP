@@ -109,7 +109,7 @@
     id_key <- tolower(trimws(as.character(regpathway$sourceId)))
     if (is.null(selectedPathways)) {
         .pn_assert_columns(regpathway, "NES", "regpathway")
-        score <- suppressWarnings(abs(as.numeric(regpathway$NES)))
+        score <- abs(.parseNumeric(regpathway$NES))
         score[!is.finite(score)] <- 0
         totals <- rowsum(score, group = name_key, reorder = FALSE, na.rm = TRUE)
         ranked <- rownames(totals)[order(totals[, 1], decreasing = TRUE)]
@@ -278,6 +278,30 @@
     result
 }
 
+.pn_normalise_candidates <- function(df) {
+    df <- as.data.frame(df, stringsAsFactors = FALSE)
+    if (exists(".normalise_candidate_columns", mode = "function")) {
+        df <- .normalise_candidate_columns(df)
+    }
+    legacy_map <- c(
+        Score = "score",
+        Ramp_IDs = "ramp_ids",
+        IsomerNames = "metabolite_names",
+        Adduct = "adduct",
+        Isomers_IDs = "isomer_ids",
+        Isomers = "metabolite_ids",
+        Error = "ppm_error",
+        Reference_mz = "expected_mz"
+    )
+    for (old_col in names(legacy_map)) {
+        new_col <- legacy_map[[old_col]]
+        if (old_col %in% names(df) && !new_col %in% names(df)) {
+            names(df)[names(df) == old_col] <- new_col
+        }
+    }
+    df
+}
+
 .pn_normalise_de_list <- function(deList, analyteTypes) {
     if (!is.list(deList) || length(deList) != length(analyteTypes)) {
         stop("deList must contain exactly one data.frame for each analyte type.")
@@ -289,6 +313,12 @@
     }
     for (type in analyteTypes) {
         de <- as.data.frame(result[[type]], stringsAsFactors = FALSE)
+        if ("feature" %in% names(de) && !"gene" %in% names(de)) {
+            names(de)[names(de) == "feature"] <- "gene"
+        }
+        if ("group" %in% names(de) && !"cluster" %in% names(de)) {
+            names(de)[names(de) == "group"] <- "cluster"
+        }
         if ("logFC" %in% names(de) && !"avg_log2FC" %in% names(de)) {
             names(de)[names(de) == "logFC"] <- "avg_log2FC"
         }
@@ -305,8 +335,8 @@
         )
         de$cluster <- as.character(de$cluster)
         de$gene <- as.character(de$gene)
-        de$avg_log2FC <- suppressWarnings(as.numeric(de$avg_log2FC))
-        de$p_val_adj <- suppressWarnings(as.numeric(de$p_val_adj))
+        de$avg_log2FC <- .parseNumeric(de$avg_log2FC)
+        de$p_val_adj <- .parseNumeric(de$p_val_adj)
         de$p_val_adj[!is.finite(de$p_val_adj)] <- Inf
         de$.cluster_key <- tolower(de$cluster)
         result[[type]] <- de
@@ -348,30 +378,30 @@
 }
 
 .pn_prepare_metabolite_map <- function(db3, chemicalProperties = NULL) {
-    db3 <- as.data.frame(db3, stringsAsFactors = FALSE)
+    db3 <- .pn_normalise_candidates(db3)
     if (!"mz_name" %in% names(db3)) {
         .pn_assert_columns(db3, "observed_mz", "stored SpaMTP db_3 result")
         db3$mz_name <- paste0("mz-", db3$observed_mz)
     }
-    adduct <- if ("Adduct" %in% names(db3)) as.character(db3$Adduct) else ""
-    db3$Adduct <- adduct
+    adduct <- if ("adduct" %in% names(db3)) as.character(db3$adduct) else ""
+    db3$adduct <- adduct
 
     if ("ramp_id" %in% names(db3) &&
         any(grepl("^RAMP_C_", as.character(db3$ramp_id)))) {
         mapping <- db3
         mapping$ramp_id <- toupper(as.character(mapping$ramp_id))
-        mapping$common_name <- if ("IsomerNames" %in% names(mapping)) {
-            as.character(mapping$IsomerNames)
+        mapping$common_name <- if ("metabolite_names" %in% names(mapping)) {
+            as.character(mapping$metabolite_names)
         } else if ("common_name" %in% names(mapping)) {
             as.character(mapping$common_name)
         } else {
             NA_character_
         }
-    } else if ("Ramp_IDs" %in% names(db3) && any(nzchar(stats::na.omit(db3$Ramp_IDs)))) {
-        mapping <- .pn_expand_values(db3, "Ramp_IDs")
-        mapping$ramp_id <- mapping$Ramp_IDs
-        mapping$common_name <- if ("IsomerNames" %in% names(mapping)) {
-            as.character(mapping$IsomerNames)
+    } else if ("ramp_ids" %in% names(db3) && any(nzchar(stats::na.omit(db3$ramp_ids)))) {
+        mapping <- .pn_expand_values(db3, "ramp_ids")
+        mapping$ramp_id <- mapping$ramp_ids
+        mapping$common_name <- if ("metabolite_names" %in% names(mapping)) {
+            as.character(mapping$metabolite_names)
         } else {
             NA_character_
         }
@@ -379,7 +409,7 @@
         if (is.null(chemicalProperties)) {
             stop("Legacy metabolite annotations require the chemProps lookup table.")
         }
-        id_column <- if ("Isomers_IDs" %in% names(db3)) "Isomers_IDs" else "Isomers"
+        id_column <- if ("isomer_ids" %in% names(db3)) "isomer_ids" else "metabolite_ids"
         .pn_assert_columns(db3, id_column, "stored SpaMTP db_3 result")
         mapping <- .pn_expand_values(db3, id_column)
         mapping$chem_source_id <- .pn_normalise_source_id(mapping[[id_column]])
@@ -389,7 +419,7 @@
     mapping <- mapping[startsWith(mapping$ramp_id, "RAMP_C_"), , drop = FALSE]
     if (!nrow(mapping)) {
         return(data.frame(
-            ramp_id = character(), mz_name = character(), Adduct = character(),
+            ramp_id = character(), mz_name = character(), adduct = character(),
             common_name = character(), stringsAsFactors = FALSE
         ))
     }
@@ -413,7 +443,7 @@
         mapping$common_name[missing_name] <- mapping$.ramp_common_name[missing_name]
         mapping$.ramp_common_name <- NULL
     }
-    unique(mapping[c("ramp_id", "mz_name", "Adduct", "common_name")])
+    unique(mapping[c("ramp_id", "mz_name", "adduct", "common_name")])
 }
 
 .pn_prepare_metabolite_de <- function(de, db3, chemicalProperties = NULL) {
@@ -550,6 +580,7 @@
     met_rows <- metaboliteLookup[[clusterKey]]
     met_index <- which(group == "mets")
     if (length(met_index) && !is.null(met_rows) && nrow(met_rows)) {
+        met_rows <- .pn_normalise_candidates(met_rows)
         match_index <- match(node_ids[met_index], met_rows$ramp_id)
         present <- !is.na(match_index)
         target <- met_index[present]
@@ -557,8 +588,9 @@
         expr[target] <- met_rows$avg_log2FC[source]
         valid_name <- !is.na(met_rows$common_name[source]) & nzchar(met_rows$common_name[source])
         node_name[target[valid_name]] <- met_rows$common_name[source[valid_name]]
+        adduct_col <- if ("adduct" %in% names(met_rows)) met_rows$adduct else rep("", nrow(met_rows))
         display[target] <- paste0(
-            met_rows$mz_name[source], " [", met_rows$Adduct[source], "] - ",
+            met_rows$mz_name[source], " [", adduct_col[source], "] - ",
             node_name[target]
         )
     }
@@ -596,9 +628,10 @@
     if (is.null(annotationMap) || !nrow(annotationMap)) {
         return(numeric())
     }
+    annotationMap <- .pn_normalise_candidates(annotationMap)
     .pn_assert_columns(annotationMap, "ramp_id", "annotation_map")
-    score <- if ("Score" %in% names(annotationMap)) {
-        suppressWarnings(as.numeric(annotationMap$Score))
+    score <- if ("score" %in% names(annotationMap)) {
+        .parseNumeric(annotationMap$score)
     } else {
         rep(NA_real_, nrow(annotationMap))
     }
@@ -622,6 +655,7 @@
     if (is.null(annotationMap) || !nrow(annotationMap)) {
         return(result)
     }
+    annotationMap <- .pn_normalise_candidates(annotationMap)
     .pn_assert_columns(annotationMap, "ramp_id", "annotation_map")
     .pn_assert_columns(
         analytePathway, c("rampId", "pathwayRampId"), "analytehaspathway"
@@ -629,8 +663,8 @@
     .pn_assert_columns(
         pathwayTable, c("pathwayRampId", "pathwayName", "sourceId"), "pathway"
     )
-    score <- if ("Score" %in% names(annotationMap)) {
-        suppressWarnings(as.numeric(annotationMap$Score))
+    score <- if ("score" %in% names(annotationMap)) {
+        .parseNumeric(annotationMap$score)
     } else {
         rep(0, nrow(annotationMap))
     }
@@ -752,8 +786,8 @@
     list(networks = networks, matrix_ids = unique(as.character(matrix_ids)))
 }
 
-.pn_layer_data <- function(object, assay, layer) {
-    .nativeExpression(object, assay, layer)
+.pn_layer_data <- function(object, altExp, layer) {
+    .nativeExpression(object, altExp, layer)
 }
 
 .pn_coordinate_columns <- function(coordinates) {
@@ -805,8 +839,8 @@
     coordinates <- .nativeCoordinates(object)
     if (!is.null(image)) .nativeImage(object, image, unique(object$sample_id))
     columns <- .pn_coordinate_columns(coordinates)
-    x <- suppressWarnings(as.numeric(coordinates[[columns[["x"]]]]))
-    y <- suppressWarnings(as.numeric(coordinates[[columns[["y"]]]]))
+    x <- .parseNumeric(coordinates[[columns[["x"]]]])
+    y <- .parseNumeric(coordinates[[columns[["y"]]]])
     cell_column <- match("cell", tolower(names(coordinates)), nomatch = 0L)
     coordinate_cells <- if (cell_column > 0L) {
         as.character(coordinates[[cell_column]])

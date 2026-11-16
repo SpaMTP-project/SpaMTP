@@ -1,16 +1,15 @@
 #' Integrate paired modalities using native PCA embeddings
 #'
 #' SpatialExperiment input uses paired alternative experiments and combines
-#' equal-weight PCA embeddings generated with [scrapper::runPca()]. This is not
-#' Seurat WNN;
-#' the historical WNN workflow remains in the published-workflow branch.
+#' equal-weight PCA embeddings generated with [scrapper::runPca()] (distinct
+#' from Seurat weighted-nearest-neighbour integration).
 #'
 #' @param multiomicData A SpatialExperiment with a primary modality and paired
 #'   alternative experiments in `SingleCellExperiment::altExps()`.
 #' @param reductionList Reduction names for the primary MSI and alternative
-#'   modalities (default = list("spm.pca", "spt.pca")).
-#' @param dimsList List containing the numeric range of principle component
-#'   dimension to include for each modality (default = list(1:30,1:30)).
+#'   modalities (default = `list("pca", "pca")`).
+#' @param dimsList List containing the numeric range of principal component
+#'   dimensions to include for each modality (default = `list(1:30, 1:30)`).
 #' @param returnIntermediate Retain per-modality PCA results in reducedDims().
 #' @param verbose Show progress messages (default = FALSE).
 #' @param modalities Primary experiment (`"main"`) followed by alternative
@@ -32,7 +31,7 @@ methods::setGeneric(
     "multiOmicIntegration",
     function(
         multiomicData,
-                     reductionList = list("spm.pca", "spt.pca"),
+                     reductionList = list("pca", "pca"),
                      dimsList = list(seq_len(30), seq_len(30)),
                      returnIntermediate = FALSE,
                      verbose = FALSE,
@@ -105,7 +104,7 @@ methods::setMethod(
     "SpatialExperiment",
     function(
         multiomicData,
-                     reductionList = list("spm.pca", "spt.pca"),
+                     reductionList = list("pca", "pca"),
                      dimsList = list(seq_len(30), seq_len(30)),
                      returnIntermediate = FALSE,
                      verbose = FALSE,
@@ -222,7 +221,7 @@ methods::setMethod(
     "ANY",
     function(
         multiomicData,
-                     reductionList = list("spm.pca", "spt.pca"),
+                     reductionList = list("pca", "pca"),
                      dimsList = list(seq_len(30), seq_len(30)),
                      returnIntermediate = FALSE,
                      verbose = FALSE,
@@ -241,9 +240,9 @@ methods::setMethod(
 #' reuses existing scaled assays where available.
 #'
 #' @param object A SpatialExperiment containing at least two paired modalities.
-#' @param assaysToMerge At least two distinct modality names: `"main"` and/or
-#'   names in `SingleCellExperiment::altExpNames(SpaMTP)`. Multiple aliases for
-#' the same primary experiment are not distinct modalities. See
+#' @param modalities At least two distinct modality names: `"main"` and/or
+#'   names in `SingleCellExperiment::altExpNames(object)`. Multiple aliases for
+#'   the same primary experiment are not distinct modalities. See
 #'   [experimentAccess].
 #' @param outputExperiment Name of the output alternative experiment, not an expression
 #'   matrix (default = `"merged"`).
@@ -251,7 +250,7 @@ methods::setMethod(
 #'   feature space.
 #'
 #' @return If `returnOriginal = TRUE`, the input SpatialExperiment with
-#'   `altExp(SpaMTP, outputExperiment)` containing a `scaled` assay. Otherwise a new
+#'   `altExp(object, outputExperiment)` containing a `scaled` assay. Otherwise a new
 #'   SpatialExperiment with merged rows, the same pixels and a `scaled` assay.
 #' @export
 #'
@@ -280,28 +279,28 @@ methods::setMethod(
 #'     dimnames = list("gene1", colnames(x))
 #' )
 #' x <- addTranscriptome(x, rna)
-#' x <- createMergedModalityAssay(x, c("main", "transcriptome"))
+#' x <- createMergedModalityAssay(x, modalities = c("main", "transcriptome"))
 #' merged <- SingleCellExperiment::altExp(x, "merged")
 #' SummarizedExperiment::assay(merged, "scaled")
 createMergedModalityAssay <- function(
     object,
-    assaysToMerge,
+    modalities,
     outputExperiment = "merged",
     returnOriginal = TRUE) {
     .requireExperiment(object, "SpatialExperiment")
     modalityNames <- SingleCellExperiment::altExpNames(object)
-    if (!is.character(assaysToMerge) || length(assaysToMerge) < 2L ||
-        anyNA(assaysToMerge) || any(!nzchar(assaysToMerge)) ||
-        anyDuplicated(assaysToMerge)) {
+    if (!is.character(modalities) || length(modalities) < 2L ||
+        anyNA(modalities) || any(!nzchar(modalities)) ||
+        anyDuplicated(modalities)) {
         stop(
             "At least two distinct modalities must be supplied.",
             call. = FALSE
         )
     }
-    modalities <- lapply(assaysToMerge, function(name) {
+    experiments <- lapply(modalities, function(name) {
         .experimentForAssay(object, name)
     })
-    if (anyDuplicated(match(assaysToMerge, modalityNames, nomatch = 0L))) {
+    if (anyDuplicated(match(modalities, modalityNames, nomatch = 0L))) {
         stop("Supply distinct modalities, not aliases of the same experiment.",
             call. = FALSE
         )
@@ -331,12 +330,12 @@ createMergedModalityAssay <- function(
             rownames(matrix) <- make.unique(paste(name, rownames(matrix), sep = "::"))
             matrix
         },
-        modalities,
-        assaysToMerge
+        experiments,
+        modalities
     )
     merged <- do.call(rbind, matrices)
     featureData <- S4Vectors::DataFrame(
-        modality = rep(assaysToMerge, vapply(matrices, nrow, integer(1))),
+        modality = rep(modalities, vapply(matrices, nrow, integer(1))),
         original_feature = unlist(lapply(
             matrices,
             function(x) sub("^[^:]+::", "", rownames(x))

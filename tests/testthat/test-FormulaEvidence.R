@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 test_that("complete formulas retain atom counts and incomplete counts stay unknown", {
     expect_equal(.element_count("CH3OH", "H"), 4L)
     expect_equal(.element_count("NaCl", "C"), 0L)
@@ -125,13 +123,13 @@ test_that("annotateSM stores inspectable formula status while keeping assay valu
         returnOnlyAnnotated = FALSE, verbose = FALSE
     ), "1 distinct matched reference formula")
     candidates <- annotationCandidates(result)
-    expect_identical(candidates$FormulaStatus, "unavailable")
-    expect_true(is.na(candidates$ChemicalScore))
+    expect_identical(candidates$formula_status, "unavailable")
+    expect_true(is.na(candidates$chemical_score))
     expect_identical(SummarizedExperiment::assay(result), counts)
     empty <- annotateTable(data.frame(row_id = 1L, mz = 1000),
         index = index, ppm = 0, verbose = FALSE
     )
-    expect_identical(empty$FormulaStatus, character())
+    expect_identical(empty$formula_status, character())
 })
 
 test_that("water loss requires complete formulas even with structure capacity", {

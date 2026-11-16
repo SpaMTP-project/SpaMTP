@@ -6,8 +6,8 @@
 \usage{
 calculateAnnotationStatistics(
   data,
-  mzAssay = "main",
-  pathwayAssay = "pathway",
+  mzAltExp = NULL,
+  pathwayAltExp = "pathway",
   mzAssayName = "counts",
   pathwayAssayName = "counts",
   returnTop = TRUE,
@@ -32,15 +32,18 @@ calculateAnnotationStatistics(
 \arguments{
 \item{data}{A SingleCellExperiment or SpatialExperiment with paired altExp.}
 
-\item{mzAssay}{Primary experiment ("main") or alternative MSI experiment.}
+\item{mzAltExp}{Primary (\code{NULL} or \code{"main"}) or alternative MSI experiment
+(default = \code{NULL}).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{pathwayAssay}{Alternative experiment of RaMP analytes, or pathway
-scores when pathwayScores=TRUE.}
+\item{pathwayAltExp}{Alternative experiment of RaMP analytes, or pathway
+scores when pathwayScores=TRUE (default = \code{"pathway"}).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{mzAssayName}{Expression assay in the MSI experiment.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{pathwayAssayName}{Input expression assay in pathway.assay.
+\item{pathwayAssayName}{Input expression assay in \code{pathwayAltExp}.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{returnTop}{Return one best evaluable candidate per feature; FALSE
@@ -57,7 +60,7 @@ remain as NA rows in top results and NULL entries when no table is possible.}
 selection;
 see loadSpaMTPDatabase.}
 
-\item{pathwayScores}{Whether \code{pathwayAssay} already contains pathway scores.}
+\item{pathwayScores}{Whether \code{pathwayAltExp} already contains pathway scores.}
 
 \item{pathwayIndex}{A reusable index from buildPathwayIndex(). When
 supplied,
@@ -99,7 +102,7 @@ A data.frame preserving feature order and rowData, with ranked
 annotation columns; or a named list when returnTop=FALSE.
 }
 \description{
-When \code{pathwayAssay} contains RaMP analytes rather than pathway scores,
+When \code{pathwayAltExp} contains RaMP analytes rather than pathway scores,
 createPathwayObject is reused to calculate scores in a temporary altExp.
 Set pathwayScores=TRUE to use an existing pathway-level assay directly.
 Input containers are never modified.
@@ -114,7 +117,7 @@ p-values or biological-replicate inference.
 data(spamtp_example)
 spe <- spamtp_example$experiment
 index <- buildPathwayIndex(spamtp_example$database)
-spe <- createPathwayObject(spe, assay = "transcriptome", pathwayIndex = index)
+spe <- createPathwayObject(spe, altExp = "transcriptome", pathwayIndex = index)
 result <- calculateAnnotationStatistics(spe,
     pathwayAssayName = "pathwayScores",
     pathwayScores = TRUE, pathwayIndex = index, database = spamtp_example$database

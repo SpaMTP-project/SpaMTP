@@ -46,8 +46,8 @@ test_that("sparse Graph PCA agrees with the independent dense solution", {
 
 test_that("region markers agree with empirical pairwise concordance without invented P values", {
     x <- nativeWorkflowFixture()
-    m <- findAllDEMs(x, ident = "region", assay = "main", assayName = "logcounts", method = "markers", spatialBlocks = 4)
-    a <- m$DEMs[m$DEMs$gene == "feature1" & m$DEMs$cluster == "A", ]
+    m <- findAllDEMs(x, ident = "region", altExp = "main", assayName = "logcounts", method = "markers", spatialBlocks = 4)
+    a <- m$DEMs[m$DEMs$feature == "feature1" & m$DEMs$group == "A", ]
     E <- SummarizedExperiment::assay(x)
     empirical <- vapply(c("B", "C"), function(g) {
         difference <- outer(E[1, x$region == "A"], E[1, x$region == g], "-")
@@ -78,7 +78,7 @@ test_that("conditional native correlation removes a pure regional composition ef
         assays = list(logcounts = rbind(gene = stats::setNames(yvalue, colnames(E))))
     )
     r <- findCorrelatedFeatures(x,
-        mz = "protein", stAssay = "RNA", smAssayName = "logcounts", stAssayName = "logcounts",
+        mz = "protein", stAltExp = "RNA", smAssayName = "logcounts", stAssayName = "logcounts",
         covariates = "region", nfeatures = NULL
     )
     gene <- r[r$modality == "gene", ]
@@ -97,7 +97,7 @@ test_that("the workflow feeds full-observation spatial representations into inte
     ),
     npcs = 3, maxFeatures = 10,
     clusters = 3, associationFeatures = 0, regions = "region",
-    structure = list(primary = "spatial", reference = "region", umap = FALSE, k_grid = c(2, 3), stability_blocks = 3)
+    structure = list(primary = "spatial", reference = "region", umap = FALSE, kGrid = c(2, 3), stabilityBlocks = 3)
     )
     expect_equal(nrow(r$analysis$main$spatial_pca$scores), 610)
     expect_identical(r$analysis$main$pca$features, r$analysis$main$spatial_pca$features)
@@ -192,8 +192,8 @@ test_that("the ranks interface accepts marker results and restricts regions", {
         dimnames = list(ids, c("A", "B"))
     ))
     markers <- list(expression = values, DEMs = data.frame(
-        gene = rep(ids, 2),
-        cluster = rep(c("A", "B"), each = 40), logFC = as.vector(values)
+        feature = rep(ids, 2),
+        group = rep(c("A", "B"), each = 40), logFC = as.vector(values)
     ))
     run <- function(ranks, regions = "B") {
         findRegionalPathways(nativeWorkflowFixture(),
@@ -221,9 +221,9 @@ test_that("sparse compound assays retain exact weights and exclude ambiguous mas
         rowData = S4Vectors::DataFrame(mz = c(10, 20, 30))
     )
     annotations <- data.frame(
-        observed_mz = c(10, 20, 30), Adduct = "M+H",
-        Ramp_IDs = c("RAMP_C_1", "RAMP_C_1", "RAMP_C_2; RAMP_C_3"), Score = .9,
-        MassScore = .99, ChemicalScore = 1, IsotopeScore = NA_real_, AdductNetworkScore = NA_real_
+        observed_mz = c(10, 20, 30), adduct = "M+H",
+        ramp_ids = c("RAMP_C_1", "RAMP_C_1", "RAMP_C_2; RAMP_C_3"), score = .9,
+        mass_score = .99, chemical_score = 1, isotope_score = NA_real_, adduct_network_score = NA_real_
     )
     store <- list(results = annotations, metadata = list(engine = "indexed-chemical-v2", ramp_version = "fixture"))
     S4Vectors::metadata(object)$mz_annotation <- store
@@ -235,7 +235,7 @@ test_that("sparse compound assays retain exact weights and exclude ambiguous mas
         source_df = data.frame(rampId = paste0("RAMP_C_", 1:3))
     )
     result <- createPathwayAssay(object,
-        assay = "main", assayName = "workflow", database = db,
+        altExp = "main", assayName = "workflow", database = db,
         metaboliteAmbiguity = "exclude", verbose = FALSE
     )
     mapped <- SingleCellExperiment::altExp(result, "pathway")
@@ -252,13 +252,13 @@ test_that("sparse compound assays retain exact weights and exclude ambiguous mas
         assays = list(workflow = E), rowData = SummarizedExperiment::rowData(object)
     )
     second <- store
-    second$results$Ramp_IDs <- "RAMP_C_3"
+    second$results$ramp_ids <- "RAMP_C_3"
     S4Vectors::metadata(object)$modality_annotations <- list(
         main = list(mz_annotation = store),
         MS2 = list(mz_annotation = second)
     )
     result <- createPathwayAssay(object,
-        assay = "MS2", assayName = "workflow", database = db,
+        altExp = "MS2", assayName = "workflow", database = db,
         metaboliteAmbiguity = "exclude", verbose = FALSE
     )
     expect_identical(rownames(SingleCellExperiment::altExp(result, "pathway")), "RAMP_C_3")
@@ -289,7 +289,7 @@ test_that("the public network accepts audited compound identities and exports of
         provenance = index$provenance,
         ambiguity = "exclude", original_features = list(RAMP_C_1 = "mz-1")
     )
-    m <- findAllDEMs(object, ident = "region", method = "markers", assay = "main", assayName = "workflow")
+    m <- findAllDEMs(object, ident = "region", method = "markers", altExp = "main", assayName = "workflow")
     regional <- cbind(db$pathway, Cluster_id = "A", NES = 1, padj = .5)
     regional$leadingEdge <- list(ids[1:2])
     attr(regional, "pathway_index") <- index$provenance

@@ -10,7 +10,7 @@ test_that("unequal pixel populations do not create technical fold changes", {
     expect_lt(max(abs(null$DEMs$logFC)), 0.05)
     SummarizedExperiment::assay(object)[1:4, 1:3000] <- x[1:4, 1:3000] * 2
     expect_warning(signal <- findAllDEMs(object, "region", method = "technical", verbose = FALSE), "technical subdivisions")
-    hit <- signal$DEMs[signal$DEMs$cluster == "large" & signal$DEMs$gene %in% paste0("f", 1:4), ]
+    hit <- signal$DEMs[signal$DEMs$group == "large" & signal$DEMs$feature %in% paste0("f", 1:4), ]
     expect_equal(nrow(hit), 4L)
     expect_true(all(hit$FDR < 0.05 & hit$logFC > 0.9 & hit$logFC < 1.1))
     default <- findAllDEMs(object, "region", verbose = FALSE)
@@ -96,7 +96,7 @@ test_that("pathway dendrograms cluster shared membership first", {
         distances <<- as.matrix(d)
         stats::hclust(d, ...)
     })
-    expect_s3_class(visualisePathways(object, pathways, assay = "main", minN = 1,
+    expect_s3_class(visualisePathways(object, pathways, altExp = "main", minN = 1,
         database = db, verbose = FALSE), "ggplot")
     expect_equal(unname(distances), matrix(c(0, 0, 1, 0, 0, 1, 1, 1, 0), 3))
 })
@@ -120,9 +120,9 @@ test_that("named differential tables are independent of list ordering", {
     data(spamtp_example)
     object <- spamtp_example$experiment
     db <- spamtp_example$database
-    genes <- data.frame(gene = rownames(SingleCellExperiment::altExp(object, "transcriptome")),
-        cluster = "left", avg_log2FC = seq_len(8), p_val_adj = .01)
-    metabolites <- data.frame(gene = rownames(object), cluster = "left",
+    genes <- data.frame(feature = rownames(SingleCellExperiment::altExp(object, "transcriptome")),
+        group = "left", avg_log2FC = seq_len(8), p_val_adj = .01)
+    metabolites <- data.frame(feature = rownames(object), group = "left",
         avg_log2FC = seq_len(nrow(object)), p_val_adj = .01)
     seen <- list()
     testthat::local_mocked_bindings(fgsea = function(pathways, stats, ...) {

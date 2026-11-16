@@ -244,7 +244,7 @@
 #'         transcriptome = list(type = "transcriptomics", layer = "logcounts")
 #'     ),
 #'     npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
-#'     structure = list(spatial = FALSE, umap = FALSE, stability_blocks = 0)
+#'     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 #' )
 #' fit <- analyzeSpaMTPRegions(fit, regions = "region", spatialBlocks = 0)
 #' fit$region_analysis$summary
@@ -278,18 +278,17 @@ analyzeSpaMTPRegions <- function(
             if (isTRUE(markers)) {
                 m <- findAllDEMs(result$object,
                     ident = regions,
-                    assay = result$settings$assay_names[[name]], assayName = "workflow", method = "markers",
+                    altExp = result$settings$assay_names[[name]], assayName = "workflow", method = "markers",
                     minRegionSize = minRegionSize, spatialBlocks = spatialBlocks, seed = result$settings$seed
                 )
                 summaries[[name]]$markers <- m
                 if (identical(m$status, "completed")) {
                     # Shared values feed ranking, spatial browsing and the native heatmap.
                     # Keep the marker region order; split() would re-sort it by locale.
-                    regions_found <- factor(m$DEMs$cluster, levels = unique(m$DEMs$cluster))
+                    regions_found <- factor(m$DEMs$group, levels = unique(m$DEMs$group))
                     summaries[[name]]$tables <- lapply(split(m$DEMs, regions_found), function(t) {
-                        t$feature <- t$gene
                         t$effect <- t$logFC
-                        t[order(-t$mean_auc, t$marker_rank, tolower(t$gene), t$gene,
+                        t[order(-t$mean_auc, t$marker_rank, tolower(t$feature), t$feature,
                             method = "radix"
                         ), , drop = FALSE]
                     })

@@ -596,9 +596,7 @@ maldiMatrixRules <- function(
     rules$water_loss <- as.integer(rules$water_loss)
     rules$rule_class[water] <- "structure_constrained_neutral_loss"
     rules$reactive_group[water] <- "alcohol_OH_and_adjacent_carbon_H"
-    rules$min_reactive_sites <- suppressWarnings(
-        as.integer(rules$min_reactive_sites)
-    )
+    rules$min_reactive_sites <- .parseInteger(rules$min_reactive_sites)
     if (any(is.na(rules$min_reactive_sites) | rules$min_reactive_sites < 0L)) {
         stop("minReactiveSites must contain non-negative integers.")
     }
@@ -646,7 +644,7 @@ maldiMatrixRules <- function(
     supplied_proton_values <- if (is.null(supplied_proton_col)) {
         rep(NA_real_, nrow(db))
     } else {
-        suppressWarnings(as.numeric(db[[supplied_proton_col]]))
+        .parseNumeric(db[[supplied_proton_col]])
     }
     supplied_source <- if ("proton_bound_source" %in% names(db)) {
         as.character(db$proton_bound_source)
@@ -707,7 +705,7 @@ maldiMatrixRules <- function(
                 db[[smiles_col]][!is.na(db[[smiles_col]]) & nzchar(db[[smiles_col]])]
             )))
             runtime_limit <- getOption("SpaMTP.max_runtime_smiles", 5000L)
-            runtime_limit <- suppressWarnings(as.integer(runtime_limit))
+            runtime_limit <- .parseInteger(runtime_limit)
             if (length(runtime_limit) != 1L || is.na(runtime_limit) ||
                 runtime_limit < 0L) {
                 runtime_limit <- 5000L
@@ -788,7 +786,7 @@ maldiMatrixRules <- function(
     }
     compounds <- data.frame(
         formula = as.character(db[[formula_col]]),
-        exactmass = suppressWarnings(as.numeric(db[[mass_col]])),
+        exactmass = .parseNumeric(db[[mass_col]]),
         isomers = value_or_na(id_col),
         isomers_inchikey = value_or_na(inchikey_col),
         isomers_names = value_or_na(name_col),
@@ -836,7 +834,7 @@ maldiMatrixRules <- function(
         max_exchangeable_protons = if (is.null(proton_col)) {
             rep(NA_real_, n)
         } else {
-            inferred_or_primary <- suppressWarnings(as.numeric(db[[proton_col]]))
+            inferred_or_primary <- .parseNumeric(db[[proton_col]])
             inferred_or_primary[supplied_proton_bound] <-
                 supplied_proton_values[supplied_proton_bound]
             inferred_or_primary
@@ -845,7 +843,7 @@ maldiMatrixRules <- function(
     )
     for (column in site_columns) {
         compounds[[column]] <- if (column %in% names(db)) {
-            suppressWarnings(as.numeric(db[[column]]))
+            .parseNumeric(db[[column]])
         } else {
             rep(NA_real_, n)
         }
@@ -1106,7 +1104,7 @@ maldiMatrixRules <- function(
     }
     value <- function(column) {
         x <- if (column %in% names(compounds)) compounds[[column]] else rep(NA_real_, n)
-        suppressWarnings(as.numeric(x))
+        .parseNumeric(x)
     }
     primary <- value("primary_amine_sites")
     secondary <- value("secondary_amine_sites")
@@ -1511,10 +1509,10 @@ print.spamtp_mz_index <- function(x, ...) {
     intensity <- if (is.null(intensity_col)) {
         rep(1, nrow(spectrum))
     } else {
-        suppressWarnings(as.numeric(spectrum[[intensity_col]]))
+        .parseNumeric(spectrum[[intensity_col]])
     }
     out <- data.frame(
-        mz = suppressWarnings(as.numeric(spectrum[[mz_col]])),
+        mz = .parseNumeric(spectrum[[mz_col]]),
         intensity = intensity
     )
     out <- out[is.finite(out$mz) & out$mz > 0, , drop = FALSE]
@@ -1709,7 +1707,7 @@ queryMZAnnotationIndex <- function(
     if (!inherits(index, "spamtp_mz_index")) {
         stop("index must be created by buildMZAnnotationIndex().")
     }
-    observedMz <- suppressWarnings(as.numeric(observedMz))
+    observedMz <- .parseNumeric(observedMz)
     if (!length(observedMz) || any(!is.finite(observedMz) | observedMz <= 0)) {
         stop("observedMz must contain positive finite values.")
     }

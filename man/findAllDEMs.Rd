@@ -13,7 +13,7 @@ findAllDEMs(
   outputDir = NULL,
   runName = "findAllDEMs",
   annotationColumn = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   returnIndividual = FALSE,
   verbose = TRUE,
@@ -51,8 +51,9 @@ that will be used when saving DEMs to .csv file (default = 'findAllDEMs').}
 \item{annotationColumn}{Optional column in the selected experiment's
 \code{rowData()}, such as \code{"all_IsomerNames"} from \code{annotateSM()} (default NULL).}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment name. The default
-is \code{"main"} for the primary experiment.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment name
+(default = \code{NULL} for the primary experiment).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{assayName}{Expression assay name within the selected experiment
 (default = \code{"counts"}). Choose the value scale for the analysis: technical
@@ -64,7 +65,7 @@ See \link{experimentAccess} for the experiment/matrix distinction.}
 instead of a merged result. Unsupported in marker/replicate modes.}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default = TRUE).}
+message will be shown, else the message will be suppressed (default = TRUE).}
 
 \item{seed}{Numeric value used to set the seed for reproducible randomisation
 (default = 1234).}
@@ -122,7 +123,7 @@ sce <- SingleCellExperiment::SingleCellExperiment(
     colData = S4Vectors::DataFrame(design)
 )
 fit <- findAllDEMs(sce,
-    ident = "condition", assay = "main",
+    ident = "condition", altExp = NULL,
     assayName = "logcounts", method = "replicate", replicate = "patient_id",
     contrasts = list(treated_vs_control = list(
         numerator = "treated", denominator = "control", paired = TRUE

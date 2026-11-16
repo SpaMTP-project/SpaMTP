@@ -15,12 +15,76 @@
     NA_character_
 }
 
-.annotation_has_current_schema <- function(x) {
-    required <- c(
-        "observed_mz", "Adduct", "Ramp_IDs", "Score", "MassScore",
-        "ChemicalScore", "IsotopeScore", "AdductNetworkScore"
+.normalise_candidate_columns <- function(x) {
+    if (!is.data.frame(x)) {
+        return(x)
+    }
+    legacy_map <- c(
+        ID = "id",
+        Match = "match",
+        Reference_mz = "expected_mz",
+        Error = "ppm_error",
+        Adduct = "adduct",
+        Formula = "formula",
+        FormulaStatus = "formula_status",
+        Exactmass = "neutral_mass",
+        Isomers = "metabolite_ids",
+        InchiKeys = "inchikeys",
+        IsomerNames = "metabolite_names",
+        Isomers_IDs = "isomer_ids",
+        Ramp_IDs = "ramp_ids",
+        Score = "score",
+        MassScore = "mass_score",
+        ChemicalScore = "chemical_score",
+        WaterLoss = "water_loss",
+        DehydrationSites = "dehydration_sites",
+        MaxWaterLosses = "max_water_losses",
+        DehydrationStatus = "dehydration_status",
+        StructureScore = "structure_score",
+        StructureStatus = "structure_status",
+        StructureRuleEvidence = "structure_rule_evidence",
+        StructureEvidence = "structure_evidence",
+        PositiveSiteAtoms = "positive_site_atoms",
+        NegativeSiteAtoms = "negative_site_atoms",
+        AlkaliSiteAtoms = "alkali_site_atoms",
+        ReactiveSiteScore = "reactive_site_score",
+        ReactiveSiteStatus = "reactive_site_status",
+        IsotopeScore = "isotope_score",
+        AdductNetworkScore = "adduct_network_score",
+        MALDIMatrix = "maldi_matrix",
+        RuleClass = "rule_class",
+        RuleSource = "rule_source",
+        ReactiveGroup = "reactive_group",
+        MinimumReactiveSites = "min_reactive_sites",
+        MatrixTargetGroups = "matrix_target_groups",
+        MatrixTargetSites = "matrix_target_sites",
+        MatrixTargetStatus = "matrix_target_status"
     )
-    is.data.frame(x) && all(required %in% names(x))
+    cols <- names(x)
+    present <- intersect(names(legacy_map), cols)
+    if (!length(present)) {
+        return(x)
+    }
+    for (old_name in present) {
+        new_name <- legacy_map[[old_name]]
+        if (!new_name %in% cols) {
+            cols[cols == old_name] <- new_name
+        }
+    }
+    names(x) <- cols
+    x
+}
+
+.annotation_has_current_schema <- function(x) {
+    if (!is.data.frame(x)) {
+        return(FALSE)
+    }
+    x <- .normalise_candidate_columns(x)
+    required <- c(
+        "observed_mz", "adduct", "ramp_ids", "score", "mass_score",
+        "chemical_score", "isotope_score", "adduct_network_score"
+    )
+    all(required %in% names(x))
 }
 
 .annotation_store <- function(results, metadata = list()) {
@@ -46,7 +110,7 @@
     current <- tools[["mz_annotation"]]
     if (annotationSource != "legacy" && is.list(current) &&
         .annotation_has_current_schema(current$results)) {
-        result <- current$results
+        result <- .normalise_candidate_columns(current$results)
         attr(result, "annotation_metadata") <- current$metadata
         attr(result, "annotation_source") <- "mz_annotation"
         return(result)
@@ -55,6 +119,7 @@
     compatibility <- tools[["db_3"]]
     if (annotationSource != "legacy" &&
         .annotation_has_current_schema(compatibility)) {
+        compatibility <- .normalise_candidate_columns(compatibility)
         attr(compatibility, "annotation_metadata") <- list(
             schema_version = .spamtp_annotation_schema,
             engine = .spamtp_annotation_engine,
@@ -82,6 +147,7 @@
             call. = FALSE
         )
     }
+    compatibility <- .normalise_candidate_columns(compatibility)
     attr(compatibility, "annotation_metadata") <- list(
         schema_version = 1L,
         engine = "legacy-mass-match",
@@ -108,11 +174,11 @@
 }
 
 # Select the annotation store associated with an explicit modality. Current
-# annotateSM stores its assay name alongside the root-level candidate table.
-.pathwayAnnotationObject <- function(object, assay) {
-    selected <- .experimentForAssay(object, assay)
+# annotateSM stores its modality key alongside the root-level candidate table.
+.pathwayAnnotationObject <- function(object, altExp = NULL) {
+    selected <- .experimentForAssay(object, altExp)
     alternatives <- if (inherits(object, "SingleCellExperiment")) SingleCellExperiment::altExpNames(object) else character()
-    key <- if (length(assay) && assay %in% alternatives) assay else "main"
+    key <- if (!is.null(altExp) && length(altExp) && altExp %in% alternatives) altExp else "main"
     fields <- c("mz_annotation", "db_3")
     store <- .storedData(object, "modality_annotations")[[key]]
     if (!is.null(store)) {
@@ -207,18 +273,19 @@
     metadata <- attr(annotations, "annotation_metadata")
 
     if (.annotation_has_current_schema(annotations)) {
+        annotations <- .normalise_candidate_columns(annotations)
         annotations$mz_name <- .candidateFeatures(object, annotations)
-        score <- suppressWarnings(as.numeric(annotations$Score))
+        score <- .parseNumeric(annotations$score)
         annotations <- annotations[
             !is.na(annotations$mz_name) &
                 is.finite(score) & score >= scoreThreshold, ,
             drop = FALSE
         ]
-        value <- .expand_annotation_column(annotations, "Ramp_IDs")
-        value$ramp_id <- toupper(as.character(value$Ramp_IDs))
+        value <- .expand_annotation_column(annotations, "ramp_ids")
+        value$ramp_id <- toupper(as.character(value$ramp_ids))
         value <- value[grepl("^RAMP_C_", value$ramp_id), , drop = FALSE]
-        if (!"Adduct" %in% names(value)) value$Adduct <- ""
-        if (!"IsomerNames" %in% names(value)) value$IsomerNames <- NA_character_
+        if (!"adduct" %in% names(value)) value$adduct <- ""
+        if (!"metabolite_names" %in% names(value)) value$metabolite_names <- NA_character_
 
         chemical <- .preferred_chemical_metadata(
             chemicalProperties, unique(value$ramp_id)
@@ -234,7 +301,7 @@
                 sort = FALSE
             )
             named <- !is.na(value$.current_name) & nzchar(trimws(value$.current_name))
-            value$IsomerNames[named] <- value$.current_name[named]
+            value$metabolite_names[named] <- value$.current_name[named]
             value$chem_source_id <- value$.current_source_id
             value$.current_name <- NULL
             value$.current_source_id <- NULL
@@ -252,8 +319,9 @@
         if (is.null(chemicalProperties)) {
             stop("Legacy metabolite annotations require the chemProps lookup table.")
         }
-        value <- .expand_annotation_column(annotations, "Isomers_IDs")
-        value$chem_source_id <- trimws(as.character(value$Isomers_IDs))
+        annotations <- .normalise_candidate_columns(annotations)
+        value <- .expand_annotation_column(annotations, "isomer_ids")
+        value$chem_source_id <- trimws(as.character(value$isomer_ids))
         value$inputid <- value$chem_source_id
         value <- merge(
             chemicalProperties,
@@ -264,10 +332,10 @@
         if (!"mz_name" %in% names(value)) {
             value$mz_name <- paste0("mz-", value$observed_mz)
         }
-        if (!"Adduct" %in% names(value)) value$Adduct <- ""
-        if (!"IsomerNames" %in% names(value)) value$IsomerNames <- NA_character_
+        if (!"adduct" %in% names(value)) value$adduct <- ""
+        if (!"metabolite_names" %in% names(value)) value$metabolite_names <- NA_character_
         canonical <- !is.na(value$common_name) & nzchar(trimws(value$common_name))
-        value$IsomerNames[canonical] <- value$common_name[canonical]
+        value$metabolite_names[canonical] <- value$common_name[canonical]
     }
 
     if (!nrow(value)) {
@@ -276,15 +344,15 @@
             "for retained features at scoreThreshold = ", scoreThreshold, "."
         )
     }
-    order_columns <- intersect(c("Score", "Error"), names(value))
+    order_columns <- intersect(c("score", "ppm_error"), names(value))
     if (length(order_columns)) {
-        score <- if ("Score" %in% names(value)) {
-            -suppressWarnings(as.numeric(value$Score))
+        score <- if ("score" %in% names(value)) {
+            -.parseNumeric(value$score)
         } else {
             rep(0, nrow(value))
         }
-        error <- if ("Error" %in% names(value)) {
-            suppressWarnings(as.numeric(value$Error))
+        error <- if ("ppm_error" %in% names(value)) {
+            .parseNumeric(value$ppm_error)
         } else {
             rep(0, nrow(value))
         }
@@ -309,7 +377,7 @@
     value
 }
 
-#' Inspect the metabolite annotation provenance stored in a SpaMTP object
+#' Inspect stored metabolite annotation provenance
 #'
 #' Reports whether downstream pathway functions will use the current indexed,
 #' scored RaMP annotation pipeline or a legacy mass-match result.

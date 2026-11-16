@@ -284,3 +284,124 @@ spaMTPDatabaseInfo <- function(version = NULL) {
     }
     SpaMTPdb::spaMTPdbResources(version = version)
 }
+
+.sanitizeExperimentMetadata <- function(object, sampleLabel = NULL) {
+    if (!inherits(object, "SummarizedExperiment")) return(object)
+    meta <- S4Vectors::metadata(object)
+    if (length(meta)) {
+        drop_meta <- names(meta) %in% c("seurat_interoperability", "source_assay")
+        if (any(drop_meta)) {
+            S4Vectors::metadata(object) <- meta[!drop_meta]
+        }
+    }
+    assay_names <- SummarizedExperiment::assayNames(object)
+    if ("counts" %in% assay_names) {
+        drop_assays <- intersect(c("data", "scale.data"), assay_names)
+        for (nm in drop_assays) {
+            SummarizedExperiment::assay(object, nm) <- NULL
+        }
+    }
+    rd <- SummarizedExperiment::rowData(object)
+    if (ncol(rd)) {
+        if (!"mz" %in% colnames(rd) && "raw_mz" %in% colnames(rd)) {
+            rd <- cbind(S4Vectors::DataFrame(mz = rd$raw_mz), rd)
+        }
+        drop_rd <- grepl(
+            "^(vf_vst_|var\\.features(\\.rank)?$|observed_mz\\.[xy]$)",
+            colnames(rd)
+        )
+        if (any(drop_rd)) rd <- rd[, !drop_rd, drop = FALSE]
+        SummarizedExperiment::rowData(object) <- rd
+    }
+    cd <- SummarizedExperiment::colData(object)
+    if (ncol(cd)) {
+        drop_cd <- grepl(
+            "(^|_)orig\\.ident$|(^|_)nCount_|(^|_)nFeature_|^seurat_clusters$",
+            colnames(cd)
+        )
+        if (any(drop_cd)) cd <- cd[, !drop_cd, drop = FALSE]
+        if ("sample_id" %in% colnames(cd) && !is.null(sampleLabel)) {
+            sid <- as.character(cd$sample_id)
+            sid[is.na(sid) | sid == "SeuratProject"] <- sampleLabel
+            cd$sample_id <- sid
+        }
+        SummarizedExperiment::colData(object) <- cd
+    }
+    if (inherits(object, "SingleCellExperiment")) {
+        main_name <- SingleCellExperiment::mainExpName(object)
+        if (!is.null(main_name) && main_name %in% c("SPM", "SPT", "Spatial")) {
+            SingleCellExperiment::mainExpName(object) <- NULL
+        }
+        ae_names <- SingleCellExperiment::altExpNames(object)
+        for (i in seq_along(ae_names)) {
+            child <- SingleCellExperiment::altExp(object, i)
+            SingleCellExperiment::altExp(object, i) <-
+                .sanitizeExperimentMetadata(child, sampleLabel = NULL)
+        }
+        if ("SPT" %in% ae_names && !"transcriptome" %in% ae_names) {
+            ae_names[ae_names == "SPT"] <- "transcriptome"
+            SingleCellExperiment::altExpNames(object) <- ae_names
+        }
+    }
+    object
+}
+
+#' Load a versioned SpaMTPData experiment with native Bioconductor naming
+#'
+#' Retrieves a registered resource through `SpaMTPData::spaMTPData()` and
+#' standardises any historical conversion fields on returned Bioconductor
+#' containers (for example removing `orig.ident`, `nCount_*` and Seurat `data`
+#' duplicates, replacing `"SeuratProject"` `sample_id` placeholders with the
+#' resource identifier, and naming the paired RNA alternative experiment
+#' `"transcriptome"`). Source files and checksums on disk are unchanged, and
+#' `metadata(x)$SpaMTPData` provenance is preserved.
+#'
+#' @param resource Resource name in `SpaMTPData::spaMTPDataResources()`.
+#' @param version Resource release version or `"latest"`.
+#' @param localDir Optional staged resource directory passed as `local_dir`.
+#' @param hub Optional pre-created `ExperimentHub` object.
+#' @param metadata Return only the registry row without loading the resource.
+#' @param offline Use local files or verified cache only.
+#' @param verify Verify local files against published sizes and MD5 checksums.
+#' @param ... Additional arguments passed to `SpaMTPData::spaMTPData()`.
+#'
+#' @return A `SpatialExperiment` (or other registered resource object), or a
+#'   registry row when `metadata = TRUE`.
+#' @export
+#' @examples
+#' if (requireNamespace("SpaMTPData", quietly = TRUE)) {
+#'     loadSpaMTPData("mouse_brain_dhb_striatum", metadata = TRUE)
+#' }
+loadSpaMTPData <- function(
+    resource,
+    version = "latest",
+    localDir = NULL,
+    hub = NULL,
+    metadata = FALSE,
+    offline = FALSE,
+    verify = TRUE,
+    ...
+) {
+    if (!requireNamespace("SpaMTPData", quietly = TRUE)) {
+        stop(
+            "Loading experimental resources requires the SpaMTPData package. ",
+            "Install it with BiocManager::install(\"SpaMTPData\").",
+            call. = FALSE
+        )
+    }
+    if (!is.logical(verify) || length(verify) != 1L || is.na(verify)) {
+        stop("verify must be TRUE or FALSE.", call. = FALSE)
+    }
+    args <- list(
+        resource = resource,
+        version = version,
+        local_dir = localDir,
+        offline = offline
+    )
+    if (!is.null(hub)) args$hub <- hub
+    if (isTRUE(metadata)) args$metadata <- TRUE
+    if (!isTRUE(verify)) args$verify <- verify
+    value <- do.call(SpaMTPData::spaMTPData, c(args, list(...)))
+    if (isTRUE(metadata)) return(value)
+    .sanitizeExperimentMetadata(value, sampleLabel = as.character(resource)[[1L]])
+}

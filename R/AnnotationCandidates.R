@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 #### Inspect stored annotation candidates ######################################
 
 # The row key survives ordinary SummarizedExperiment subsetting and renaming.
@@ -64,7 +62,7 @@
     duplicated_mass <- mass[
         duplicated(mass) | duplicated(mass, fromLast = TRUE)
     ]
-    identity <- intersect(c("feature", "ID"), names(candidates))
+    identity <- intersect(c("feature", "id", "ID"), names(candidates))
     if (length(identity)) {
         pairs <- unique(candidates[, c(identity[1], "observed_mz")])
         duplicated_mass <- c(
@@ -91,7 +89,7 @@
         declared %in% SingleCellExperiment::altExpNames(x)) {
         x <- .pathwayAnnotationObject(x, "main")
     }
-    candidates <- .get_mz_annotations(x)
+    candidates <- .normalise_candidate_columns(.get_mz_annotations(x))
     candidates$feature <- .candidateFeatures(x, candidates)
     candidates[!is.na(candidates$feature), , drop = FALSE]
 }
@@ -134,9 +132,9 @@
 #'   identities and adduct within a feature.
 #'
 #' @return A data frame with `feature`, `rank` and `identities` followed by
-#'   the stored candidate columns (for example `observed_mz`, `IsomerNames`,
-#'   `Adduct`, `Error` in ppm, `Score` and `Ramp_IDs`), ordered by feature and
-#'   rank.
+#'   the stored candidate columns (for example `observed_mz`,
+#'   `metabolite_names`, `adduct`, `ppm_error`, `score`, `formula_status`
+#'   and `ramp_ids`), ordered by feature and rank.
 #' @seealso [summarizeAnnotationScores()], [plotAnnotationScores()]
 #' @export
 #' @examples
@@ -170,13 +168,13 @@ annotationCandidates <- function(
         candidates <- candidates[candidates$feature %in% features, , drop = FALSE]
     }
     featureLevels <- if (is.null(features)) rownames(x) else unique(features)
-    candidates <- candidates[candidates$Score >= minScore, , drop = FALSE]
+    candidates <- candidates[candidates$score >= minScore, , drop = FALSE]
     candidates <- candidates[order(
         match(candidates$feature, featureLevels),
-        -candidates$Score, abs(candidates$Error)
+        -candidates$score, abs(candidates$ppm_error)
     ), , drop = FALSE]
     if (distinct) {
-        candidates <- candidates[!duplicated(candidates[, c("feature", "Ramp_IDs", "Adduct")]), ,
+        candidates <- candidates[!duplicated(candidates[, c("feature", "ramp_ids", "adduct")]), ,
             drop = FALSE
         ]
     }
@@ -185,7 +183,7 @@ annotationCandidates <- function(
     )
     identities <- .candidateIdentityCounts(
         candidates$feature,
-        candidates$Ramp_IDs
+        candidates$ramp_ids
     )
     candidates$identities <- as.integer(identities[candidates$feature])
     candidates <- candidates[candidates$rank <= n, , drop = FALSE]
@@ -221,10 +219,10 @@ summarizeAnnotationScores <- function(x, thresholds = c(0, 0.05, 0.2, 0.5)) {
     }
     candidates <- .currentAnnotationCandidates(x)
     rows <- lapply(thresholds, function(threshold) {
-        retained <- candidates[candidates$Score >= threshold, , drop = FALSE]
+        retained <- candidates[candidates$score >= threshold, , drop = FALSE]
         identities <- .candidateIdentityCounts(
             retained$feature,
-            retained$Ramp_IDs
+            retained$ramp_ids
         )
         data.frame(
             score_threshold = threshold,
@@ -259,7 +257,7 @@ plotAnnotationScores <- function(x, threshold = 0.05, binwidth = 0.025) {
     .requireExperiment(x, "SummarizedExperiment")
     candidates <- .currentAnnotationCandidates(x)
     best <- data.frame(score = as.numeric(tapply(
-        candidates$Score, candidates$feature, max
+        candidates$score, candidates$feature, max
     )))
     plot <- ggplot2::ggplot(best, ggplot2::aes(x = .data$score)) +
         ggplot2::geom_histogram(

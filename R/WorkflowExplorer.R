@@ -224,7 +224,7 @@
                 small <- result$object[, ids, drop = FALSE]
                 plots[[paste0("native_violin_", name)]] <- mzViolinPlot(small,
                     groupBy = region,
-                    mzs = features, assay = assay, assayName = "workflow", showPoints = FALSE
+                    mzs = features, altExp = assay, assayName = "workflow", showPoints = FALSE
                 ) +
                     ggplot2::labs(
                         title = paste(name, "regional feature distributions"),

@@ -21,7 +21,7 @@ units.}
 
 \item{cols}{Two point colours.}
 
-\item{imageSlice}{Optional image ID in ST.data. With multiple samples,
+\item{imageSlice}{Optional image ID in \code{stData}. With multiple samples,
 subset to one sample before drawing an image overlay.}
 
 \item{size}{Point size.}

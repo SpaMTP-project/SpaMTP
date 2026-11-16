@@ -8,7 +8,7 @@ markerRanks(markers, statistic = "logFC")
 }
 \arguments{
 \item{markers}{A \code{\link[=findAllDEMs]{findAllDEMs()}} result with \code{DEMs} (one row per feature
-and region, with \code{gene} and \code{cluster} columns) and \code{expression} (feature
+and region, with \code{feature} and \code{group} columns) and \code{expression} (feature
 by region means, defining the row and column order).}
 
 \item{statistic}{Column of \code{markers$DEMs} to arrange, e.g. \code{"logFC"} or
@@ -27,7 +27,7 @@ ranking.
 markers <- list(
     expression = matrix(0, 2, 2, dimnames = list(c("f1", "f2"), c("A", "B"))),
     DEMs = data.frame(
-        gene = c("f1", "f2", "f1"), cluster = c("A", "A", "B"),
+        feature = c("f1", "f2", "f1"), group = c("A", "A", "B"),
         logFC = c(1.5, -0.5, 0.2)
     )
 )

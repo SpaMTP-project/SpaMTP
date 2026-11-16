@@ -41,20 +41,20 @@
             spec <- result$settings$modalities[[name]]
             result$object <- createPathwayAssay(result$object,
                 analyteType = "genes",
-                assay = result$settings$assay_names[[name]], assayName = "workflow", outputExperiment = assay,
+                altExp = result$settings$assay_names[[name]], assayName = "workflow", outputExperiment = assay,
                 pathwayIndex = index, organism = spec$species, duplicateGenes = cfg$duplicate_genes %||% "error", verbose = FALSE
             )
             result$analysis[[name]]$pathways$identity_assay <- assay
         }
         markers <- findAllDEMs(result$object,
-            ident = field, assay = assay, assayName = "workflow",
+            ident = field, altExp = assay, assayName = "workflow",
             method = "markers", minRegionSize = result$region_analysis$min_region_size, spatialBlocks = 0
         )
         if (!identical(markers$status, "completed")) next
         tab <- markers$DEMs
         mat <- vapply(colnames(markers$expression), function(region) {
-            d <- tab[tab$cluster == region, ]
-            d$logFC[match(rownames(markers$expression), d$gene)]
+            d <- tab[tab$group == region, ]
+            d$logFC[match(rownames(markers$expression), d$feature)]
         }, numeric(nrow(markers$expression)))
         dimnames(mat) <- dimnames(markers$expression)
         type <- if (result$settings$modalities[[name]]$type == "metabolomics") "metabolites" else "genes"

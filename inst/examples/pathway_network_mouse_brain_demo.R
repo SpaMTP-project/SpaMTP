@@ -37,7 +37,7 @@ mouseBrainNetworks <- function(object, database, outputDir,
     # Recompute scored annotations; do not reuse the archive's mass-only cache.
     object <- SpaMTP::annotateSM(object,
         db = database$chem_props,
-        assay = "main", rawMzColumn = "mz", ppm = 5,
+        altExp = NULL, rawMzColumn = "mz", ppm = 5,
         polarity = "positive", maldiMatrix = "DHB",
         ms1Spectrum = spectrum, minScore = 0,
         returnOnlyAnnotated = FALSE, saveIntermediate = TRUE
@@ -54,7 +54,7 @@ mouseBrainNetworks <- function(object, database, outputDir,
         geneMapping = "ramp", organism = "Mus musculus"
     )
     object <- SpaMTP::createPathwayAssay(object,
-        assay = "main",
+        altExp = NULL,
         assayName = "workflow", outputExperiment = "compound", database = database,
         pathwayIndex = index, organism = "Mus musculus",
         annotationSource = "current", annotationScoreThreshold = 0.05,
@@ -81,7 +81,7 @@ mouseBrainNetworks <- function(object, database, outputDir,
     if (nrow(compounds) >= 2L) {
         markers <- SpaMTP::findAllDEMs(object,
             ident = ident,
-            assay = "compound", assayName = "workflow", method = "markers",
+            altExp = "compound", assayName = "workflow", method = "markers",
             spatialBlocks = 0, verbose = FALSE
         )
         result$markers <- markers
@@ -89,8 +89,8 @@ mouseBrainNetworks <- function(object, database, outputDir,
             # Retain every measured identity in each rank vector. Region
             # characterisation does not manufacture pixel-level DE P values.
             ranks <- vapply(colnames(markers$expression), function(region) {
-                tab <- markers$DEMs[markers$DEMs$cluster == region, ]
-                tab$logFC[match(rownames(markers$expression), tab$gene)]
+                tab <- markers$DEMs[markers$DEMs$group == region, ]
+                tab$logFC[match(rownames(markers$expression), tab$feature)]
             }, numeric(nrow(markers$expression)))
             dimnames(ranks) <- dimnames(markers$expression)
             result$regional <- withr::with_seed(
@@ -117,7 +117,7 @@ mouseBrainNetworks <- function(object, database, outputDir,
             result$networks[[mode]] <- SpaMTP::pathwayNetworkPlots(object,
                 ident = ident, regpathway = result$regional,
                 deList = list(metabolites = result$markers$DEMs),
-                smAssay = "compound", smAssayName = "workflow",
+                smAltExp = "compound", smAssayName = "workflow",
                 analyteTypes = "metabolites", metaboliteDetection = mode,
                 database = database, pathwayIndex = index,
                 organism = "Mus musculus", image = NULL, path = folder,
@@ -150,8 +150,8 @@ runMouseBrainNetworkDemo <- function(nativeDir = NULL, databaseDir = NULL,
     if (!is.null(databaseDir)) {
         withr::local_options(list(SpaMTPdb.resource_dir = databaseDir))
     }
-    object <- SpaMTPData::spaMTPData("mouse_brain_dhb_striatum",
-        version = "1.1.0", local_dir = nativeDir, offline = offline
+    object <- SpaMTP::loadSpaMTPData("mouse_brain_dhb_striatum",
+        version = "1.1.0", localDir = nativeDir, offline = offline
     )
     database <- SpaMTP::loadSpaMTPDatabase(
         c(

@@ -9,8 +9,8 @@ findRegionalPathways(
   ident,
   deList = NULL,
   analyteTypes = c("genes", "metabolites"),
-  smAssay = "main",
-  stAssay = "transcriptome",
+  smAltExp = NULL,
+  stAltExp = "transcriptome",
   smAssayName = "counts",
   stAssayName = "counts",
   minPathSize = 5,
@@ -49,23 +49,28 @@ metadata.}
 
 \item{deList}{A list consisting of differential expression data.frames for
 each input modality. Within each data.frame column names MUST include
-'cluster', 'gene', ('avg_log2FC' or 'logFC') and ('p_val_adj' or 'FDR').}
+'group' (or 'cluster'), 'feature' (or 'gene'), ('avg_log2FC' or 'logFC')
+and ('p_val_adj' or 'FDR').}
 
 \item{analyteTypes}{Vector of character strings defining which analyte types
 to use. Options can be c("genes"), c("metabolites") or both (default =
 c("genes", "metabolites")).}
 
-\item{smAssay}{Primary MSI experiment name (default = "main").}
+\item{smAltExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment
+containing metabolomics data (default = \code{NULL}).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{stAssay}{Paired transcriptome altExp name (default = "transcriptome").}
+\item{stAltExp}{Paired transcriptome alternative experiment name (default =
+\code{"transcriptome"}).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{smAssayName}{Expression assay name within the metabolomics experiment
-selected by \code{smAssay} (default = \code{"counts"}).
+selected by \code{smAltExp} (default = \code{"counts"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{stAssayName}{Expression assay name within the transcriptomics
 experiment
-selected by \code{stAssay} (default = \code{"counts"}).
+selected by \code{stAltExp} (default = \code{"counts"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{minPathSize}{The min number of metabolites in a specific pathway

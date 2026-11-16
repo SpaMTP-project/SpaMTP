@@ -5,15 +5,16 @@
 #' convention. This convention applies to ordinary functions and S4 methods.
 #'
 #' @section Updating named calls:
-#' The pre-release cleanup completes the argument rename. Use the current
-#' spelling in named calls and in argument lists forwarded to these functions.
-#' The complete function-by-function mapping is shipped as
-#' `extdata/argument-renames.csv`.
+#' Use the current `camelCase` spelling in named calls and in argument lists
+#' forwarded to these functions. Unused or retired argument names passed through
+#' `...` raise an error with a rename suggestion. The complete
+#' function-by-function mapping is shipped as `extdata/argument-renames.csv`.
 #'
 #' | Previous argument | Current argument |
 #' |:---|:---|
-#' | `SM.assay`, `SM_assay` | `smAssay` |
-#' | `ST.assay`, `ST_assay` | `stAssay` |
+#' | `assay` (experiment selector) | `altExp` |
+#' | `SM.assay`, `SM_assay`, `smAssay` | `smAltExp` |
+#' | `ST.assay`, `ST_assay`, `stAssay` | `stAltExp` |
 #' | `min_score` | `minScore` |
 #' | `raw.mz.column` | `rawMzColumn` |
 #' | `database_local_dir` | `databaseLocalDir` |
@@ -21,10 +22,11 @@
 #' | `DE.list` | `deList` |
 #' | `logFC_threshold` | `foldChangeThreshold` |
 #'
-#' The migration changes function arguments. Resource columns, saved result
-#' fields and documented workflow configuration fields keep their schemas.
-#' For example, annotation output still includes `observed_mz`, and the
-#' workflow's `structure` list still uses `stability_blocks`.
+#' The migration standardises function arguments, candidate tables and workflow
+#' configuration lists. Annotation candidate tables (`queryMZAnnotationIndex()`
+#' and `annotationCandidates()`) share lower snake_case column names such as
+#' `observed_mz`, `adduct`, `ppm_error` and `score`, while `runSpaMTPWorkflow()`
+#' `structure` settings use lower camelCase (`kGrid`, `stabilityBlocks`).
 #'
 #' @section Fold-change units:
 #' `findAllDEMs()` and `runDE()` accept `foldChangeThreshold` as a ratio of

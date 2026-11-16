@@ -1,8 +1,8 @@
 .pathwayScores <- function(
-    pathways, object, assay = "main", assayName = "logcounts",
+    pathways, object, altExp = NULL, assayName = "logcounts",
     standardize = TRUE, pathwayIndex = NULL, duplicateGenes = "error"
 ) {
-    expression <- .assayData(object, assay, assayName)
+    expression <- .assayData(object, altExp, assayName)
     if (!is.list(pathways) || !length(pathways)) {
         stop(
             "pathways must be a non-empty list of feature sets.",
@@ -14,7 +14,7 @@
         .pathway_validate_index(pathwayIndex)
         if (!is.null(pathwayIndex$gene_index)) .gene_check_experiment_species(
             object,
-            assay,
+            altExp,
             pathwayIndex$gene_index$provenance$organism
         )
         mapped <- .pathway_expression(
@@ -69,11 +69,11 @@
 }
 
 addGesecaScores <- function(
-    pathways, object, assay = "main", assayName = "logcounts",
+    pathways, object, altExp = NULL, assayName = "logcounts",
     prefix = "", scale = FALSE, pathwayIndex = NULL, duplicateGenes = "error"
 ) {
     object <- .nativeSpatialObject(object)
-    scores <- .pathwayScores(pathways, object, assay, assayName,
+    scores <- .pathwayScores(pathways, object, altExp, assayName,
         standardize = scale,
         pathwayIndex = pathwayIndex, duplicateGenes = duplicateGenes
     )
@@ -115,7 +115,9 @@ addGesecaScores <- function(
 #' @param pathway Character vector of feature IDs in one pathway.
 #' @param object A SpatialExperiment with reducedDims.
 #' @param title Optional plot title.
-#' @param assay Primary (`"main"`) or alternative experiment name.
+#' @param altExp Primary (`NULL` or `"main"`) or alternative experiment name
+#'   (default = `NULL` for the primary experiment).
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param assayName Expression assay name within the selected experiment
 #'   (default = `"logcounts"`), read with `SummarizedExperiment::assay()`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
@@ -137,13 +139,13 @@ addGesecaScores <- function(
 #'     plotSinglePathway("a", x)
 #' }
 plotSinglePathway <- function(
-    pathway, object, title = NULL, assay = "main",
+    pathway, object, title = NULL, altExp = NULL,
     assayName = "logcounts", reduction = NULL,
     colors = c("darkblue", "lightgrey", "darkred"),
     guide = "colourbar", pathwayIndex = NULL, duplicateGenes = "error", ...
 ) {
     object <- .nativeSpatialObject(object)
-    scores <- .pathwayScores(list(pathway = pathway), object, assay, assayName,
+    scores <- .pathwayScores(list(pathway = pathway), object, altExp, assayName,
         pathwayIndex = pathwayIndex, duplicateGenes = duplicateGenes
     )
     plot <- .plot_pathway_reduced_score(
@@ -183,15 +185,15 @@ plotSinglePathway <- function(
     if (length(reduction) != 1L || !reduction %in% available) {
         stop("Choose a reduction from reducedDimNames(object).", call. = FALSE)
     }
-    suppressMessages(scater::plotReducedDim(
+    p <- scater::plotReducedDim(
         object,
         dimred = reduction, colour_by = column, ...
-    ) +
-        ggplot2::scale_colour_gradientn(
-            colors = colors, limits = c(-3, 3),
-            oob = scales::squish, guide = guide, name = "z-score"
-        ) +
-        ggplot2::labs(title = title))
+    )
+    p$scales$scales <- Filter(function(s) !"colour" %in% s$aesthetics, p$scales$scales)
+    p + ggplot2::scale_colour_gradientn(
+        colors = colors, limits = c(-3, 3),
+        oob = scales::squish, guide = guide, name = "z-score"
+    ) + ggplot2::labs(title = title)
 }
 
 #' Plot named pathways on a dimensionality reduction
@@ -211,10 +213,10 @@ plotSinglePathway <- function(
 #' spe <- spamtp_example$experiment
 #' index <- buildPathwayIndex(spamtp_example$database)
 #' if (requireNamespace("scater", quietly = TRUE)) {
-#'     plotPathways(c("P1", "P2"), spe, assay = "transcriptome", pathwayIndex = index)
+#'     plotPathways(c("P1", "P2"), spe, altExp = "transcriptome", pathwayIndex = index)
 #' }
 plotPathways <- function(
-    pathways, object, title = NULL, assay = "main",
+    pathways, object, title = NULL, altExp = NULL,
     assayName = "logcounts", reduction = NULL, colors = c("darkblue", "lightgrey", "darkred"),
     guide = "colourbar", database = NULL, databaseVersion = "latest",
     databaseSource = c("auto", "spamtpdb"), databaseLocalDir = NULL,
@@ -224,7 +226,7 @@ plotPathways <- function(
 ) {
     object <- .nativeSpatialObject(object)
     context <- .pathway_score_context(
-        object, assay, assayName, database, pathwayIndex,
+        object, altExp, assayName, database, pathwayIndex,
         match.arg(geneMapping), geneReference, geneIndex, geneReferenceVersion,
         geneReferenceLocalDir, organism, databaseVersion, match.arg(databaseSource),
         databaseLocalDir, match.arg(duplicateGenes)
@@ -284,14 +286,14 @@ plotPathways <- function(
 #' plotSinglePathwaySpatially("a", x)
 plotSinglePathwaySpatially <- function(
     pathway, object, images = NULL, title = NULL, imageAlpha = 1,
-    assay = "main", assayName = "logcounts",
+    altExp = NULL, assayName = "logcounts",
     colors = c("darkblue", "lightgrey", "darkred"), guide = "colourbar",
     crop = TRUE, minCutoff = NA, maxCutoff = NA, ncol = NULL,
     ptSizeFactor = 1.6, alpha = 1, shape = 16, stroke = 0,
     interactive = FALSE, imageLabels = NULL, pathwayIndex = NULL, duplicateGenes = "error"
 ) {
     object <- .nativeSpatialObject(object)
-    values <- .pathwayScores(list(pathway = pathway), object, assay, assayName,
+    values <- .pathwayScores(list(pathway = pathway), object, altExp, assayName,
         pathwayIndex = pathwayIndex, duplicateGenes = duplicateGenes
     )
     scores <- values[, 1L]
@@ -339,12 +341,12 @@ plotSinglePathwaySpatially <- function(
 #' spe <- spamtp_example$experiment
 #' index <- buildPathwayIndex(spamtp_example$database)
 #' plotPathwaysSpatially(c("P1", "P2"), spe,
-#'     assay = "transcriptome",
+#'     altExp = "transcriptome",
 #'     pathwayIndex = index, combine = TRUE
 #' )
 plotPathwaysSpatially <- function(
     pathways, object, images = NULL, title = NULL,
-    imageAlpha = 1, assay = "main", assayName = "logcounts",
+    imageAlpha = 1, altExp = NULL, assayName = "logcounts",
     colors = c("darkblue", "lightgrey", "darkred"), guide = "colourbar",
     database = NULL, databaseVersion = "latest", databaseSource = c("auto", "spamtpdb"),
     databaseLocalDir = NULL, pathwayIndex = NULL, geneMapping = c("auto", "hgnc", "ramp"),
@@ -367,7 +369,7 @@ plotPathwaysSpatially <- function(
     )
     object <- .nativeSpatialObject(object)
     context <- .pathway_score_context(
-        object, assay, assayName, database, pathwayIndex,
+        object, altExp, assayName, database, pathwayIndex,
         match.arg(geneMapping), geneReference, geneIndex, geneReferenceVersion,
         geneReferenceLocalDir, organism, databaseVersion, match.arg(databaseSource),
         databaseLocalDir, match.arg(duplicateGenes)

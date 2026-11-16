@@ -7,7 +7,7 @@
 statPlot(
   data,
   groupBy = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   bottomCutoff = NULL,
   topCutoff = NULL,
@@ -20,7 +20,8 @@ statPlot(
 
 \item{groupBy}{Name of the \code{colData()} column to group by (default = NULL).}
 
-\item{assay}{Primary (\code{main}) or alternative experiment name.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name within the selected experiment.
 See \link{experimentAccess} for the experiment/matrix distinction.}
@@ -37,7 +38,7 @@ the upper end of the distribution. A topCutoff = 0.05 will remove the top
 values (default = FALSE).}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default =
+message will be shown, else the message will be suppressed (default =
 FALSE).}
 }
 \value{

@@ -1,5 +1,3 @@
-# Development assistance: see inst/COPYRIGHTS.
-
 #' Small offline inputs for the function examples
 #'
 #' Deterministic teaching data with eight mass features and eight paired genes

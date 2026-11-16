@@ -901,7 +901,7 @@ annotateSMILESStructure <- function(
 ) {
     if (!is.data.frame(db)) stop("db must be a data.frame or data.table.")
     existing_bound <- if ("max_exchangeable_protons" %in% names(db)) {
-        is.finite(suppressWarnings(as.numeric(db$max_exchangeable_protons)))
+        is.finite(.parseNumeric(db$max_exchangeable_protons))
     } else {
         rep(FALSE, nrow(db))
     }

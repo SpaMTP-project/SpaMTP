@@ -17,11 +17,12 @@
 #'   NULL, native TIC uses the number of features and RC/LogNormalize use
 #'   10000. Set to 1e6 explicitly for counts/intensities per million. Zero-total
 #'   pixels remain zero. Cardinal requires NULL and uses its own TIC scaling.
-#' @param assay Primary (`main`) or alternative experiment name.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default = TRUE).
+#'   message will be shown, else the message will be suppressed (default = TRUE).
 #' @param libSizes Optional pixel totals used instead of the column sums of
 #'   `assayName`: one non-negative number per pixel, or the name of a numeric
 #'   `colData()` column. Use this when the assay holds a feature subset but the
@@ -58,7 +59,7 @@ methods::setGeneric(
         data,
                      normalizationType = "TIC",
                      scaleFactor = NULL,
-                     assay = "main",
+                     altExp = NULL,
                      assayName = "counts",
                      verbose = TRUE,
                      libSizes = NULL
@@ -100,13 +101,13 @@ methods::setMethod(
         data,
                      normalizationType = "TIC",
                      scaleFactor = NULL,
-                     assay = "main",
+                     altExp = NULL,
                      assayName = "counts",
                      verbose = TRUE,
                      libSizes = NULL
     ) {
         normalizationType <- .normalizationType(normalizationType)
-        counts <- .assayData(data, assay = assay, layer = assayName)
+        counts <- .assayData(data, assay = altExp, layer = assayName)
         if (!nrow(counts) || !ncol(counts) || anyNA(counts) ||
             any(is.infinite(counts)) || any(counts < 0)) {
             stop("Normalization requires non-empty, finite, non-negative intensities.",
@@ -128,7 +129,7 @@ methods::setMethod(
                 call. = FALSE
             )
         }
-        experiment <- .experimentForAssay(data, assay)
+        experiment <- .experimentForAssay(data, altExp)
         sizeFactors <- librarySizes / scaleFactor
         sizeFactors[!is.finite(sizeFactors) | sizeFactors <= 0] <- 1
         transform <- if (identical(normalizationType, "LogNormalize")) {
@@ -168,7 +169,7 @@ methods::setMethod(
             ),
             verbose = verbose
         )
-        .replaceExperiment(data, experiment, assay)
+        .replaceExperiment(data, experiment, altExp)
     }
 )
 
@@ -181,11 +182,14 @@ methods::setMethod(
         data,
                      normalizationType = "TIC",
                      scaleFactor = NULL,
-                     assay = "main",
+                     altExp = NULL,
                      assayName = "counts",
                      verbose = TRUE,
                      libSizes = NULL
     ) {
+        if (!is.null(altExp) && !identical(altExp, "main")) {
+            stop("Cardinal objects do not contain alternative experiments.", call. = FALSE)
+        }
         .normalizeCardinal(
             data,
             normalizationType,
@@ -219,8 +223,11 @@ methods::setMethod(
     "normalizeSMData", "MSImagingArrays",
     function(
         data, normalizationType = "TIC", scaleFactor = NULL,
-                     assay = "main", assayName = "counts", verbose = TRUE, libSizes = NULL
+                     altExp = NULL, assayName = "counts", verbose = TRUE, libSizes = NULL
     ) {
+        if (!is.null(altExp) && !identical(altExp, "main")) {
+            stop("Cardinal objects do not contain alternative experiments.", call. = FALSE)
+        }
         .normalizeCardinal(
             data,
             normalizationType,
@@ -240,7 +247,7 @@ methods::setMethod(
         data,
                      normalizationType = "TIC",
                      scaleFactor = NULL,
-                     assay = "main",
+                     altExp = NULL,
                      assayName = "counts",
                      verbose = TRUE,
                      libSizes = NULL
@@ -267,7 +274,8 @@ methods::setMethod(
 #' @param cpmScaleFactor Numeric value that sets the scale factor for
 #'   pixel/spot level normalization. Following normalization the total intensity
 #'   value across each pixel will equal this value (default = 1e6).
-#' @param assay Primary (`main`) or alternative experiment name.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #'
@@ -286,7 +294,7 @@ tmmNormalize <- function(
     refIdent,
     normalizationType = "CPM",
     cpmScaleFactor = 1e6,
-    assay = "main",
+    altExp = NULL,
     assayName = "counts") {
     .requireExperiment(combinedObj, "SummarizedExperiment")
     normalizationType <- match.arg(
@@ -321,7 +329,7 @@ tmmNormalize <- function(
     if (!refIdent %in% levels(groups)) {
         stop("`refIdent` is not present in the grouping column.", call. = FALSE)
     }
-    counts <- .assayData(combinedObj, assay, assayName)
+    counts <- .assayData(combinedObj, altExp, assayName)
     if (!nrow(counts) || anyNA(counts) ||
         any(is.infinite(counts)) || any(counts < 0)) {
         stop("TMM requires finite, non-negative intensities.", call. = FALSE)
@@ -354,7 +362,7 @@ tmmNormalize <- function(
         normalized <- log1p(normalized) / log(2)
     }
     dimnames(normalized) <- dimnames(counts)
-    experiment <- .experimentForAssay(combinedObj, assay)
+    experiment <- .experimentForAssay(combinedObj, altExp)
     SummarizedExperiment::assay(experiment, outputName) <- normalized
     if (methods::is(experiment, "SingleCellExperiment")) {
         SingleCellExperiment::sizeFactors(experiment) <- ifelse(
@@ -368,7 +376,7 @@ tmmNormalize <- function(
         factors = factors,
         target = target
     )
-    return(.replaceExperiment(combinedObj, experiment, assay))
+    return(.replaceExperiment(combinedObj, experiment, altExp))
 }
 
 
@@ -379,7 +387,8 @@ tmmNormalize <- function(
 #'
 #' @param data A SingleCellExperiment, including SpatialExperiment.
 #' @param groupBy Name of the `colData()` column to group by (default = NULL).
-#' @param assay Primary (`main`) or alternative experiment name.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param bottomCutoff Numeric value defining the percent of data to exclude
@@ -391,7 +400,7 @@ tmmNormalize <- function(
 #' @param logData Boolean value indicating whether to log transform the y-axis
 #'   values (default = FALSE).
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default =
+#'   message will be shown, else the message will be suppressed (default =
 #'   FALSE).
 
 #'
@@ -406,14 +415,14 @@ tmmNormalize <- function(
 statPlot <- function(
     data,
     groupBy = NULL,
-    assay = "main",
+    altExp = NULL,
     assayName = "counts",
     bottomCutoff = NULL,
     topCutoff = NULL,
     logData = FALSE,
     verbose = FALSE
 ) {
-    assayMatrix <- .assayData(data, assay = assay, layer = assayName)
+    assayMatrix <- .assayData(data, assay = altExp, layer = assayName)
     metadata <- .cellMetadata(data)
     groups <- if (is.null(groupBy)) {
         factor(rep("data", ncol(assayMatrix)))
@@ -497,7 +506,8 @@ statPlot <- function(
 #' @param groupBy Name of the `colData()` column to group by (default = NULL).
 #' @param mzs Vector of characters defining which features (m/z's) to label on
 #'   the plot. If `NULL` no features will be labeled (default = NULL).
-#' @param assay Primary (`main`) or alternative experiment name.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param title Character string of the plot title (default = "RidgePlot").
@@ -515,7 +525,7 @@ statPlot <- function(
 #' @param cols Vector of strings defining the colours to use for plotting. This
 #'   vector should match the length of unique groups (default = NULL).
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default =
+#'   message will be shown, else the message will be suppressed (default =
 #'   FALSE).
 #'
 #' @return A `ggplot` ridge-plot object.
@@ -530,7 +540,7 @@ mzRidgePlot <- function(
     data,
     groupBy = NULL,
     mzs = NULL,
-    assay = "main",
+    altExp = NULL,
     assayName = "counts",
     title = "RidgePlot",
     xLab = "intensity",
@@ -545,7 +555,7 @@ mzRidgePlot <- function(
     data <- statPlot(
         data = data,
         groupBy = groupBy,
-        assay = assay,
+        altExp = altExp,
         assayName = assayName,
         bottomCutoff = bottomCutoff,
         topCutoff = topCutoff,
@@ -603,7 +613,8 @@ mzRidgePlot <- function(
 #' @param groupBy Name of the `colData()` column to group by (default = NULL).
 #' @param mzs Vector of characters defining which features (m/z's) to label on
 #'   the plot. If `NULL` no features will be labeled (default = NULL).
-#' @param assay Primary (`main`) or alternative experiment name.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param title Character string of the plot title (default = "Expression").
@@ -622,7 +633,7 @@ mzRidgePlot <- function(
 #' @param cols Vector of strings defining the colours to use for plotting. This
 #'   vector should match the length of unique groups (default = NULL).
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default =
+#'   message will be shown, else the message will be suppressed (default =
 #'   FALSE).
 #'
 #' @return A `ggplot` violin-plot object.
@@ -639,7 +650,7 @@ mzViolinPlot <- function(
     data,
     groupBy = NULL,
     mzs = NULL,
-    assay = "main",
+    altExp = NULL,
     assayName = "counts",
     title = "Expression",
     xLab = "var",
@@ -653,7 +664,7 @@ mzViolinPlot <- function(
 ) {
     if (!is.null(mzs)) {
         .requireExperiment(data, "SingleCellExperiment")
-        experiment <- .experimentForAssay(data, assay)
+        experiment <- .experimentForAssay(data, altExp)
         if (!methods::is(experiment, "SingleCellExperiment")) {
             experiment <- methods::as(experiment, "SingleCellExperiment")
         }
@@ -661,7 +672,7 @@ mzViolinPlot <- function(
         features <- vapply(
             mzs,
             function(feature) {
-                if (feature %in% rownames(experiment)) feature else findNearestMZ(data, feature, assay)
+                if (feature %in% rownames(experiment)) feature else findNearestMZ(data, feature, altExp)
             },
             character(1)
         )
@@ -687,7 +698,7 @@ mzViolinPlot <- function(
     data <- statPlot(
         data = data,
         groupBy = groupBy,
-        assay = assay,
+        altExp = altExp,
         assayName = assayName,
         bottomCutoff = bottomCutoff,
         topCutoff = topCutoff,
@@ -749,7 +760,8 @@ mzViolinPlot <- function(
 #' @param groupBy Name of the `colData()` column to group by (default = NULL).
 #' @param mzs Vector of characters defining which features (m/z's) to label on
 #'   the plot. If `NULL` no features will be labeled (default = NULL).
-#' @param assay Primary (`main`) or alternative experiment name.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param title Character string of the plot title (default = "BoxPlot").
@@ -768,7 +780,7 @@ mzViolinPlot <- function(
 #' @param cols Vector of strings defining the colours to use for plotting. This
 #'   vector should match the length of unique groups (default = NULL).
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
-#'   message will be show, else the message will be suppressed (default =
+#'   message will be shown, else the message will be suppressed (default =
 #'   FALSE).
 #'
 #' @return A `ggplot` box-plot object.
@@ -783,7 +795,7 @@ mzBoxPlot <- function(
     data,
     groupBy = NULL,
     mzs = NULL,
-    assay = "main",
+    altExp = NULL,
     assayName = "counts",
     title = "BoxPlot",
     xLab = "var",
@@ -798,7 +810,7 @@ mzBoxPlot <- function(
     data <- statPlot(
         data = data,
         groupBy = groupBy,
-        assay = assay,
+        altExp = altExp,
         assayName = assayName,
         bottomCutoff = bottomCutoff,
         topCutoff = topCutoff,

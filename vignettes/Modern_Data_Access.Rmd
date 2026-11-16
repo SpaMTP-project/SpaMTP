@@ -48,15 +48,15 @@ Replacement forms modify data, for example `colData(spe)$region <- values`.
 
 ## Modality and expression layer
 
-`assay = "SPT"` selects `altExp(spe, "SPT")` in this example;
-`assayName = "counts"` selects its raw-count matrix. Use `assay = "main"` for
-the primary experiment. These selectors require exact names. See
-`help("experimentAccess", package = "SpaMTP")` for aliases.
+`altExp = "transcriptome"` selects `altExp(spe, "transcriptome")` in this
+example; `assayName = "counts"` selects its raw-count matrix. Leave
+`altExp = NULL` (or pass `altExp = "main"`) for the primary experiment. These
+selectors require exact names. See
+`help("experimentAccess", package = "SpaMTP")` for details.
 
-```{r load-package, message=FALSE}
+```{r load-package, message=FALSE, warning=FALSE}
 library(SpaMTP)
 library(SpatialExperiment)
-library(SpaMTPData)
 library(scater)
 ```
 
@@ -69,10 +69,10 @@ selection from the striatal section. The [complete workflow](End_to_End_Workflow
 uses the same data for regional analysis. The first load downloads the pinned
 resource unless a verified local or cached copy is available.
 
-```{r brain-data}
-spe <- spaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
+```{r brain-data, message=FALSE, warning=FALSE}
+spe <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
 spe
-altExp(spe, "SPT")
+altExp(spe, "transcriptome")
 ```
 
 `RegionLoupe` includes ACB (nucleus accumbens), CP (caudoputamen), OT
@@ -88,7 +88,7 @@ numeric m/z column names. This example writes eight measured masses at
 demonstrates the file format; subsequent analysis uses the complete `spe`
 object above.
 
-`projectName` sets the imported sample label. The CSV importer generates
+`sampleId` sets the imported sample label. The CSV importer generates
 pixel IDs from coordinates. Keep archived barcodes and RNA pairing in a
 separate table when importing paired data. For raw imzML input, see the
 [native workflow](SpaMTP_Bioconductor.html).
@@ -103,7 +103,7 @@ names(table_input) <- c("x", "y", rowData(spe)[export_features, "mz"])
 csv_file <- tempfile(fileext = ".csv")
 write.csv(table_input, csv_file, row.names = FALSE)
 
-imported <- readSMMatrix(csv_file, projectName = "mouse_brain", verbose = FALSE)
+imported <- readSMMatrix(csv_file, sampleId = "mouse_brain", verbose = FALSE)
 imported
 rowData(imported)$mz
 ```
@@ -146,7 +146,7 @@ class(logcounts(spe))
 metadata(spe)$spamtp_normalization
 ```
 
-Figure 2.\@ref(fig:expression-access) displays the mass nearest m/z 400.14659,
+The figure below displays the mass nearest m/z 400.14659,
 a focal feature in the original mouse-brain tutorial, with `plotExpression()`
 from [scater](https://bioconductor.org/packages/scater). `findNearestMZ()`
 returns its feature ID.
@@ -220,18 +220,19 @@ imgRaster(image_example,
 
 # Paired modalities and standard subsetting
 
-`altExp(spe, "SPT")` contains the measured RNA at the same locations as MSI,
-with its own feature rows. Column subsetting keeps RNA and coordinates aligned;
-row subsetting selects features in the main MSI experiment. Selecting the ACB
-locations keeps the 2,075 MSI features and all RNA features at those locations.
+`altExp(spe, "transcriptome")` contains the measured RNA at the same locations
+as MSI, with its own feature rows. Column subsetting keeps RNA and coordinates
+aligned; row subsetting selects features in the main MSI experiment. Selecting
+the ACB locations keeps the 2,075 MSI features and all RNA features at those
+locations.
 
 ```{r paired-access}
 altExpNames(spe)
-assayNames(altExp(spe, "SPT"))
+assayNames(altExp(spe, "transcriptome"))
 
 accumbens <- spe[, spe$RegionLoupe == "ACB"]
 accumbens
-altExp(accumbens, "SPT")
+altExp(accumbens, "transcriptome")
 ```
 
 For newly collected modalities, perform alignment and pairing first with
@@ -265,7 +266,7 @@ run `UpdateSeuratObject()` before conversion.
 `spatialExperimentToSeurat()` exports `spe`; `seuratToSpatialExperiment()`
 imports the `counts` layer and `fov` coordinates, with one centroid per pixel.
 
-```{r optional-conversion, eval=requireNamespace("SeuratObject", quietly = TRUE), message=FALSE}
+```{r optional-conversion, eval=requireNamespace("SeuratObject", quietly = TRUE), message=FALSE, warning=FALSE}
 library(SeuratObject)
 seurat <- spatialExperimentToSeurat(spe)
 seurat
@@ -288,7 +289,7 @@ to retrieve pinned annotation references, or the
 ## Migrating existing scripts {#migrating-existing-scripts}
 
 The native API uses lower-camel-case names and Bioconductor containers.
-Function arguments follow the same convention: `smAssay`, `minScore` and
+Function arguments follow the same convention: `smAltExp`, `minScore` and
 `databaseLocalDir`. `help("argumentNaming")` lists the argument changes for
 existing scripts. These common calls replace their historical Seurat-oriented
 counterparts:
@@ -297,7 +298,7 @@ counterparts:
 
 | Historical call | Current interface | Input or behaviour to review |
 |:--|:--|:--|
-| `NormalizeSMData()` | `normalizeSMData()` | Select the native modality with `assay` and input layer with `assayName` |
+| `NormalizeSMData()` | `normalizeSMData()` | Select the native modality with `altExp` and input layer with `assayName` |
 | `RunMetabolicPCA()` | `runMetabolicPCA()` | Scores are stored in `reducedDim()` |
 | `FindAllDEMs()` | `findAllDEMs()` | Choose descriptive markers or a biological-replicate model explicitly |
 | `AnnotateSM()` | `annotateSM()` | Indexed, scored candidates are stored with reference provenance |

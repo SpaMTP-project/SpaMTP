@@ -21,7 +21,8 @@
 #' immediately.
 #'
 #' @param data A SingleCellExperiment, including SpatialExperiment.
-#' @param assay Primary (`"main"`) or alternative experiment name.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Input expression assay, usually `"logcounts"`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param center,scale Logical; subtract row means and/or divide by row
@@ -43,7 +44,7 @@
 #' sce <- scaleSMData(sce)
 #' SummarizedExperiment::assay(sce, "scaled")
 scaleSMData <- function(
-    data, assay = "main", assayName = "logcounts",
+    data, altExp = NULL, assayName = "logcounts",
     center = TRUE, scale = TRUE, outputAssay = "scaled",
     delayed = TRUE
 ) {
@@ -58,14 +59,14 @@ scaleSMData <- function(
             call. = FALSE
         )
     }
-    experiment <- .experimentForAssay(data, assay)
+    experiment <- .experimentForAssay(data, altExp)
     if (length(outputAssay) != 1L || is.na(outputAssay) || !nzchar(outputAssay) ||
         outputAssay %in% SummarizedExperiment::assayNames(experiment)) {
         stop("outputAssay must name a new assay; existing values are not overwritten.",
             call. = FALSE
         )
     }
-    values <- DelayedArray::DelayedArray(.assayData(data, assay, assayName))
+    values <- DelayedArray::DelayedArray(.assayData(data, altExp, assayName))
     if (!nrow(values) || ncol(values) < 2L || !.allFiniteAssay(values)) {
         stop(
             "Scaling requires finite values and at least two pixels.",
@@ -92,5 +93,5 @@ scaleSMData <- function(
         input_assay = assayName, output_assay = outputAssay,
         center = if (center) centers, scale = if (scale) scales, delayed = delayed
     )
-    .replaceExperiment(data, experiment, assay)
+    .replaceExperiment(data, experiment, altExp)
 }

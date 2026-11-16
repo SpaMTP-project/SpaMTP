@@ -16,7 +16,7 @@ test_that("expression matrices are selected by exact character names", {
             .setAssayData(object, .assayData(object), layer = name),
             "layer.*character name"
         )
-        expect_error(.experimentForAssay(object, name), "assay.*character name")
+        expect_error(.experimentForAssay(object, name), "altExp.*character name")
     }
     expect_error(normalizeSMData(object, assayName = 1), "layer.*character name")
     expect_error(scaleSMData(object, assayName = 1), "layer.*character name")
@@ -61,7 +61,7 @@ test_that("merging uses common modality selectors without double-counting aliase
     }
     expect_error(
         createMergedModalityAssay(object, c("main", "missing")),
-        "Unknown assay or modality"
+        "Unknown alternative experiment"
     )
     expect_error(createMergedModalityAssay(object, c(1, 2)), "distinct modalities")
     # An actual altExp name takes precedence over a legacy primary alias.
@@ -116,7 +116,7 @@ test_that("help pages distinguish expression names from S4 storage", {
                 trimws(paste(unlist(item[[1L]]), collapse = ""))
             }, character(1))
             # Only functions that also select an experiment need the distinction.
-            if (!any(grepl("assay$|^assays$", arguments))) next
+            if (!any(grepl("(altExp|AltExp)$|^modalities$", arguments))) next
             for (item in items) {
                 if (!trimws(paste(unlist(item[[1L]]), collapse = "")) %in% selectorNames) next
                 checked <- checked + 1L

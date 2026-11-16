@@ -35,11 +35,19 @@
         if (is.null(x$version) || identical(x$version, "latest")) {
             stop("Pin a SpaMTPData version in resource inputs.", call. = FALSE)
         }
-        allowed <- c("resource", "version", "local_dir", "offline")
-        if (length(setdiff(names(x), allowed))) stop("Unknown resource input fields.", call. = FALSE)
+        allowed <- c("resource", "version", "local_dir", "localDir", "offline")
+        if (length(setdiff(names(x), allowed)) ||
+            all(c("local_dir", "localDir") %in% names(x))) {
+            stop("Unknown resource input fields.", call. = FALSE)
+        }
         origin <- c(list(kind = "SpaMTPData"), x)
+        if (!is.null(x$localDir)) {
+            x$local_dir <- x$localDir
+            x$localDir <- NULL
+        }
         if (is.null(x$offline)) x$offline <- TRUE
         x <- do.call(SpaMTPData::spaMTPData, x)
+        x <- .sanitizeExperimentMetadata(x, sampleLabel = as.character(origin$resource)[[1L]])
     }
     if (!methods::is(x, "SpatialExperiment")) {
         stop("Workflow inputs must be SpatialExperiment objects or RDS/resource specifications. ",
@@ -276,7 +284,7 @@
         assays = list(workflow = expression), colData = S4Vectors::DataFrame(metadata)
     )
     findAllDEMs(x,
-        ident = group, assay = "main", assayName = "workflow",
+        ident = group, altExp = NULL, assayName = "workflow",
         method = "replicate", replicate = replicate, contrasts = contrasts
     )
 }
@@ -323,7 +331,7 @@
 #' @param native Named native spatial settings; see analyzeSpaMTPRegions.
 #' @param structure Native representation/evaluation settings: spatial, primary
 #'   (pca or spatial), neighbors, lambda, platform, external reference metadata,
-#'   k_grid, stability_blocks and umap. Graph PCA uses all retained observations
+#'   kGrid, stabilityBlocks and umap. Graph PCA uses all retained observations
 #' and the same selected, scaled features as ordinary PCA. Clustering stability
 #' conditions on full-data embeddings; it is not independent-specimen
 #'   validation.
@@ -351,7 +359,7 @@
 #'         transcriptome = list(type = "transcriptomics", layer = "logcounts")
 #'     ),
 #'     npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
-#'     structure = list(spatial = FALSE, umap = FALSE, stability_blocks = 0)
+#'     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 #' )
 #' fit$stages
 runSpaMTPWorkflow <- function(
@@ -683,6 +691,7 @@ runSpaMTPWorkflow <- function(
             if (any(names(args) %in% c(
                 "data",
                 "assay",
+                "altExp",
                 "returnOnlyAnnotated",
                 "saveIntermediate",
                 "filepath"
@@ -693,7 +702,7 @@ runSpaMTPWorkflow <- function(
                 )
             }
             object <- capture(do.call(annotateSM, c(list(
-                data = object, assay = assay,
+                data = object, altExp = assay,
                 returnOnlyAnnotated = FALSE, saveIntermediate = TRUE
             ), args)))
             analysis[[name]]$annotation <- .featureMetadata(object, assay)
@@ -735,7 +744,7 @@ runSpaMTPWorkflow <- function(
             if (spec$type == "metabolomics") {
                 identity_assay <- paste0("workflow_ids_", name)
                 object <- capture(createPathwayAssay(object,
-                    analyteType = "metabolites", assay = assay,
+                    analyteType = "metabolites", altExp = assay,
                     assayName = "workflow", outputExperiment = identity_assay, pathwayIndex = cfg$index, database = cfg$database,
                     annotationSource = cfg$annotation_source %||% "current",
                     metaboliteAmbiguity = cfg$metabolite_ambiguity %||% "exclude", verbose = FALSE
@@ -761,7 +770,7 @@ runSpaMTPWorkflow <- function(
                     next
                 }
                 object <- capture(createPathwayObject(object,
-                    assay = identity_assay, assayName = "workflow",
+                    altExp = identity_assay, assayName = "workflow",
                     outputExperiment = target, pathwayIndex = cfg$index, organism = spec$species %||% "custom",
                     minPathSize = cfg$min_size %||% 5, maxPathSize = cfg$max_size %||% 500
                 ))
@@ -788,7 +797,7 @@ runSpaMTPWorkflow <- function(
             )
             target <- paste0("workflow_pathways_", name)
             scored <- capture(tryCatch(createPathwayObject(object,
-                assay = assay, assayName = "workflow", outputExperiment = target,
+                altExp = assay, assayName = "workflow", outputExperiment = target,
                 pathwayIndex = cfg$index, organism = spec$species,
                 minPathSize = cfg$min_size %||% 5, maxPathSize = cfg$max_size %||% 500,
                 duplicateGenes = cfg$duplicate_genes %||% "error"

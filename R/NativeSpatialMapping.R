@@ -50,7 +50,7 @@
     } else if (!is.null(polygons)) {
         if (!inherits(polygons, "sf") || !"cell" %in% colnames(polygons) ||
             anyDuplicated(polygons$cell) || !setequal(polygons$cell, target$cell)) {
-            stop("stPolygons must be sf polygons with cell IDs matching ST.data.",
+            stop("stPolygons must be sf polygons with cell IDs matching stData.",
                 call. = FALSE
             )
         }
@@ -100,10 +100,10 @@
             stop("Target polygons must have positive areas.", call. = FALSE)
         }
         coverage <- vapply(selected, function(pixel) {
-            intersection <- suppressWarnings(sf::st_intersection(
+            intersection <- sf::st_intersection(
                 sf::st_geometry(targetGeometry[index, ]),
                 sf::st_geometry(sourcePolygons[pixel, ])
-            ))
+            )
             sum(as.numeric(sf::st_area(intersection))) / targetArea
         }, numeric(1))
         selected[coverage > 0 & coverage >= threshold]
@@ -128,9 +128,10 @@
 #'
 #' @param smData,stData SpatialExperiment objects with aligned coordinates.
 #' @param stHires Use point-in-pixel mapping for high-resolution target cells.
-#' @param smAssay,stAssay Primary (`"main"`) or alternative experiment names
-#'   in the source and target containers; see [experimentAccess]. These select
-#'   modalities, not individual expression matrices.
+#' @param smAltExp,stAltExp Alternative experiment names in the source and
+#'   target containers, or `NULL` (default) / `"main"` for the primary
+#'   experiments; see [experimentAccess]. These select modalities, not
+#'   individual expression matrices.
 #' @param smPixelWidth Square MSI pixel width in coordinate units. NULL
 #'   estimates the median positive nearest-neighbour distance within samples.
 #' @param overlapThreshold Minimum fraction of target area covered by a pixel.
@@ -138,12 +139,16 @@
 #' @param addMetadata Include summaries of source pixel metadata in colData.
 #' @param mergeUniqueMetadata Remove duplicate values in source summaries.
 #' @param mapData Map all source assays; FALSE maps counts only.
-#' @param newSptAssay Name of the transcriptome alternative experiment.
-#' @param newSpmAssay Name of the primary metabolomics experiment.
+#' @param newStAltExp Name of the transcriptome alternative experiment in the
+#'   returned object (default = `"transcriptome"`).
+#' @param newSmName Optional name stored in
+#'   `SingleCellExperiment::mainExpName()` on the returned object (default =
+#'   `NULL`).
 #' @param verbose Show progress messages.
 #' @param stRadius Target spot radius, scalar or one per target pixel, in
-#'   spatial coordinate units; alternatively supply ST.polygons.
-#' @param stPolygons An sf polygon object with a cell column matching ST.data.
+#'   spatial coordinate units; alternatively supply `stPolygons`.
+#' @param stPolygons An `sf` polygon object with a `cell` column matching
+#'   `stData`.
 #' @param dropUnmapped Remove targets without matching MSI pixels. FALSE keeps
 #'   zero-filled intensities and marks these pixels with mapped = FALSE.
 #' @return A SpatialExperiment with MSI assays on the target coordinates, target
@@ -154,14 +159,14 @@
 #' spe <- spamtp_example$experiment
 #' mapped <- mapSpatialOmics(spe, spe,
 #'     stHires = TRUE, smPixelWidth = 1,
-#'     stAssay = "transcriptome"
+#'     stAltExp = "transcriptome"
 #' )
 #' table(mapped$mapped)
 mapSpatialOmics <- function(
-    smData, stData, stHires = FALSE, smAssay = "main", stAssay = "main",
+    smData, stData, stHires = FALSE, smAltExp = NULL, stAltExp = NULL,
     smPixelWidth = NULL, overlapThreshold = 0.2, annotations = TRUE,
     addMetadata = TRUE, mergeUniqueMetadata = TRUE, mapData = FALSE,
-    newSptAssay = "transcriptome", newSpmAssay = "main", verbose = FALSE,
+    newStAltExp = "transcriptome", newSmName = NULL, verbose = FALSE,
     stRadius = NULL, stPolygons = NULL, dropUnmapped = FALSE
 ) {
     smData <- .nativeSpatialObject(smData)
@@ -176,7 +181,7 @@ mapSpatialOmics <- function(
         source, target, smPixelWidth, stHires,
         stRadius, stPolygons, overlapThreshold
     )
-    experiment <- .experimentForAssay(smData, smAssay)
+    experiment <- .experimentForAssay(smData, smAltExp)
     selected <- if (mapData) SummarizedExperiment::assayNames(experiment) else "counts"
     if (!length(selected) || !all(selected %in% SummarizedExperiment::assayNames(experiment))) {
         stop(
@@ -221,9 +226,13 @@ mapSpatialOmics <- function(
         imgData = SpatialExperiment::imgData(stData),
         metadata = S4Vectors::metadata(smData)
     )
-    SingleCellExperiment::mainExpName(output) <- newSpmAssay
-    SingleCellExperiment::altExp(output, newSptAssay) <-
-        .experimentForAssay(stData, stAssay)
+    if (!is.null(newSmName)) {
+        .validateAssayName(newSmName, "newSmName")
+        SingleCellExperiment::mainExpName(output) <- newSmName
+    }
+    .validateAssayName(newStAltExp, "newStAltExp")
+    SingleCellExperiment::altExp(output, newStAltExp) <-
+        .experimentForAssay(stData, stAltExp)
     S4Vectors::metadata(output)$spamtp_mapping <- list(
         method = if (stHires) "centroid within MSI pixel" else "target-area overlap",
         aggregation = "equal-weight mean", overlap_threshold = overlapThreshold,

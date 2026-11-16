@@ -7,7 +7,7 @@
 saveSpaMTPData(
   data,
   outdir,
-  assay = "Spatial",
+  altExp = NULL,
   assayName = "counts",
   image = NULL,
   annotations = FALSE,
@@ -23,8 +23,9 @@ SpatialExperiment. Image export requires SpatialExperiment.}
 barcode.tsv, features.tsv, barcode_metadata.csv and feature_metadata.csv
 in.}
 
-\item{assay}{Character string defining the primary or alternative experiment
-that contains the m/z count data (default = "Spatial").}
+\item{altExp}{Alternative experiment name in
+\code{SingleCellExperiment::altExpNames(data)}, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name within the selected experiment
 (default = \code{"counts"}), read with \code{SummarizedExperiment::assay()}.
@@ -42,15 +43,8 @@ filtered_feature_bc_matrix.h5 file. Often used by data loading functions
 folder will be generated (default = TRUE).}
 
 \item{verbose}{Boolean indicating whether to show informative processing
-messages. If TRUE the message will be show, else the message will be
-suppressed (default = TRUE).
-\subsection{Details}{
-\itemize{
-\item This can be used for saving data for transfer to python. Can be read in as
-Anndata using scanpy.read_10x_mtx().
-\item For saving in R saveRDS() is recommended.
-}
-}}
+messages. If TRUE, messages are shown; otherwise they are suppressed
+(default = TRUE).}
 }
 \value{
 The output-directory path, invisibly.
@@ -64,12 +58,19 @@ Pixel metadata are also stored. Feature annotations and spatial image files
 are optional exports; the export does not preserve every alternative
 experiment or analysis result. Use \code{saveRDS()} for an entire R container.
 }
+\details{
+\itemize{
+\item This can be used for saving data for transfer to Python. It can be read in
+as AnnData using \code{scanpy.read_10x_mtx()}.
+\item For saving in R, \code{saveRDS()} is recommended.
+}
+}
 \examples{
 data(spamtp_example)
 spe <- spamtp_example$experiment
 if (requireNamespace("DropletUtils", quietly = TRUE)) {
     folder <- tempfile("export-")
-    saveSpaMTPData(spe, folder, assay = "main", generateH5 = FALSE, verbose = FALSE)
+    saveSpaMTPData(spe, folder, generateH5 = FALSE, verbose = FALSE)
     list.files(folder)
     unlink(folder, recursive = TRUE)
 }

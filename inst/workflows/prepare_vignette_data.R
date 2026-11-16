@@ -10,12 +10,12 @@ prepareVignetteData <- function(outputDir, nativeDir = NULL,
     }
     dir.create(outputDir, recursive = TRUE)
     read <- function(resource) {
-        SpaMTPData::spaMTPData(resource,
-            version = "1.1.0", local_dir = nativeDir, offline = offline
+        SpaMTP::loadSpaMTPData(resource,
+            version = "1.1.0", localDir = nativeDir, offline = offline
         )
     }
     subset <- function(object, keep, fields, rule, parameters) {
-        rna <- SingleCellExperiment::altExp(object, "SPT")
+        rna <- SingleCellExperiment::altExp(object, "transcriptome")
         result <- SpatialExperiment::SpatialExperiment(
             assays = list(counts = SummarizedExperiment::assay(
                 object, "counts"
@@ -41,7 +41,7 @@ prepareVignetteData <- function(outputDir, nativeDir = NULL,
         S4Vectors::metadata(result)$SpaMTPData <- provenance
         S4Vectors::metadata(paired)$SpaMTPData <-
             S4Vectors::metadata(rna)$SpaMTPData
-        SingleCellExperiment::altExp(result, "SPT") <- paired
+        SingleCellExperiment::altExp(result, "transcriptome") <- paired
         S4Vectors::metadata(result)$vignette_subset <- list(
             source = provenance, original_observations = ncol(object),
             rule = rule, parameters = parameters, barcodes = colnames(result),
@@ -97,9 +97,9 @@ prepareBladderVignetteData <- function(outputFile, nativeDir = NULL,
         file.exists(outputFile)) {
         stop("Supply a new output file.")
     }
-    object <- SpaMTPData::spaMTPData("mouse_bladder_annotated",
+    object <- SpaMTP::loadSpaMTPData("mouse_bladder_annotated",
         version = "1.1.0",
-        local_dir = nativeDir, offline = offline
+        localDir = nativeDir, offline = offline
     )
     xy <- SpatialExperiment::spatialCoords(object)
     stopifnot(

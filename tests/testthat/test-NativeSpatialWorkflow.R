@@ -25,13 +25,13 @@ test_that("alternative experiments have independent feature and assay access", {
         .assayData(updated, "transcriptome"),
         .assayData(object, "transcriptome") * 2
     )
-    expect_error(.assayData(object, "missing"), "Unknown assay or modality")
+    expect_error(.assayData(object, "missing"), "Unknown alternative experiment")
 })
 
 test_that("correlation uses the requested modality and keeps undefined values", {
     object <- nativeFixture()
     result <- findCorrelatedFeatures(object,
-        gene = "a", stAssay = "transcriptome",
+        gene = "a", stAltExp = "transcriptome",
         nfeatures = NULL
     )
     expect_equal(result$correlation[result$features == "a" & result$modality == "gene"], 1)
@@ -96,7 +96,7 @@ test_that("pathway scores preserve metadata and plots work with SPE and altExp",
     expect_error(addGesecaScores(list(absent = "unknown"), object), "no features")
     SingleCellExperiment::reducedDim(object, "PCA") <- cbind(1:6, c(1, 3, 2, 5, 4, 6))
     skip_if_not_installed("scater")
-    plot <- plotSinglePathway("a", object, assay = "transcriptome", assayName = "counts")
+    plot <- plotSinglePathway("a", object, altExp = "transcriptome", assayName = "counts")
     expect_s3_class(plot, "ggplot")
     expect_true(length(ggplot2::ggplot_build(plot)$data) > 0L)
     spatial <- plotSinglePathwaySpatially("a", object)

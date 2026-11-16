@@ -4,7 +4,15 @@
 \alias{runPooling}
 \title{Pools Bioconductor experiment into random pools for pseudo-bulking.}
 \usage{
-runPooling(dataFilt, idents, n, assay, assayName, seed = 1234, verbose = TRUE)
+runPooling(
+  dataFilt,
+  idents,
+  n,
+  altExp = NULL,
+  assayName = "counts",
+  seed = 1234,
+  verbose = TRUE
+)
 }
 \arguments{
 \item{dataFilt}{A Bioconductor experiment containing count values for
@@ -16,17 +24,19 @@ against.}
 \item{n}{An integer defining the amount of pseudo-replicates to generate for
 each sample (default = 3).}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment name.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment name.
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{assayName}{Expression assay name within the selected experiment. Values
-must be finite and non-negative for technical pooling.
+\item{assayName}{Expression assay name within the selected experiment
+(default = \code{"counts"}). Values must be finite and non-negative for
+technical pooling.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{seed}{Numeric value used to set the seed for reproducible randomisation
 (default = 1234).}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default = TRUE).}
+message will be shown, else the message will be suppressed (default = TRUE).}
 }
 \value{
 A SingleCellExperiment object which contains pooled
@@ -44,7 +54,7 @@ replication. For population inference aggregate independent samples instead.
 data(spamtp_example)
 spe <- spamtp_example$experiment
 pooled <- runPooling(spe,
-    idents = "region", n = 3, assay = "main",
+    idents = "region", n = 3, altExp = NULL,
     assayName = "counts", verbose = FALSE
 )
 dim(pooled)

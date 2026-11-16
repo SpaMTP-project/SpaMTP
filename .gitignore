@@ -13,11 +13,6 @@ docs
 vignettes/.knitr-cache/
 *.Rcheck/
 *.tar.gz
-/BIOCONDUCTOR_MIGRATION.md
-/data-raw/*-validation-*/
-/data-raw/native-demo-check-*/
-
-.local/
 *.BiocCheck/
 Rplots.pdf
 .RData

@@ -32,7 +32,7 @@ to enrichment, spatial pathway scores, co-regulation and joint RNA/MSI networks.
 mapping status and measured coverage at each step makes the contributors to
 each pathway result explicit.
 
-```{r registry, message=FALSE}
+```{r registry, message=FALSE, warning=FALSE}
 library(SpaMTP)
 library(SpatialExperiment)
 library(SpaMTPdb)
@@ -74,7 +74,7 @@ Neuronal, Oligo or Progenitor. The contrasts below use these archived groups.
 `database` holds RaMP tables, `reference` holds HGNC, and `index` joins them.
 `version` pins each reference; `mapping` resolves three example IDs.
 
-```{r reference}
+```{r reference, message=FALSE, warning=FALSE}
 database <- loadSpaMTPDatabase(
     c("chem_props", "source_df", "analyte", "analytehaspathway", "pathway",
         "ramp_db_metadata"),
@@ -115,18 +115,18 @@ Use `candidate_ramp_ids` to inspect the RaMP records considered for each input.
 
 ## Feature annotation
 
-`spe` contains the low-grade glioma subset; `rna` is its `SPT` experiment.
-`annotateGeneIdentifiers()` reads row names and checks `organism`.
+`spe` contains the low-grade glioma subset; `rna` is its `transcriptome`
+experiment. `annotateGeneIdentifiers()` reads row names and checks `organism`.
 `unresolved` selects rows whose status differs from `mapped`.
 
 ```{r experiment}
 spe <- readRDS(system.file("extdata", "human_demo.rds", package = "SpaMTP"))
 altExpNames(spe)
 spe <- annotateGeneIdentifiers(spe,
-    assay = "SPT", index = index,
+    altExp = "transcriptome", index = index,
     organism = "Homo sapiens"
 )
-rna <- altExp(spe, "SPT")
+rna <- altExp(spe, "transcriptome")
 head(rowData(rna))
 mapping_counts <- table(rowData(rna)$spamtp_gene_status)
 mapping_counts
@@ -161,20 +161,20 @@ The measured RNA panel supplies the background; `minPathSize = 5` requires
 five mapped members.
 
 ```{r enrichment}
-spe <- normalizeSMData(spe, "LogNormalize", assay = "SPT", verbose = FALSE)
+spe <- normalizeSMData(spe, "LogNormalize", altExp = "transcriptome", verbose = FALSE)
 markers <- findAllDEMs(spe,
-    ident = "cout_labels", assay = "SPT",
+    ident = "cout_labels", altExp = "transcriptome",
     assayName = "logcounts", method = "markers", spatialBlocks = 0,
     verbose = FALSE
 )
 foreground_group <- "Oligo"
-foreground <- subset(markers$DEMs, cluster == foreground_group & logFC > 0)
+foreground <- subset(markers$DEMs, group == foreground_group & logFC > 0)
 foreground <- foreground[order(
     -foreground$mean_auc, -foreground$logFC,
-    foreground$gene
+    foreground$feature
 ), ]
-genes_of_interest <- head(foreground$gene, 20)
-head(foreground[, c("gene", "logFC", "mean_auc")])
+genes_of_interest <- head(foreground$feature, 20)
+head(foreground[, c("feature", "logFC", "mean_auc")])
 result <- fishersPathwayAnalysis(
     analytes = list(genes = genes_of_interest),
     universe = list(genes = rownames(rna)),
@@ -248,18 +248,18 @@ selected by name and source, then checked for at least five measured genes.
 
 `plotPathwaysSpatially()` sums member log-normalized expression, divides by
 the square root of member count, and standardizes each pathway across
-locations. Figure 5.\@ref(fig:human-pathway-closure) displays the resulting
+locations. The spatial map below displays the resulting
 `pathway_maps` with a shared z-score colour bar; each map shows relative spatial
 variation within its pathway.
 
 ```{r human-pathway-closure, fig.width=9, fig.height=4.6, out.width="860px", fig.cap="Prespecified Reactome Neuronal System and Axon guidance pathway scores at the same 240 aligned glioma locations. Scores use log-normalized RNA and retain the archived coordinates. A shared z-score colour scale (-3 to 3) shows relative spatial variation within each pathway; the titles identify the selected pathways."}
 spe <- createPathwayAssay(spe,
-    analyteType = "genes", assay = "SPT",
+    analyteType = "genes", altExp = "transcriptome",
     assayName = "logcounts", outputExperiment = "gene_ids",
     pathwayIndex = pathway_index, verbose = FALSE
 )
 spe <- createPathwayObject(spe,
-    assay = "gene_ids", outputExperiment = "gene_pathways",
+    altExp = "gene_ids", outputExperiment = "gene_pathways",
     pathwayIndex = pathway_index, minPathSize = 5, maxPathSize = 500
 )
 pathways <- altExp(spe, "gene_pathways")
@@ -272,7 +272,7 @@ selected <- coverage$pathwayRampId[coverage$eligible &
     coverage$pathwayName %in% c("Neuronal System", "Axon guidance") &
     coverage$type == "reactome"]
 pathway_maps <- plotPathwaysSpatially(selected, spe,
-    assay = "SPT",
+    altExp = "transcriptome",
     assayName = "logcounts", pathwayIndex = pathway_index, combine = TRUE
 )
 attr(pathway_maps, "pathway_coverage")[, c("pathwayName", "measured_size", "used_size")]
@@ -307,7 +307,7 @@ at each location, with the same 10,000 scaling and `log2(1 + x)` transform as RN
 Each modality is normalized separately.
 
 The annotation summary reports reference formulae whose formula-based evidence
-is unavailable; `annotationCandidates(spe)$FormulaStatus` records their status.
+is unavailable; `annotationCandidates(spe)$formula_status` records their status.
 
 ```{r human-joint-identities}
 positive_adducts <- c("M+H", "M+Na", "M+K")
@@ -316,15 +316,15 @@ chem_index <- buildMZAnnotationIndex(database$chem_props,
 )
 spe <- annotateSM(spe,
     index = chem_index,
-    assay = "main", rawMzColumn = "mz", ppm = 5,
+    rawMzColumn = "mz", ppm = 5,
     polarity = "positive", maldiMatrix = "CHCA", adducts = positive_adducts,
     minScore = 0, returnOnlyAnnotated = FALSE,
     saveIntermediate = TRUE, verbose = FALSE
 )
-spe <- normalizeSMData(spe, "LogNormalize", assay = "main", verbose = FALSE)
+spe <- normalizeSMData(spe, "LogNormalize", verbose = FALSE)
 spe <- createPathwayAssay(spe,
     analyteType = "metabolites",
-    assay = "main", assayName = "logcounts", outputExperiment = "compound_ids",
+    assayName = "logcounts", outputExperiment = "compound_ids",
     annotationScoreThreshold = 0.05, metaboliteAmbiguity = "exclude",
     database = database, pathwayIndex = pathway_index, verbose = FALSE
 )
@@ -360,21 +360,21 @@ features assigned to one compound are averaged before ranking.
 
 We reuse the `Oligo` contrast. `findAllDEMs()` estimates every mapped gene's
 and compound's regional effect, including negative effects, and
-`findRegionalPathways()` ranks them for the `Oligo` region (`regions`). Joint
-ranking root-mean-square (RMS) scales each modality's complete rank vector
-before pooling. Pathways with 5–500 measured identities are tested; BH
+`findRegionalPathways()` ranks them for the `Oligo` region (`regions`). Before
+pooling, joint ranking divides each modality's complete rank vector by its root
+mean square (RMS). Pathways with 5–500 measured identities are tested; BH
 correction covers the whole eligible family. The result reports measured and
 leading-edge members of each modality; the table selects five pathways with
 measured members from both modalities after testing.
 
 ```{r human-joint-pathways}
 gene_markers <- findAllDEMs(spe,
-    ident = "cout_labels", assay = "gene_ids",
+    ident = "cout_labels", altExp = "gene_ids",
     assayName = "logcounts", method = "markers", spatialBlocks = 0,
     verbose = FALSE
 )
 compound_markers <- findAllDEMs(spe,
-    ident = "cout_labels", assay = "compound_ids",
+    ident = "cout_labels", altExp = "compound_ids",
     assayName = "logcounts", method = "markers", spatialBlocks = 0,
     verbose = FALSE
 )
@@ -425,7 +425,7 @@ selected for its measured coverage in both modalities.
 The network reuses the `Oligo` ranking and `pathwayIndex` above to place
 measured gene and compound effects on archived interactions.
 
-```{r human-network}
+```{r human-network, message=FALSE, warning=FALSE}
 network_rows <- subset(joint,
     type == "reactome" & sourceId == "R-HSA-382551"
 )
@@ -439,8 +439,8 @@ network_file <- pathwayNetworkPlots(spe,
     deList = list(genes = gene_markers$DEMs,
         metabolites = compound_markers$DEMs),
     selectedPathways = "R-HSA-382551",
-    stAssay = "gene_ids", stAssayName = "logcounts",
-    smAssay = "compound_ids", smAssayName = "logcounts",
+    stAltExp = "gene_ids", stAssayName = "logcounts",
+    smAltExp = "compound_ids", smAssayName = "logcounts",
     database = database, pathwayIndex = pathway_index,
     metaboliteDetection = "annotated",
     maxNodes = 80, labelMode = "detected", layoutMode = "force",

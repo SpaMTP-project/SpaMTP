@@ -33,7 +33,7 @@
                 object <- result$object[, columns]
                 widget <- plot3DFeature(object,
                     features = c(best$feature1, best$feature2),
-                    assays = unname(result$settings$assay_names[c(best$modality1, best$modality2)]),
+                    modalities = unname(result$settings$assay_names[c(best$modality1, best$modality2)]),
                     assayNames = "workflow", names = paste(
                         c(best$modality1, best$modality2),
                         c(best$feature1, best$feature2)
@@ -98,7 +98,7 @@
             pathwayNetworkPlots(result$object,
                 ident = result$region_analysis$field,
                 regpathway = p$regional, deList = stats::setNames(list(p$identity_markers$DEMs), type),
-                path = folder, smAssay = p$identity_assay, stAssay = p$identity_assay,
+                path = folder, smAltExp = p$identity_assay, stAltExp = p$identity_assay,
                 smAssayName = "workflow", stAssayName = "workflow", analyteTypes = type,
                 pathwayIndex = result$resources[[name]]$pathway_index,
                 organism = result$settings$modalities[[name]]$species %||% "custom",

@@ -71,7 +71,8 @@ test_that("matrix import returns SpatialExperiment by default", {
     )
     expect_false(any(c("x", "y", "x_coord", "y_coord") %in%
         colnames(SummarizedExperiment::colData(object))))
-    expect_identical(object$orig.ident, rep("SpaMTP", ncol(object)))
+    expect_false("orig.ident" %in% colnames(SummarizedExperiment::colData(object)))
+    expect_identical(object$sample_id, rep("sample01", ncol(object)))
 })
 
 test_that("binning and normalization dispatch on SpatialExperiment", {
@@ -140,7 +141,7 @@ test_that("images are stored through SpatialExperiment imgData", {
     saveSpaMTPData(
         spatial,
         output,
-        assay = "counts",
+        altExp = "main",
         assayName = "counts",
         image = "optical",
         generateH5 = FALSE,
@@ -158,7 +159,7 @@ test_that("feature utilities and spatial plots use Bioconductor accessors", {
     spatial <- binMetabolites(
         spatial,
         mzs = rownames(spatial)[1:2],
-        assay = "counts",
+        altExp = "main",
         assayName = "counts",
         binName = "combined"
     )
@@ -168,7 +169,7 @@ test_that("feature utilities and spatial plots use Bioconductor accessors", {
         "ggplot"
     )
     expect_s3_class(
-        spatialMZPlot(spatial, mzs = 100.01, assay = "counts"),
+        spatialMZPlot(spatial, mzs = 100.01, altExp = "main"),
         "ggplot"
     )
 })
@@ -180,7 +181,7 @@ test_that("TMM and expression plotting reuse edgeR and scater", {
         spatial,
         ident = "sample",
         refIdent = "reference",
-        assay = "counts",
+        altExp = "main",
         assayName = "counts"
     )
     expect_true("normcounts" %in% SummarizedExperiment::assayNames(normalized))
@@ -191,7 +192,7 @@ test_that("TMM and expression plotting reuse edgeR and scater", {
             normalized,
             groupBy = "sample",
             mzs = rownames(normalized)[[1L]],
-            assay = "counts",
+            altExp = "main",
             assayName = "normcounts"
         ),
         "ggplot"
@@ -212,7 +213,7 @@ test_that("merged modalities are represented as an altExp", {
     spatial <- addTranscriptome(spatial, transcriptome)
     spatial <- createMergedModalityAssay(
         spatial,
-        assaysToMerge = c("main", "transcriptome")
+        modalities = c("main", "transcriptome")
     )
     expect_true("merged" %in% SingleCellExperiment::altExpNames(spatial))
     expect_equal(
@@ -271,7 +272,7 @@ test_that("dimensionality reduction uses reducedDims", {
     spatial <- runMetabolicPCA(
         spatial,
         npcs = 2L,
-        assay = "counts",
+        altExp = "main",
         assayName = "counts",
         reductionName = "metabolicPCA",
         verbose = FALSE
@@ -281,7 +282,7 @@ test_that("dimensionality reduction uses reducedDims", {
     spatial <- runSpatialGraphPCA(
         spatial,
         nComponents = 2L,
-        assay = "counts",
+        altExp = "main",
         assayName = "counts",
         platform = "ST",
         nNeighbors = 2L,

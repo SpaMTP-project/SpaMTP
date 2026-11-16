@@ -8,14 +8,15 @@
 #' or aligned to a common feature-by-pixel matrix.
 #'
 #' @section Experiments and expression assays:
-#' In analysis functions, `assay` selects the primary experiment (`"main"`)
-#' or a named `SingleCellExperiment::altExp()`. The arguments `assayName`,
-#' `assayNames`, `smAssayName`, `stAssayName`, `mzAssayName` and
-#' `pathwayAssayName` select expression assays within those experiments, as
-#' read by `SummarizedExperiment::assay()`. Supply exact, non-empty character
-#' names, not numeric matrix positions. For example, `assay = "transcriptome"`
-#' and
-#' `assayName = "logcounts"` read
+#' In analysis functions, `altExp` (`NULL` or `"main"` for the primary
+#' experiment, or a name in `SingleCellExperiment::altExpNames(x)`) selects the
+#' experiment. Paired multi-omic functions use `smAltExp`, `stAltExp`,
+#' `mzAltExp`, `pathwayAltExp` or `modalities` for the same purpose. The
+#' arguments `assayName`, `assayNames`, `smAssayName`, `stAssayName`,
+#' `mzAssayName` and `pathwayAssayName` select expression assays within those
+#' experiments, as read by `SummarizedExperiment::assay()`. Supply exact,
+#' non-empty character names, not numeric matrix positions. For example,
+#' `altExp = "transcriptome"` and `assayName = "logcounts"` read
 #' `SummarizedExperiment::assay(SingleCellExperiment::altExp(x,
 #' "transcriptome"), "logcounts")`.
 #'
@@ -26,12 +27,11 @@
 #' `altExpNames()` before selecting data. No automatic alias maps `data` to
 #' `logcounts` or `scale.data` to `scaled` during matrix access.
 #'
-#' For older analysis calls, `NULL`, `"primary"`, `"Spatial"`, `"SPM"`, the
-#' primary experiment's `mainExpName()`, and its expression assay names can
-#' also select the primary experiment. An exact alternative-experiment name
-#' takes precedence over these aliases. Prefer `"main"` and explicit
-#' `altExpNames()` in new code. An expression name supplied as `assay` does
-#' not replace the separate `assayName` selection. Constructors and explicit
+#' For compatibility with extracted or converted containers, `NULL` and
+#' `"main"` both select the primary experiment, while an exact
+#' alternative-experiment name in `altExpNames()` selects that `altExp()`.
+#' Prefer `altExp = NULL` for the primary experiment and explicit
+#' `altExpNames()` for paired modalities. Constructors and explicit
 #' converters have their own documented naming arguments.
 #'
 #' @section Metadata and spatial infrastructure:
@@ -81,7 +81,7 @@
 #' )
 #' x <- addTranscriptome(x, rna)
 #' x <- normalizeSMData(x, "LogNormalize",
-#'     assay = "transcriptome",
+#'     altExp = "transcriptome",
 #'     assayName = "counts", verbose = FALSE
 #' )
 #' rna <- SingleCellExperiment::altExp(x, "transcriptome")

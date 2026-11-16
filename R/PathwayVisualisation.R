@@ -7,8 +7,9 @@
 #' @param object A SpatialExperiment used for fishersPathwayAnalysis.
 #' @param pathwayDf Dataframe containing the pathway enrichment results (output
 #'   from SpaMTP::fishersPathwayAnalysis function).
-#' @param assay Primary (`"main"`) or alternative experiment name. The default
-#'   is `"main"` for the primary experiment.
+#' @param altExp Primary (`NULL` or `"main"`) or alternative experiment name
+#'   (default = `NULL` for the primary experiment).
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param assayName Expression assay name within the selected experiment
 #'   (default = `"counts"`), read with `SummarizedExperiment::assay()`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
@@ -41,13 +42,13 @@
 #'     pathwayAllInfo = TRUE, verbose = FALSE
 #' )
 #' visualisePathways(spe, enrichment,
-#'     assay = "main", minN = 1,
+#'     altExp = NULL, minN = 1,
 #'     pValThreshold = 1, database = spamtp_example$database, verbose = FALSE
 #' )
 visualisePathways <- function(
     object,
     pathwayDf,
-    assay = "main",
+    altExp = NULL,
     assayName = "counts",
     minN = 3,
     pValThreshold = 0.1,
@@ -177,9 +178,6 @@ visualisePathways <- function(
         pathway <- database_resources$pathway
 
         # Adding the dendrogram
-
-        # data(pathway, package = "SpaMTP")
-        # data(analytehaspathway, package = "SpaMTP")
         jaccard_matrix <- matrix(
             nrow = nrow(merged_pathways),
             ncol = nrow(merged_pathways),
@@ -281,7 +279,7 @@ visualisePathways <- function(
             next
         }
         if (is.null(mass_matrix)) {
-            mass_matrix <- Matrix::t(.assayData(object, assay, assayName))
+            mass_matrix <- Matrix::t(.assayData(object, altExp, assayName))
             coords <- .nativeCoordinates(object, requireNames = FALSE)
         }
         mzs <- paste0("mz-", stringr::str_extract_all(

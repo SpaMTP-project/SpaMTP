@@ -18,11 +18,12 @@
     object[, coordinates$sample_id == sampleId, drop = FALSE]
 }
 
-.nativeExpression <- function(object, assay = "main", assayName = "counts") {
-    experiment <- .experimentForAssay(object, assay)
+.nativeExpression <- function(object, altExp = NULL, assayName = "counts") {
+    experiment <- .experimentForAssay(object, altExp)
     if (length(assayName) != 1L || is.na(assayName) ||
         !assayName %in% SummarizedExperiment::assayNames(experiment)) {
-        stop("Expression assay `", assayName, "` was not found in `", assay,
+        stop("Expression assay `", assayName, "` was not found in `",
+            altExp %||% "main",
             "`. Available: ",
             paste(
                 SummarizedExperiment::assayNames(experiment),
@@ -45,14 +46,14 @@
 }
 
 .mzPlotValues <- function(
-    object, mzs, assay, assayName, plusminus = NULL,
+    object, mzs, altExp, assayName, plusminus = NULL,
     metabolites = NULL, column = "all_IsomerNames",
     exact = TRUE
 ) {
-    expression <- .nativeExpression(object, assay, assayName)
+    expression <- .nativeExpression(object, altExp, assayName)
     if (!nrow(expression)) stop("No features to plot.", call. = FALSE)
     features <- rownames(expression)
-    masses <- tryCatch(.massValues(.featureMetadata(object, assay), features),
+    masses <- tryCatch(.massValues(.featureMetadata(object, altExp), features),
         error = function(e) {
             if (!is.null(plusminus) || (is.null(metabolites) &&
                 !all(as.character(mzs) %in% features))) {
@@ -74,7 +75,7 @@
             if (as.character(target) %in% features) {
                 return(match(target, features))
             }
-            target <- suppressWarnings(as.numeric(target))
+            target <- .parseNumeric(target)
             if (!is.finite(target)) stop("Unknown m/z feature.", call. = FALSE)
             which.min(abs(masses - target))
         })
@@ -91,7 +92,7 @@
         }
         indices <- lapply(metabolites, function(metabolite) {
             matched <- searchAnnotations(object, metabolite,
-                assay = assay,
+                altExp = altExp,
                 columnName = column, searchExact = exact
             )
             ids <- matched$mz_names %||% rownames(matched)
@@ -219,7 +220,7 @@
     for (cutoff in c(minCutoff, maxCutoff)) {
         if (is.na(cutoff)) next
         quantile <- is.character(cutoff) && grepl("^q[0-9]+([.][0-9]+)?$", cutoff)
-        value <- suppressWarnings(as.numeric(if (quantile) sub("^q", "", cutoff) else cutoff))
+        value <- .parseNumeric(if (quantile) sub("^q", "", cutoff) else cutoff)
         if (!is.finite(value) || (quantile && (value < 0 || value > 100))) {
             stop(
                 "Cutoffs must be finite numbers, NA or q0 through q100.",

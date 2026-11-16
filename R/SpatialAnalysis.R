@@ -4,12 +4,13 @@
 #' altExp without assigning artificial m/z values. Constant features return NA.
 #' @param data A SpatialExperiment or aligned MSImagingExperiment.
 #' @param mz Numeric m/z or exact primary feature name.
-#' @param gene Exact feature name in ST.assay.
+#' @param gene Exact feature name in `stAltExp`.
 #' @param ident A colData column defining groups. Supply exactly one of mz,
 #'   gene and ident. Groups are compared with binary membership vectors.
-#' @param smAssay MSI experiment name; `main` selects the primary
-#'   experiment. Legacy `SPM` and `Spatial` also select the primary experiment.
-#' @param stAssay Alternative experiment name, or NULL for metabolites only.
+#' @param smAltExp Metabolomics experiment selector (`NULL` or `"main"` for the
+#'   primary experiment, or an `altExp` name). See [experimentAccess].
+#' @param stAltExp Transcriptomics alternative experiment name, or `NULL`
+#'   (default) for metabolites only. See [experimentAccess].
 #' @param smAssayName Assay containing metabolite values.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param stAssayName Assay containing transcriptomic values.
@@ -34,8 +35,8 @@
 #' )
 #' findCorrelatedFeatures(x, mz = 100)
 findCorrelatedFeatures <- function(
-    data, mz = NULL, gene = NULL, ident = NULL, smAssay = "main",
-    stAssay = NULL, smAssayName = "counts", stAssayName = "counts", nfeatures = 10,
+    data, mz = NULL, gene = NULL, ident = NULL, smAltExp = NULL,
+    stAltExp = NULL, smAssayName = "counts", stAssayName = "counts", nfeatures = 10,
     covariates = NULL, features = NULL
 ) {
     data <- .nativeSpatialObject(data)
@@ -43,13 +44,13 @@ findCorrelatedFeatures <- function(
         stop("Supply exactly one of mz, gene, and ident.", call. = FALSE)
     }
     .validateFeatureCount(nfeatures, "nfeatures", allowNull = TRUE)
-    metabolites <- .assayData(data, smAssay, smAssayName)
+    metabolites <- .assayData(data, smAltExp, smAssayName)
     matrices <- list(metabolite = metabolites)
-    if (!is.null(stAssay)) {
-        if (!stAssay %in% SingleCellExperiment::altExpNames(data)) {
-            stop("stAssay must name an alternative experiment.", call. = FALSE)
+    if (!is.null(stAltExp)) {
+        if (!stAltExp %in% SingleCellExperiment::altExpNames(data)) {
+            stop("stAltExp must name an alternative experiment.", call. = FALSE)
         }
-        transcripts <- .assayData(data, stAssay, stAssayName)
+        transcripts <- .assayData(data, stAltExp, stAssayName)
         if (is.null(colnames(transcripts)) ||
             !setequal(colnames(transcripts), colnames(metabolites))) {
             stop(
@@ -60,15 +61,15 @@ findCorrelatedFeatures <- function(
         matrices$gene <- transcripts[, colnames(metabolites), drop = FALSE]
     }
     if (!is.null(mz)) {
-        feature <- if (is.numeric(mz)) findNearestMZ(data, mz, smAssay) else mz
+        feature <- if (is.numeric(mz)) findNearestMZ(data, mz, smAltExp) else mz
         if (length(feature) != 1L || !feature %in% rownames(metabolites)) {
             stop("mz must identify one primary feature.", call. = FALSE)
         }
         references <- list(reference = as.numeric(metabolites[feature, ]))
     } else if (!is.null(gene)) {
-        if (is.null(stAssay) || length(gene) != 1L ||
+        if (is.null(stAltExp) || length(gene) != 1L ||
             !gene %in% rownames(matrices$gene)) {
-            stop("gene must identify one feature in ST.assay.", call. = FALSE)
+            stop("gene must identify one feature in stAltExp.", call. = FALSE)
         }
         references <- list(reference = as.numeric(matrices$gene[gene, ]))
     } else {
@@ -87,7 +88,7 @@ findCorrelatedFeatures <- function(
     # Numeric m/z queries were already validated by findNearestMZ above.
     masses <- tryCatch(
         .massValues(
-            .featureMetadata(data, smAssay),
+            .featureMetadata(data, smAltExp),
             rownames(metabolites)
         ),
         error = function(e) rep(NA_real_, nrow(metabolites))
@@ -143,7 +144,7 @@ findCorrelatedFeatures <- function(
                 features = rownames(expression), correlation = correlations[1, ],
                 correlation_raw = correlations[2, ],
                 modality = modality,
-                assay = if (modality == "metabolite") smAssay else stAssay,
+                assay = if (modality == "metabolite") (smAltExp %||% "main") else stAltExp,
                 mz = if (modality == "metabolite") masses[match(rownames(expression), rownames(metabolites))] else NA_real_
             )
         })
@@ -231,7 +232,8 @@ findCorrelatedFeatures <- function(
 #' diagonal, row-standardized by ape. Samples are analysed separately.
 #' Constant features return NA.
 #' @param object A SpatialExperiment or aligned MSImagingExperiment.
-#' @param assay Primary (`"main"`) or alternative experiment to analyse.
+#' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
+#'   for the primary experiment. See [experimentAccess].
 #' @param assayName Assay containing expression values.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param nfeatures Maximum variable features selected.
@@ -255,7 +257,7 @@ findCorrelatedFeatures <- function(
 #'     getSpatiallyVariableMetabolites(x)
 #' }
 findSpatiallyVariableMetabolites <- function(
-    object, assay = "main", assayName = "counts", nfeatures = 2000,
+    object, altExp = NULL, assayName = "counts", nfeatures = 2000,
     maxSpots = 5000, seed = 1, verbose = TRUE, sampleId = NULL
 ) {
     if (!is.null(maxSpots) &&
@@ -269,7 +271,7 @@ findSpatiallyVariableMetabolites <- function(
     }
     .validateFeatureCount(nfeatures, "nfeatures")
     object <- .nativeSpatialObject(object)
-    expression <- .assayData(object, assay, assayName)
+    expression <- .assayData(object, altExp, assayName)
     coordinates <- SpatialExperiment::spatialCoords(object)
     samples <- as.character(SummarizedExperiment::colData(object)$sample_id)
     if (is.null(sampleId)) {
@@ -322,7 +324,7 @@ findSpatiallyVariableMetabolites <- function(
         result <- ape::Moran.I(values, weights)
         c(observed = result$observed, p.value = result$p.value)
     }, c(observed = 0, p.value = 0))
-    featureData <- .featureMetadata(object, assay)
+    featureData <- .featureMetadata(object, altExp)
     featureData$MoransI_observed <- statistics["observed", ]
     featureData$MoransI_p.value <- statistics["p.value", ]
     featureData$MoransI_p.adjust <- stats::p.adjust(statistics["p.value", ], "BH")
@@ -336,10 +338,10 @@ findSpatiallyVariableMetabolites <- function(
     ranks[ordered] <- seq_along(ordered)
     featureData$moransi.spatially.variable.rank <- ranks
     featureData$moransi.spatially.variable <- !is.na(ranks) & ranks <= nfeatures
-    object <- .setFeatureMetadata(object, featureData, assay)
+    object <- .setFeatureMetadata(object, featureData, altExp)
     S4Vectors::metadata(object)$moransi <- list(
         backend = "ape::Moran.I", weights = "row-standardized inverse squared Euclidean distance",
-        sample_id = sampleId, assay = assay, layer = assayName,
+        sample_id = sampleId, altExp = altExp %||% "main", layer = assayName,
         pixels = colnames(object)[retained], seed = seed
     )
     object
@@ -348,7 +350,8 @@ findSpatiallyVariableMetabolites <- function(
 #' Get the top spatially variable metabolites
 #' @param object A SpatialExperiment returned by
 #'   findSpatiallyVariableMetabolites.
-#' @param assay Primary or alternative experiment containing results.
+#' @param altExp Alternative experiment containing results, or `NULL` (default)
+#'   / `"main"` for the primary experiment. See [experimentAccess].
 #' @param n Maximum number of feature names.
 #' @return Feature names in Moran's I rank order, excluding untested features.
 #' @export
@@ -359,9 +362,9 @@ findSpatiallyVariableMetabolites <- function(
 #'     spe <- findSpatiallyVariableMetabolites(spe, nfeatures = 3, verbose = FALSE)
 #'     getSpatiallyVariableMetabolites(spe, n = 3)
 #' }
-getSpatiallyVariableMetabolites <- function(object, assay = "main", n = 10) {
+getSpatiallyVariableMetabolites <- function(object, altExp = NULL, n = 10) {
     .validateFeatureCount(n, "n")
-    metadata <- .featureMetadata(object, assay)
+    metadata <- .featureMetadata(object, altExp)
     ranks <- metadata$moransi.spatially.variable.rank
     if (is.null(ranks)) {
         stop("Run findSpatiallyVariableMetabolites() first.", call. = FALSE)

@@ -1,5 +1,5 @@
-## R CMD check runs this script in a fresh process, independently of the
-## optional conversion tests. Neither Seurat namespace may be loaded.
+## Verify core SpatialExperiment workflows run in an independent R session
+## without loading Seurat or SeuratObject.
 library(SpaMTP)
 stopifnot(!any(c("Seurat", "SeuratObject") %in% loadedNamespaces()))
 values <- rbind(1:8, c(3, 1, 4, 8, 2, 5, 7, 6), 8:1, rep(c(1, 4), 4))

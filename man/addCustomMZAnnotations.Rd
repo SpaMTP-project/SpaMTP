@@ -7,7 +7,7 @@
 addCustomMZAnnotations(
   data,
   annotations,
-  assay = "main",
+  altExp = NULL,
   returnOnlyAnnotated = FALSE,
   massThreshold = 0.05,
   annotationColumn = "all_IsomerNames",
@@ -21,8 +21,9 @@ addCustomMZAnnotations(
 'mass'. These columns should contain the custom metabolite annotation and
 the relative m/z mass respectively.}
 
-\item{assay}{Primary or alternative experiment whose \code{rowData()} receives
-the annotations (default = "main").}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment whose
+\code{rowData()} receives the annotations (default = \code{NULL}). See
+\link{experimentAccess}.}
 
 \item{returnOnlyAnnotated}{Boolean defining whether to return a
 Bioconductor experiment containing only successfully annotated m/z values
@@ -30,7 +31,7 @@ Bioconductor experiment containing only successfully annotated m/z values
 
 \item{massThreshold}{Numeric value defining the acceptable threshold
 (plus-minus) between the custom annotations and the actual m/z values
-contained within the SpaMTP object, in Da (default = 0.05). The boundary
+contained within the experiment, in Da (default = 0.05). The boundary
 is inclusive; zero keeps exact matches and NULL disables the distance limit.}
 
 \item{annotationColumn}{Name of the \code{rowData()} column receiving annotations

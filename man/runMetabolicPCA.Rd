@@ -8,7 +8,7 @@ runMetabolicPCA(
   object,
   npcs = 30,
   varianceExplainedThreshold = 0.9,
-  assay = "main",
+  altExp = NULL,
   assayName = "counts",
   showVariancePlot = FALSE,
   binResolution = NULL,
@@ -31,14 +31,15 @@ the variance threshold.}
 \item{varianceExplainedThreshold}{Cumulative variance fraction in (0, 1],
 used only when npcs is NULL.}
 
-\item{assay}{Primary (\code{main}) or alternative experiment name.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name within the selected experiment
 (default = \code{"counts"}), read with \code{SummarizedExperiment::assay()}.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{showVariancePlot}{Whether to store a variance plot in
-\code{metadata(SpaMTP)$reduction_plots[[reductionName]]} (default = FALSE).
+\code{metadata(object)$reduction_plots[[reductionName]]} (default = FALSE).
 The plot is returned with the object and is never printed automatically.}
 
 \item{binResolution}{Numeric value defining the resolution to use for
@@ -54,13 +55,13 @@ respective m/z peaks that fall within a bin. Options for this parameter can
 be one of "sum", "mean", "max" or "min". \code{binResolution} must be provided
 for this parameter to be implemented (default = "sum").}
 
-\item{reductionName}{Name in \code{SingleCellExperiment::reducedDimNames(SpaMTP)}
+\item{reductionName}{Name in \code{SingleCellExperiment::reducedDimNames(object)}
 for the resulting embedding (default = \code{"pca"}). Even when the input
 expression is in an alternative experiment, the embedding is stored in
 the parent object's \code{reducedDim()}.}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
-message will be show, else the message will be suppressed (default = TRUE).}
+message will be shown, else the message will be suppressed (default = TRUE).}
 
 \item{features}{Optional exact feature identifiers. When supplied, all and
 only these rows enter PCA and \code{ntop} is ignored.}
@@ -84,9 +85,4 @@ counts <- matrix(seq_len(30), nrow = 5)
 sce <- SingleCellExperiment::SingleCellExperiment(assays = list(counts = counts))
 sce <- runMetabolicPCA(sce, npcs = 2, verbose = FALSE)
 SingleCellExperiment::reducedDimNames(sce)
-## For running PCA on un-adjusted peak bin sizes
-# spamtp_obj <- runMetabolicPCA(spamtp_obj, npcs = 50)
-
-## For running PCA on increased peak bin sizes
-# spamtp_obj <- runMetabolicPCA(spamtp_obj, npcs = 50, binResolution = 50)
 }

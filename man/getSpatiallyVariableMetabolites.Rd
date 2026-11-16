@@ -4,13 +4,14 @@
 \alias{getSpatiallyVariableMetabolites}
 \title{Get the top spatially variable metabolites}
 \usage{
-getSpatiallyVariableMetabolites(object, assay = "main", n = 10)
+getSpatiallyVariableMetabolites(object, altExp = NULL, n = 10)
 }
 \arguments{
 \item{object}{A SpatialExperiment returned by
 findSpatiallyVariableMetabolites.}
 
-\item{assay}{Primary or alternative experiment containing results.}
+\item{altExp}{Alternative experiment containing results, or \code{NULL} (default)
+/ \code{"main"} for the primary experiment. See \link{experimentAccess}.}
 
 \item{n}{Maximum number of feature names.}
 }

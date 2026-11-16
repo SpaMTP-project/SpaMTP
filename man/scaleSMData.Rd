@@ -6,7 +6,7 @@
 \usage{
 scaleSMData(
   data,
-  assay = "main",
+  altExp = NULL,
   assayName = "logcounts",
   center = TRUE,
   scale = TRUE,
@@ -17,7 +17,8 @@ scaleSMData(
 \arguments{
 \item{data}{A SingleCellExperiment, including SpatialExperiment.}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment name.}
+\item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
+for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Input expression assay, usually \code{"logcounts"}.
 See \link{experimentAccess} for the experiment/matrix distinction.}

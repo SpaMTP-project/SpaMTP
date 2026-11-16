@@ -8,7 +8,7 @@ plotSinglePathway(
   pathway,
   object,
   title = NULL,
-  assay = "main",
+  altExp = NULL,
   assayName = "logcounts",
   reduction = NULL,
   colors = c("darkblue", "lightgrey", "darkred"),
@@ -25,7 +25,9 @@ plotSinglePathway(
 
 \item{title}{Optional plot title.}
 
-\item{assay}{Primary (\code{"main"}) or alternative experiment name.}
+\item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment name
+(default = \code{NULL} for the primary experiment).
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{assayName}{Expression assay name within the selected experiment
 (default = \code{"logcounts"}), read with \code{SummarizedExperiment::assay()}.
