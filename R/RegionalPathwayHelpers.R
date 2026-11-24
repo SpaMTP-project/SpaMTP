@@ -1,4 +1,11 @@
 .standardizeRegionalDE <- function(data, index) {
+    if (!.isTabular(data)) {
+        stop(
+            "DE dataframe [", index, "] must be a data.frame or S4Vectors::DataFrame.",
+            call. = FALSE
+        )
+    }
+    data <- .asDataFrameInput(data)
     columns <- colnames(data)
     if ("feature" %in% columns && !"gene" %in% columns) {
         columns[columns == "feature"] <- "gene"

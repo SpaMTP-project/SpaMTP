@@ -42,8 +42,8 @@ message will be shown, else the message will be suppressed (default =
 FALSE).}
 }
 \value{
-A data.frame containing the relative transformed and sum counts
-required for various QC plots
+A data.frame containing per-group mean intensities (optionally
+filtered by quantile cutoffs and log10-transformed) required for QC plots.
 }
 \description{
 Helper function for QC plots by generating intensity count data

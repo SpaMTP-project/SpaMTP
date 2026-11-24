@@ -878,7 +878,8 @@ deconvolveSMILES <- function(
 
 #' Add SMILES-derived structural features to a metabolite database
 #'
-#' @param db A metabolite data frame.
+#' @param db A `data.frame`, `data.table`, or `S4Vectors::DataFrame` containing
+#'   a SMILES column.
 #' @param smilesColumn Column containing SMILES. When `NULL`, SpaMTP detects
 #'   `iso_smiles`, `canonical_smiles`, or `smiles`.
 #' @param backend Parser backend passed to [deconvolveSMILES()].
@@ -887,9 +888,10 @@ deconvolveSMILES <- function(
 #' @param strict Passed to [deconvolveSMILES()].
 #' @param BPPARAM BiocParallel parameters passed to [deconvolveSMILES()].
 #'
-#' @return `db` with structure-derived columns appended or completed.
+#' @return `db` (preserving `S4Vectors::DataFrame` when supplied) with
+#'   structure-derived columns appended or completed.
 #' @examples
-#' compounds <- data.frame(smiles = c("CCO", "CC(O)C(O)=O"))
+#' compounds <- S4Vectors::DataFrame(smiles = c("CCO", "CC(O)C(O)=O"))
 #' annotated <- annotateSMILESStructure(compounds)
 #' annotated[, c("smiles", "alcohol_hydroxyl_sites", "carboxyl_sites")]
 #' @export
@@ -899,7 +901,12 @@ annotateSMILESStructure <- function(
     overwrite = FALSE, strict = FALSE,
     BPPARAM = BiocParallel::SerialParam()
 ) {
-    if (!is.data.frame(db)) stop("db must be a data.frame or data.table.")
+    if (!.isTabular(db)) {
+        stop("db must be a data.frame, data.table, or S4Vectors::DataFrame.")
+    }
+    was_s4_df <- methods::is(db, "DataFrame")
+    s4_rownames <- if (was_s4_df) rownames(db) else NULL
+    db <- .asDataFrameInput(db)
     existing_bound <- if ("max_exchangeable_protons" %in% names(db)) {
         is.finite(.parseNumeric(db$max_exchangeable_protons))
     } else {
@@ -940,5 +947,10 @@ annotateSMILESStructure <- function(
         "provided",
         ifelse(features$structure_valid, "SMILES-inferred", "unavailable")
     )
+    if (was_s4_df) {
+        out <- S4Vectors::DataFrame(db, check.names = FALSE)
+        rownames(out) <- s4_rownames
+        return(out)
+    }
     db
 }

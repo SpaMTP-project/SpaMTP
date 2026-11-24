@@ -129,15 +129,25 @@ The feature-level accessor `rowData(spe)$mz` stores one measured m/z per row.
 
 ## Normalized expression
 
-`normalizeSMData(..., "LogNormalize")` adds the `logcounts` assay.
-For locations with positive total intensity, the default transformation is
-`log2(1 + 10000 * intensity / total_intensity)`, using the supplied MSI features
-and base-2 logarithms.
-`metadata(spe)$spamtp_normalization` records the method, source assay and scale
-factor.
+Raw MSI intensities vary across pixels for technical reasons—including local
+laser fluence, matrix crystal thickness and ionization efficiency—and exhibit
+right-skewed, multiplicative variance across orders of magnitude.
+`normalizeSMData(..., "LogNormalize")` addresses both effects by dividing each
+location's intensities by its total intensity (scaling to 10,000) and applying
+`log2(1 + 10000 * intensity / total_intensity)`. This assumes that pixel-to-pixel
+total-signal differences reflect technical variation rather than global
+biological shifts in total ionizable mass (an assumption that can break down on
+small targeted panels, as illustrated in the
+[introductory guide](SpaMTP_Bioconductor.html#panel-composition-sensitivity)),
+and places downstream fold differences on an approximately variance-stabilized
+log2 scale. `metadata(spe)$spamtp_normalization` records the method, source
+assay and scale factor automatically.
 
-The normalized values in this dataset are stored as a dense `matrix`.
-Use `class()` to inspect the assay's storage type.
+Because 75.4% of entries in this mouse-brain MSI panel are nonzero, both
+`counts(spe)` and `logcounts(spe)` are stored as ordinary dense `matrix`
+objects rather than wasteful sparse matrices, while the much sparser paired
+Visium RNA assay (`5.5%` nonzero) remains a `dgCMatrix`. Use `class()` to
+inspect each assay's storage type.
 
 ```{r normalize}
 spe <- normalizeSMData(spe, "LogNormalize", verbose = FALSE)
@@ -168,8 +178,15 @@ the CP region and illustrates regional marker scoring and spatial sensitivity.
 
 ## Scale each feature {#scaling-and-memory-use}
 
-`scaleSMData()` centres each feature and scales it to unit variance. It adds
-a `scaled` assay as a lazily evaluated `DelayedMatrix`.
+Different metabolite and lipid classes differ by orders of magnitude in MALDI
+ionization efficiency, so unscaled PCA or equal-weight multi-omic integration
+can be dominated by a few high-intensity ions. `scaleSMData()` centres each
+feature to zero mean and scales it to unit variance (`(x - mean) / sd`), placing
+features on a comparable scale at the cost of treating all retained features as
+equally informative (which can amplify noise in low-variance peaks). Because
+centring destroys sparsity, `scaleSMData()` computes row statistics via block
+processing and stores the `scaled` assay as a lazily evaluated `DelayedMatrix`
+rather than materialising a full dense matrix in memory.
 
 ```{r delayed-scaling}
 scaled <- scaleSMData(spe)
@@ -240,17 +257,19 @@ For newly collected modalities, perform alignment and pairing first with
 matrix by column names. Both modalities need the same set of unique location
 names, each representing a verified spatial match.
 
-## Analysis provenance
+## Automatic analysis provenance
 
-The resource identity, version and checksum remain in `metadata()`. Add
-analysis settings alongside them so normalization and grouping are recoverable.
+Resource loading, normalization and scaling record provenance automatically in
+`metadata()` without manual bookkeeping: `metadata(spe)$SpaMTPData` retains the
+dataset release and checksum, `metadata(spe)$spamtp_normalization` records the
+normalization method and scale factor, and `metadata(scaled)$spamtp_scaling`
+records the scaling inputs and storage mode.
 
 ```{r provenance-access}
-metadata(spe)$analysis <- list(
-    input_type = "paired mouse-brain MSI and Visium RNA",
-    normalization = "LogNormalize", grouping = "RegionLoupe"
-)
+names(metadata(spe))
 metadata(spe)$SpaMTPData
+metadata(spe)$spamtp_normalization
+metadata(scaled)$spamtp_scaling[c("input_assay", "output_assay", "delayed")]
 ```
 
 The [annotation pipeline](Metabolite_Annotation_Pipeline.html) adds candidate

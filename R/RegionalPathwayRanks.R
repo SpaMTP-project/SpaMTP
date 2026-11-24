@@ -171,13 +171,13 @@
 #' )
 #' markerRanks(markers)
 markerRanks <- function(markers, statistic = "logFC") {
-    if (!is.list(markers) || !is.data.frame(markers$DEMs) || is.null(markers$expression)) {
+    if (!is.list(markers) || !.isTabular(markers$DEMs) || is.null(markers$expression)) {
         stop(
             "markers must be a findAllDEMs() result with DEMs and expression.",
             call. = FALSE
         )
     }
-    dems <- markers$DEMs
+    dems <- .asDataFrameInput(markers$DEMs)
     if (length(statistic) != 1L || !statistic %in% names(dems) || !is.numeric(dems[[statistic]])) {
         stop(
             "statistic must name one numeric column of markers$DEMs.",

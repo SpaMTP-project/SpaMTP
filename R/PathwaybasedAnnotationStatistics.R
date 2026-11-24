@@ -154,19 +154,18 @@
         as.integer(sum(values > threshold, na.rm = TRUE))
     }, integer(1))
     valid <- is.finite(maximum)
-    scores <- pvalue <- adjusted <- rep(NA_real_, length(ids))
+    scores <- rep(NA_real_, length(ids))
     if (sum(valid) > 1L) {
         scores[valid] <- corrWeight * .annotationZ(abs(maximum[valid])) +
             nWeight * .annotationZ(number[valid])
-        pvalue[valid] <- stats::pnorm(scores[valid], lower.tail = FALSE)
-        adjusted[valid] <- stats::p.adjust(pvalue[valid], method = "BH")
     }
+    ranks <- as.integer(rank(-scores, ties.method = "min", na.last = "keep"))
     result <- data.frame(
         metabolite = unname(vapply(ids, .annotationStatisticsName, character(1),
             source = input$source
         )),
-        ramp_id = ids, n_sig_path = unname(number), max_cor = unname(maximum),
-        z_score = scores, pval = pvalue, pval_adj = adjusted
+        ramp_id = ids, n_pos_path = unname(number), max_cor = unname(maximum),
+        z_score = scores, rank = ranks
     )
     result[order(-result$z_score, result$ramp_id, na.last = TRUE), ]
 }
@@ -176,22 +175,23 @@
 #' Pearson correlations are calculated directly between a selected m/z assay
 #' and pathway expression in `altExp`, aligned by pixel IDs.
 #'
-#' @details For each candidate, max_cor is the signed correlation of the
+#' @details For each candidate, `max_cor` is the signed correlation of the
 #' pathway with largest absolute correlation; ties use pathway ID order.
-#' n_sig_path counts finite correlations strictly greater than `corrThreshold`
+#' `n_pos_path` counts finite correlations strictly greater than `corrThreshold`
 #' (zero therefore counts positive correlations, not every pathway).
-#' The score is corrWeight * scale(abs(max_cor)) +
-#' nWeight * scale(n_sig_path), across candidates for one feature.
-#' A constant component contributes zero. Constant expression and unmeasured
-#' pathways have undefined correlations. Scores require two evaluable
-#' candidates; otherwise scores and probabilities are NA.
+#' The composite ranking score is `corrWeight * scale(abs(max_cor)) +
+#' nWeight * scale(n_pos_path)`, standardised across the candidate identities
+#' of one mass feature. A constant component contributes zero. Constant
+#' expression and unmeasured pathways have undefined correlations. Scores and
+#' ranks require at least two evaluable candidates; otherwise `z_score` and
+#' `rank` are `NA`.
 #'
-#' pval is the standard-normal upper tail of this weighted score; pval_adj
-#' applies BH within each feature. These are legacy heuristic ranking measures,
-#' not calibrated identification p-values: the weighted components are not
-#' independent, the combined score need not be standard normal, and pixels are
-#' not biological replicates. Correlation is across all supplied pixels;
-#' subset samples/conditions beforehand when appropriate.
+#' Both `z_score` and `rank` are heuristic within-feature prioritization
+#' measures rather than calibrated hypothesis tests: no null distribution or
+#' p-values are computed because pathway counts and maximal correlations vary
+#' with database membership size and spatial pixels are not independent
+#' biological replicates. Correlation is across all supplied pixels; subset
+#' samples or conditions beforehand when appropriate.
 #'
 #' Current scored RaMP annotations take precedence over rowData RaMP IDs.
 #' Older all_Isomers_IDs columns can be mapped via source_df$sourceId.
@@ -207,9 +207,11 @@
 #' @param pathwayAltExp Alternative experiment containing pathway-level scores
 #'   (default = `"pathway"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
-#' @param mzAssayName Expression assay in the MSI experiment.
+#' @param mzAssayName Expression assay in the MSI experiment (default =
+#'   `"logcounts"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
-#' @param pathwayAssayName Expression assay in the pathway experiment.
+#' @param pathwayAssayName Expression assay in the pathway experiment
+#'   (default = `"pathwayScores"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param corrThreshold Minimum signed pathway correlation.
 #' @param corrWeight,nWeight Non-negative weights, not both zero.
@@ -217,8 +219,8 @@
 #' @param databaseVersion,databaseSource,databaseLocalDir Database
 #'   selection;
 #'   see loadSpaMTPDatabase.
-#' @return A data frame ordered by decreasing score, containing metabolite,
-#'   ramp_id, n_sig_path, max_cor, z_score, pval and pval_adj.
+#' @return A data frame ordered by decreasing `z_score`, containing
+#'   `metabolite`, `ramp_id`, `n_pos_path`, `max_cor`, `z_score`, and `rank`.
 #' @export
 #' @examples
 #' data(spamtp_example)
@@ -230,7 +232,7 @@
 #' )
 calculateSingleAnnotationStatistics <- function(
     mz, data, mzAltExp = NULL, pathwayAltExp = "pathway",
-    mzAssayName = "counts", pathwayAssayName = "pathwayScores", corrThreshold = 0,
+    mzAssayName = "logcounts", pathwayAssayName = "pathwayScores", corrThreshold = 0,
     corrWeight = 1, nWeight = 1, database = NULL,
     databaseVersion = "latest", databaseSource = c("auto", "spamtpdb"),
     databaseLocalDir = NULL, mzPpm = 5
@@ -288,22 +290,24 @@ calculateSingleAnnotationStatistics <- function(
 #' createPathwayObject is reused to calculate scores in a temporary altExp.
 #' Set pathwayScores=TRUE to use an existing pathway-level assay directly.
 #' Input containers are never modified.
-#' @details Uses the score definition and missing-data rules documented in
-#' [calculateSingleAnnotationStatistics()]. The reported pval and pval_adj
-#' columns are heuristic ranking measures, not calibrated identification
-#' p-values or biological-replicate inference.
+#' @details Uses the heuristic within-feature ranking score and missing-data
+#' rules documented in [calculateSingleAnnotationStatistics()]. No p-values or
+#' biological-replicate hypothesis tests are computed.
 #' @inheritParams calculateSingleAnnotationStatistics
 #' @param pathwayAltExp Alternative experiment of RaMP analytes, or pathway
 #'   scores when pathwayScores=TRUE (default = `"pathway"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
-#' @param pathwayAssayName Input expression assay in `pathwayAltExp`.
+#' @param pathwayAssayName Input expression assay in `pathwayAltExp`. When
+#'   `NULL` (default), uses `"pathwayScores"` when `pathwayScores = TRUE` and
+#'   `"logcounts"` when `pathwayScores = FALSE`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param returnTop Return one best evaluable candidate per feature; FALSE
 #'   returns a named list of all candidate tables. Features without a score
-#' remain as NA rows in top results and NULL entries when no table is possible.
+#'   remain as NA rows in top results and NULL entries when no table is possible.
 #' @param pathwayScores Whether `pathwayAltExp` already contains pathway scores.
-#' @return A data.frame preserving feature order and rowData, with ranked
-#'   annotation columns; or a named list when returnTop=FALSE.
+#' @return A data.frame preserving feature order and rowData, with heuristic
+#'   ranking columns (`metabolite`, `ramp_id`, `n_pos_path`, `max_cor`,
+#'   `z_score`, `rank`); or a named list when `returnTop = FALSE`.
 #' @inheritParams createPathwayAssay
 #' @export
 #' @examples
@@ -312,13 +316,12 @@ calculateSingleAnnotationStatistics <- function(
 #' index <- buildPathwayIndex(spamtp_example$database)
 #' spe <- createPathwayObject(spe, altExp = "transcriptome", pathwayIndex = index)
 #' result <- calculateAnnotationStatistics(spe,
-#'     pathwayAssayName = "pathwayScores",
 #'     pathwayScores = TRUE, pathwayIndex = index, database = spamtp_example$database
 #' )
 #' head(result)
 calculateAnnotationStatistics <- function(
     data, mzAltExp = NULL, pathwayAltExp = "pathway",
-    mzAssayName = "counts", pathwayAssayName = "counts", returnTop = TRUE,
+    mzAssayName = "logcounts", pathwayAssayName = NULL, returnTop = TRUE,
     corrThreshold = 0, corrWeight = 1, nWeight = 1,
     database = NULL, databaseVersion = "latest",
     databaseSource = c("auto", "spamtpdb"), databaseLocalDir = NULL,
@@ -327,6 +330,9 @@ calculateAnnotationStatistics <- function(
     geneReferenceVersion = "latest", geneReferenceLocalDir = NULL,
     organism = "Homo sapiens", duplicateGenes = c("error", "mean", "sum")
 ) {
+    if (is.null(pathwayAssayName)) {
+        pathwayAssayName <- if (isTRUE(pathwayScores)) "pathwayScores" else "logcounts"
+    }
     source <- match.arg(databaseSource)
     database <- .pathway_database(database, pathwayIndex)
     required <- c(
@@ -383,8 +389,8 @@ calculateAnnotationStatistics <- function(
     }
     empty <- data.frame(
         metabolite = NA_character_, ramp_id = NA_character_,
-        n_sig_path = NA_integer_, max_cor = NA_real_, z_score = NA_real_,
-        pval = NA_real_, pval_adj = NA_real_
+        n_pos_path = NA_integer_, max_cor = NA_real_, z_score = NA_real_,
+        rank = NA_integer_
     )
     top <- do.call(rbind, lapply(result, function(table) {
         if (is.null(table) || !any(is.finite(table$z_score))) {

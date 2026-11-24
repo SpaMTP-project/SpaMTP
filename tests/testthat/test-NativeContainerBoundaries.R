@@ -32,7 +32,8 @@ test_that("TMM supports a plain alternative SummarizedExperiment", {
     plain <- SummarizedExperiment::SummarizedExperiment(
         assays = SummarizedExperiment::assays(transcriptome)
     )
-    object <- addTranscriptome(object, plain)
+    expect_error(addTranscriptome(object, plain), "already exists")
+    object <- addTranscriptome(object, plain, overwrite = TRUE)
     result <- tmmNormalize(object, "region", "edge", altExp = "transcriptome")
     expect_equal(SummarizedExperiment::assays(result), SummarizedExperiment::assays(object))
     expect_true("normcounts" %in% SummarizedExperiment::assayNames(
@@ -48,7 +49,7 @@ test_that("paired pixels must be unique and SCE conversion retains infrastructur
     object <- nativeFixture()
     transcriptome <- .assayData(object, "transcriptome")
     colnames(transcriptome)[2] <- colnames(transcriptome)[1]
-    expect_error(addTranscriptome(object, transcriptome), "unique")
+    expect_error(addTranscriptome(object, transcriptome, name = "extra"), "unique")
     sce <- SingleCellExperiment::SingleCellExperiment(
         assays = SummarizedExperiment::assays(object),
         rowData = SummarizedExperiment::rowData(object),
@@ -208,13 +209,13 @@ test_that("RaMP aggregation retains feature IDs and pixel ordering", {
     object <- nativeFixture()
     matrix <- rbind(geneA = 1:6, geneB = 6:1, geneC = c(3, 1, 4, 1, 5, 9))
     colnames(matrix) <- colnames(object)
-    object <- addTranscriptome(object, matrix)
+    object <- addTranscriptome(object, matrix, overwrite = TRUE)
     database <- list(chem_props = data.frame(), source_df = data.frame(
         rampId = c("RAMP_G_2", "RAMP_G_1", "RAMP_G_2"),
         commonName = c("GENEA", "GENEC", "GENEB")
     ))
     result <- createPathwayAssay(object,
-        analyteType = "genes", altExp = "transcriptome",
+        analyteType = "genes", altExp = "transcriptome", assayName = "counts",
         outputExperiment = "ramp", database = database, verbose = FALSE
     )
     ramp <- .assayData(result, "ramp")

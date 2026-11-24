@@ -99,11 +99,14 @@ test_that("symbol, previous symbol, stable ID and equivalent RaMP expression agr
     SingleCellExperiment::altExp(x, "transcriptome") <- rna
     duplicated <- createPathwayObject(x, altExp = "transcriptome", pathwayIndex = f$index)
     expect_equal(.assayData(duplicated, "pathway", "pathwayScores"), .assayData(expected, "pathway", "pathwayScores"))
-    SummarizedExperiment::assay(rna, "counts")[2, ] <- 3 * f$expression[1, ]
+    SummarizedExperiment::assay(rna, "logcounts")[2, ] <- 3 * log1p(f$expression[1, ])
     SingleCellExperiment::altExp(x, "transcriptome") <- rna
     expect_error(createPathwayAssay(x, "genes", "transcriptome", pathwayIndex = f$index), "Multiple expression")
     averaged <- createPathwayAssay(x, "genes", "transcriptome", pathwayIndex = f$index, duplicateGenes = "mean")
-    expect_equal(as.numeric(.assayData(averaged, "pathway")["RAMP_G_1", ]), 2 * as.numeric(f$expression[1, ]))
+    expect_equal(
+        as.numeric(.assayData(averaged, "pathway_features", "logcounts")["RAMP_G_1", ]),
+        2 * as.numeric(log1p(f$expression[1, ]))
+    )
 })
 
 test_that("named plots use score-object members and reject ambiguous display names", {
@@ -207,7 +210,7 @@ test_that("RaMP-only assays exclude unmapped symbols from the measured universe"
     expect_warning(mapped <- createPathwayAssay(f$object, "genes", "transcriptome",
         assayName = "logcounts", pathwayIndex = index
     ), "unresolved in RaMP-only")
-    target <- SingleCellExperiment::altExp(mapped, "pathway")
+    target <- SingleCellExperiment::altExp(mapped, "pathway_features")
     expect_identical(rownames(target), c("RAMP_G_1", "RAMP_G_2"))
     expect_equal(
         S4Vectors::metadata(target)$pathway_mapping$inputs$status,

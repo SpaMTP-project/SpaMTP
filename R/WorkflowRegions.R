@@ -167,8 +167,10 @@
                 info$moran_provenance <- S4Vectors::metadata(fit)$moransi
             }
             if (config$graph_pca) {
-                E <- t(scale(t(as.matrix(.assayData(small, layer = "workflow")))))
-                E[!is.finite(E)] <- 0
+                E <- .delayedScaleMatrix(
+                    .assayData(small, layer = "workflow"),
+                    center = TRUE, scale = TRUE, delayed = TRUE
+                )$scaled
                 SummarizedExperiment::assay(small, "scaled") <- E
                 fit <- runSpatialGraphPCA(small,
                     nComponents = min(5L, nrow(E) - 1L),
@@ -253,7 +255,7 @@ analyzeSpaMTPRegions <- function(
     markers = TRUE, spatialBlocks = 6
 ) {
     if (!inherits(result, "spamtp_workflow")) stop("result must be a spamtp_workflow.", call. = FALSE)
-    .wf_number(minRegionSize, "min_region_size", 1, TRUE)
+    .wf_number(minRegionSize, "minRegionSize", 1, TRUE)
     withr::local_seed(result$settings$seed)
     regions <- regions %||% result$settings$group
     if (is.null(regions) && "workflow_cluster" %in% colnames(SummarizedExperiment::colData(result$object))) {

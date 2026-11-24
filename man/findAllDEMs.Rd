@@ -2,8 +2,7 @@
 % Please edit documentation in R/DifferentialMZPeaks.R
 \name{findAllDEMs}
 \alias{findAllDEMs}
-\title{Finds differentially expressed m/z values/metabolites between all comparison
-groups.}
+\title{Characterize differentially abundant features across groups}
 \usage{
 findAllDEMs(
   data,
@@ -14,7 +13,7 @@ findAllDEMs(
   runName = "findAllDEMs",
   annotationColumn = NULL,
   altExp = NULL,
-  assayName = "counts",
+  assayName = NULL,
   returnIndividual = FALSE,
   verbose = TRUE,
   seed = 1234,
@@ -42,7 +41,7 @@ The default 1.2 tests against a 20 percent change; 2 tests a twofold change.
 Not used to filter marker or biological-replicate results.}
 
 \item{outputDir}{A character string defining the directory path for all
-output files to be stored. This path must a new directory. Else, set to
+output files to be stored. This path must be a new directory. Else, set to
 NULL as default.}
 
 \item{runName}{A character string defining the title of this DE analysis
@@ -55,10 +54,13 @@ that will be used when saving DEMs to .csv file (default = 'findAllDEMs').}
 (default = \code{NULL} for the primary experiment).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{assayName}{Expression assay name within the selected experiment
-(default = \code{"counts"}). Choose the value scale for the analysis: technical
-pooling mode requires finite non-negative unlogged values; marker and
-replicate modes use the supplied values directly, commonly \code{"logcounts"}.
+\item{assayName}{Expression assay name within the selected experiment.
+When \code{NULL} (default), \code{"logcounts"} is used for \code{"markers"} and
+\code{"replicate"} modes (which compute log-scale differences \code{logFC}), and
+\code{"counts"} is used for \code{"technical"} pooling mode (which requires finite
+non-negative unlogged intensities). Passing untransformed \code{"counts"} to
+\code{"markers"} or \code{"replicate"} mode raises an error so \code{logFC} is never
+computed on raw intensities.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{returnIndividual}{In technical mode, return one result per group
@@ -99,8 +101,47 @@ limma tables and the biological-replicate design. Marker mode may return
 \code{status = "skipped"} with a reason when too few groups are eligible.
 }
 \description{
-Finds differentially expressed m/z values/metabolites between all comparison
-groups.
+Evaluates group-level differences across measured m/z features or genes
+using descriptive regional marker effect sizes (\code{method = "markers"},
+default), biological-replicate linear models (\code{method = "replicate"}), or
+opt-in technical pixel-pool contrasts (\code{method = "technical"}).
+}
+\details{
+Each \code{method} uses a distinct statistical model and inferential scope:
+\itemize{
+\item \strong{\code{method = "markers"} (default; descriptive, no hypothesis
+test):} Runs \code{scran::scoreMarkers()} on log-scale intensities
+(\code{"logcounts"} by default; raw \code{"counts"} are rejected) to compute
+pairwise one-vs-each-other-region effect sizes: \code{logFC} (difference
+between \code{mean_region} and equally weighted \code{mean_reference}),
+\code{mean_auc}/\code{min_auc}, \code{mean_cohen}/\code{min_cohen}, and nonzero detection
+fractions. No pixel-level P values are calculated because spatially
+adjacent pixels are not independent biological replicates. When
+\code{spatialBlocks > 0}, a coordinate-only leave-one-block-out sensitivity
+refit summarizes effect stability with region labels held fixed; these
+blocks are sensitivity partitions, not biological replicates or confidence
+intervals.
+\item \strong{\code{method = "replicate"} (inferential):} Aggregates log-scale
+intensities to equally weighted biological-replicate means (one mean per
+replicate-group unit) and fits \code{limma::lmFit()}, \code{limma::contrasts.fit()},
+and \code{limma::eBayes(trend = TRUE)} for each entry in \code{contrasts} (adding a
+replicate blocking term when \code{paired = TRUE}). Tests the two-sided null
+hypothesis of zero mean difference across independent biological
+replicates with Benjamini-Hochberg adjustment (\code{adj.P.Val}) within each
+modality and contrast. Assumes independent biological replicates and
+approximate normality of replicate means after empirical-Bayes
+mean-variance trend moderation, and requires at least three replicates per
+group (or three complete pairs).
+\item \strong{\code{method = "technical"} (opt-in compatibility mode;
+pseudoreplication caveat):} Partitions each group into \code{n} random pixel
+pools via \code{\link[=runPooling]{runPooling()}}, transforms pool totals to
+\verb{log2(1 + mean intensity per pixel)}, and calls \code{\link[=runDE]{runDE()}}
+(\code{limma::eBayes(robust = TRUE)} and
+\code{limma::treat(lfc = log2(foldChangeThreshold), robust = TRUE)}). Tests the
+one-vs-rest interval null \verb{|log2FC| <= log2(foldChangeThreshold)} with
+per-group Benjamini-Hochberg (\code{FDR}) adjustment. Random pixel pools
+violate sample independence and cannot establish biological replication.
+}
 }
 \examples{
 ## Paired treatment/control design with four simulated patients

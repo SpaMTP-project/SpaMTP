@@ -23,11 +23,14 @@
 #'
 #' @examples
 #' lipids <- data.frame(annotations = c("PC 16:0/18:1", "PE 18:0/20:4"))
-#' refineLipids(lipids, database = "Shorthand2020", verbose = FALSE)
+#' if (requireNamespace("rgoslin", quietly = TRUE)) {
+#'     refineLipids(lipids, database = "Shorthand2020", verbose = FALSE)
+#' }
 refineLipids <- function(
     data, annotationColumn = "annotations", database = "HMDB",
     lipidInfo = "simple", verbose = TRUE
 ) {
+    .requireSuggested("rgoslin")
     if (!(lipidInfo %in% c("simple", "all"))) {
         warning("Invalid input for 'lipidInfo'!... Must be either 'all' or 'simple'. Will use default == 'simple'")
         lipidInfo <- "simple"

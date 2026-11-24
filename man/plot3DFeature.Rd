@@ -69,8 +69,10 @@ SpatialExperiment accessors. Only one sample is displayed at a time.
 \examples{
 data(spamtp_example)
 spe <- spamtp_example$experiment
-plot3DFeature(spe,
-    features = c("GENE1", "ion1"),
-    modalities = c("transcriptome", "main")
-)
+if (requireNamespace("plotly", quietly = TRUE)) {
+    plot3DFeature(spe,
+        features = c("GENE1", "ion1"),
+        modalities = c("transcriptome", "main")
+    )
+}
 }

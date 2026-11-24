@@ -207,7 +207,7 @@ test_that("regional pathway ranks and memberships use the same gene identities",
     object <- SpaMTPData::spaMTPExampleData()
     counts <- matrix(seq_len(36), 3, dimnames = list(c("GENEA", "GENEB", "GENEC"), colnames(object)))
     SingleCellExperiment::altExp(object, "transcriptome") <-
-        SingleCellExperiment::SingleCellExperiment(assays = list(counts = counts))
+        SingleCellExperiment::SingleCellExperiment(assays = list(counts = counts, logcounts = log1p(counts)))
     db <- gene_mapping_fixture()
     db$chem_props <- data.frame()
     db$pathway$pathwayName <- c("first", "second", "conflict", "orphan")

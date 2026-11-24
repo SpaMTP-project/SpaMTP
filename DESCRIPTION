@@ -1,7 +1,7 @@
 Package: SpaMTP
 Type: Package
 Title: Spatial Metabolomics and Multi-Omics Analysis
-Version: 0.99.20
+Version: 0.99.21
 Authors@R: c(
     person("Andrew", "Causer",
             email = "a.causer@uq.edu.au", 
@@ -41,6 +41,11 @@ Suggests:
     pheatmap,
     scater,
     DropletUtils,
+    ggridges,
+    htmlwidgets,
+    plotly,
+    rgoslin,
+    shiny,
     BiocStyle,
     knitr,
     reticulate,
@@ -67,12 +72,10 @@ Imports:
     FNN,
     ggdendro,
     ggplot2,
-    ggridges,
     grDevices,
     graphics,
     grid,
     httr,
-    htmlwidgets,
     htmltools,
     jsonlite,
     limma,
@@ -81,16 +84,13 @@ Imports:
     MatrixGenerics,
     MetaboCoreUtils,
     methods,
-    plotly,
     png,
-    rgoslin,
     rlang,
     RSpectra,
     scales,
     scran,
     scrapper,
     sf,
-    shiny,
     SingleCellExperiment,
     S4Vectors,
     SpaMTPdb (>= 0.99.6),

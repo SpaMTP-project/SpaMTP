@@ -14,7 +14,8 @@ annotateSMILESStructure(
 )
 }
 \arguments{
-\item{db}{A metabolite data frame.}
+\item{db}{A \code{data.frame}, \code{data.table}, or \code{S4Vectors::DataFrame} containing
+a SMILES column.}
 
 \item{smilesColumn}{Column containing SMILES. When \code{NULL}, SpaMTP detects
 \code{iso_smiles}, \code{canonical_smiles}, or \code{smiles}.}
@@ -29,13 +30,14 @@ missing values are filled.}
 \item{BPPARAM}{BiocParallel parameters passed to \code{\link[=deconvolveSMILES]{deconvolveSMILES()}}.}
 }
 \value{
-\code{db} with structure-derived columns appended or completed.
+\code{db} (preserving \code{S4Vectors::DataFrame} when supplied) with
+structure-derived columns appended or completed.
 }
 \description{
 Add SMILES-derived structural features to a metabolite database
 }
 \examples{
-compounds <- data.frame(smiles = c("CCO", "CC(O)C(O)=O"))
+compounds <- S4Vectors::DataFrame(smiles = c("CCO", "CC(O)C(O)=O"))
 annotated <- annotateSMILESStructure(compounds)
 annotated[, c("smiles", "alcohol_hydroxyl_sites", "carboxyl_sites")]
 }

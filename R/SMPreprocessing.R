@@ -404,8 +404,8 @@ tmmNormalize <- function(
 #'   FALSE).
 
 #'
-#' @return A data.frame containing the relative transformed and sum counts
-#'   required for various QC plots
+#' @return A data.frame containing per-group mean intensities (optionally
+#'   filtered by quantile cutoffs and log10-transformed) required for QC plots.
 #' @export
 #'
 #' @examples
@@ -443,8 +443,13 @@ statPlot <- function(
 
     for (dataset in names(data_list)) {
         indices <- data_list[[dataset]]
-        df[[dataset]] <- Matrix::rowSums(
-            assayMatrix[, indices, drop = FALSE]
+        sub <- assayMatrix[, indices, drop = FALSE]
+        df[[dataset]] <- as.numeric(
+            if (.isDelayed(sub)) {
+                DelayedArray::rowMeans(sub)
+            } else {
+                Matrix::rowMeans(sub)
+            }
         )
     }
 
@@ -535,7 +540,9 @@ statPlot <- function(
 #' @examples
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
-#' mzRidgePlot(spe, groupBy = "region", mzs = c("ion1", "ion3"))
+#' if (requireNamespace("ggridges", quietly = TRUE)) {
+#'     mzRidgePlot(spe, groupBy = "region", mzs = c("ion1", "ion3"))
+#' }
 mzRidgePlot <- function(
     data,
     groupBy = NULL,
@@ -552,6 +559,7 @@ mzRidgePlot <- function(
     cols = NULL,
     verbose = FALSE
 ) {
+    .requireSuggested("ggridges")
     data <- statPlot(
         data = data,
         groupBy = groupBy,

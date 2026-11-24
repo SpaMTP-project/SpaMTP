@@ -629,12 +629,13 @@ maldiMatrixRules <- function(
     BPPARAM = BiocParallel::SerialParam(),
     retainStructureRecords = FALSE
 ) {
-    if (!is.data.frame(db)) {
-        stop("db must be a data.frame or data.table.")
+    if (!.isTabular(db)) {
+        stop("db must be a data.frame, data.table, or S4Vectors::DataFrame.")
     }
     database_metadata <- attr(db, "spamtp_database", exact = TRUE)
     inferStructure <- match.arg(inferStructure)
     structureBackend <- match.arg(structureBackend)
+    db <- .asDataFrameInput(db)
     db <- as.data.frame(db, stringsAsFactors = FALSE)
     supplied_proton_col <- .first_existing_column(
         db,
@@ -2043,7 +2044,7 @@ annotateMZ <- function(
         stop("The supplied index polarity does not match polarity.")
     } else if (!is.null(maldiMatrix) &&
         !identical(index$maldi_matrix, .normalise_maldi_matrix(maldiMatrix))) {
-        stop("The supplied index MALDI matrix profile does not match maldi_matrix.")
+        stop("The supplied index MALDI matrix profile does not match maldiMatrix.", call. = FALSE)
     } else {
         index <- .reuse_mz_index(index, adducts, db, rules,
             inferStructure = if (!missing(inferStructure)) match.arg(inferStructure),

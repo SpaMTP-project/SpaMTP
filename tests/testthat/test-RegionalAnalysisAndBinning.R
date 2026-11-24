@@ -13,6 +13,12 @@ test_that("unequal pixel populations do not create technical fold changes", {
     hit <- signal$DEMs[signal$DEMs$group == "large" & signal$DEMs$feature %in% paste0("f", 1:4), ]
     expect_equal(nrow(hit), 4L)
     expect_true(all(hit$FDR < 0.05 & hit$logFC > 0.9 & hit$logFC < 1.1))
+    expect_error(findAllDEMs(object, "region", verbose = FALSE), "logcounts")
+    expect_error(
+        findAllDEMs(object, "region", assayName = "counts", verbose = FALSE),
+        "untransformed `counts`"
+    )
+    object <- normalizeSMData(object, "LogNormalize", verbose = FALSE)
     default <- findAllDEMs(object, "region", verbose = FALSE)
     expect_true(all(c("mean_auc", "mean_cohen") %in% names(default$DEMs)))
     expect_false(any(c("FDR", "p_val_adj", "P.Value") %in% names(default$DEMs)))
@@ -31,12 +37,16 @@ test_that("numeric spectral tolerances have explicit mass units", {
 test_that("unnamed observations work through PCA, clustering and ion plots", {
     withr::local_seed(17)
     object <- SpatialExperiment::SpatialExperiment(
-        assays = list(counts = matrix(stats::runif(30), 3, dimnames = list(c("a", "b", "c"), NULL))),
+        assays = list(
+            counts = matrix(stats::runif(30), 3, dimnames = list(c("a", "b", "c"), NULL)),
+            logcounts = log2(1 + matrix(stats::runif(30), 3, dimnames = list(c("a", "b", "c"), NULL)))
+        ),
         rowData = S4Vectors::DataFrame(mz = c(100, 200, 300)),
         spatialCoords = cbind(x = 1:10, y = rep(1:2, 5)))
     before <- object
     object <- runMetabolicPCA(object, npcs = 2, verbose = FALSE)
     clustered <- getKmeanClusters(object, clusters = 2)
+    expect_true(is.factor(clustered$spatial_clusters))
     expect_equal(length(clustered$spatial_clusters), 10L)
     expect_null(colnames(clustered))
     plot <- imageMZPlot(before, 100)

@@ -43,6 +43,9 @@ Selection uses the exact points returned by plotly's lasso tool.
 \examples{
 data(spamtp_example)
 spe <- spamtp_example$experiment
-app <- selectROIs(spe, launch = FALSE)
-if (interactive()) shiny::runApp(app)
+if (requireNamespace("shiny", quietly = TRUE) &&
+    requireNamespace("plotly", quietly = TRUE)) {
+    app <- selectROIs(spe, launch = FALSE)
+    if (interactive()) shiny::runApp(app)
+}
 }

@@ -15,10 +15,11 @@
 #' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
 #'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment
-#'   (default = `"counts"`), read with `SummarizedExperiment::assay()`.
+#'   (default = `"logcounts"`), read with `SummarizedExperiment::assay()`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param showVariancePlot Whether to store a variance plot in
-#'   `metadata(object)$reduction_plots[[reductionName]]` (default = FALSE).
+#'   `metadata(...)$reduction_plots[[reductionName]]` of the selected
+#'   experiment (default = FALSE).
 #'   The plot is returned with the object and is never printed automatically.
 #' @param binResolution Numeric value defining the resolution to use for
 #'   binning m/z peaks. If set to `NULL`, no binning will be performed (default
@@ -30,10 +31,11 @@
 #'   respective m/z peaks that fall within a bin. Options for this parameter can
 #'   be one of "sum", "mean", "max" or "min". `binResolution` must be provided
 #'   for this parameter to be implemented (default = "sum").
-#' @param reductionName Name in `SingleCellExperiment::reducedDimNames(object)`
-#'   for the resulting embedding (default = `"pca"`). Even when the input
-#'   expression is in an alternative experiment, the embedding is stored in
-#'   the parent object's `reducedDim()`.
+#' @param reductionName Name in `SingleCellExperiment::reducedDimNames()` for
+#'   the resulting embedding (default = `"pca"`). Stored on the primary
+#'   experiment when `altExp` selects the primary experiment, or inside
+#'   `SingleCellExperiment::altExp(object, altExp)` when `altExp` selects an
+#'   alternative experiment so the primary experiment's PCA is not overwritten.
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
 #'   message will be shown, else the message will be suppressed (default = TRUE).
 #' @param features Optional exact feature identifiers. When supplied, all and
@@ -42,12 +44,13 @@
 #' @param ntop Number of most variable features used when `features` is NULL.
 #'
 #'
-#' @return The input with PCA embeddings in reducedDim().
+#' @return The input container with PCA embeddings stored in `reducedDim()` of
+#'   the selected primary or alternative experiment.
 #' @export
 #'
 #' @examples
-#' counts <- matrix(seq_len(30), nrow = 5)
-#' sce <- SingleCellExperiment::SingleCellExperiment(assays = list(counts = counts))
+#' logcounts <- log2(1 + matrix(seq_len(30), nrow = 5))
+#' sce <- SingleCellExperiment::SingleCellExperiment(assays = list(logcounts = logcounts))
 #' sce <- runMetabolicPCA(sce, npcs = 2, verbose = FALSE)
 #' SingleCellExperiment::reducedDimNames(sce)
 runMetabolicPCA <- function(
@@ -55,7 +58,7 @@ runMetabolicPCA <- function(
     npcs = 30,
     varianceExplainedThreshold = 0.9,
     altExp = NULL,
-    assayName = "counts",
+    assayName = "logcounts",
     showVariancePlot = FALSE,
     binResolution = NULL,
     resolutionUnits = "ppm",
@@ -66,8 +69,9 @@ runMetabolicPCA <- function(
 ) {
     .requireExperiment(object, "SingleCellExperiment")
     analysisData <- .experimentForAssay(object, altExp)
+    isAltExp <- !is.null(altExp) && altExp %in% SingleCellExperiment::altExpNames(object)
     if (!is.null(binResolution)) {
-        if (!identical(analysisData, object)) {
+        if (isAltExp) {
             stop(
                 "Bin the primary MSI experiment, not an alternative modality.",
                 call. = FALSE
@@ -78,7 +82,6 @@ runMetabolicPCA <- function(
             resolution = binResolution, units = resolutionUnits,
             method = binMethod, altExp = altExp, assayName = assayName
         )
-        assayName <- "counts"
     }
     if (!methods::is(analysisData, "SingleCellExperiment")) {
         analysisData <- methods::as(analysisData, "SingleCellExperiment")
@@ -127,11 +130,12 @@ runMetabolicPCA <- function(
             attr(embedding, "rotation") <- loadings[, seq_len(retained), drop = FALSE]
         }
     }
+    target <- if (isAltExp) analysisData else object
     if (isTRUE(showVariancePlot)) {
         varianceData <- data.frame(
             component = seq_along(percentVar), cumulative = cumsum(percentVar) / 100
         )
-        S4Vectors::metadata(object)$reduction_plots[[reductionName]] <-
+        S4Vectors::metadata(target)$reduction_plots[[reductionName]] <-
             ggplot2::ggplot(
                 varianceData,
                 ggplot2::aes(.data$component, .data$cumulative)
@@ -143,14 +147,17 @@ runMetabolicPCA <- function(
                 y = "Cumulative variance explained"
             )
     }
-    SingleCellExperiment::reducedDim(object, reductionName) <- embedding
-    S4Vectors::metadata(object)$reduction_inputs[[reductionName]] <- list(
+    SingleCellExperiment::reducedDim(target, reductionName) <- embedding
+    S4Vectors::metadata(target)$reduction_inputs[[reductionName]] <- list(
         altExp = altExp %||% "main", layer = assayName, features = rownames(attr(embedding, "rotation")),
         scale = scale, method = "scrapper::runPca"
     )
+    object <- if (isAltExp) .replaceExperiment(object, target, altExp) else target
     verbose_message(paste0(
         "Stored ", ncol(embedding), " principal components in reducedDim `",
-        reductionName, "`."
+        reductionName, "`",
+        if (isAltExp) paste0(" of altExp `", altExp, "`") else "",
+        "."
     ), verbose = verbose)
     object
 }
@@ -268,13 +275,17 @@ runSpatialGraphPCA <- function(
 
 
     if (!platform %in% c("Visium", "ST")) {
-        stop("Incorrect value for plantform! platform must be assigned either 'Visium' or 'ST'... If data is not Visium 'spot'-based then set platform to 'ST'")
+        stop(
+            "Incorrect value for platform! platform must be either 'Visium' or 'ST'. ",
+            "If data is not Visium spot-based then set platform to 'ST'.",
+            call. = FALSE
+        )
     }
 
     if (!is.numeric(lambda) || length(lambda) != 1L || !is.finite(lambda) || lambda < 0) {
         stop("lambda must be one finite, non-negative number.", call. = FALSE)
     }
-    .validateFeatureCount(nComponents, "n_components")
+    .validateFeatureCount(nComponents, "nComponents")
 
     assayMatrix <- .assayData(data, altExp, assayName)
     if (.isDelayed(assayMatrix)) {
@@ -310,7 +321,7 @@ runSpatialGraphPCA <- function(
             messageText = paste0(
                 "Using a nearest neighbour value = ",
                 nNeighbors,
-                "! NOTE: the recomended values are -> 'Visium' data: n_neighbors = 6  / 'ST' data: n_neighbors = 4 ...."
+                "! NOTE: the recommended values are -> 'Visium' data: nNeighbors = 6 / 'ST' data: nNeighbors = 4."
             ),
             verbose = verbose
         )
@@ -436,7 +447,7 @@ kNeighborsGraph <- function(
     includeSelf = FALSE,
     alg = "kd_tree"
 ) {
-    .validateFeatureCount(nNeighbors, "n_neighbors")
+    .validateFeatureCount(nNeighbors, "nNeighbors")
     if (any(!is.finite(as.matrix(location)))) {
         stop("Spatial coordinates must be finite.", call. = FALSE)
     }
@@ -496,9 +507,9 @@ kNeighborsGraph <- function(
 
 #' Perform K-means clustering on a specified reduction
 #'
-#' Runs K-means on an embedding read through
-#' `SingleCellExperiment::reducedDim()`
-#' and writes pixel cluster labels to `SummarizedExperiment::colData()`.
+#' Runs K-means via [bluster::clusterRows()] with [bluster::KmeansParam()] on
+#' an embedding read through `SingleCellExperiment::reducedDim()` and writes
+#' pixel cluster labels as a factor to `SummarizedExperiment::colData()`.
 #'
 #' @param data A SingleCellExperiment, including SpatialExperiment, containing
 #'   an embedding such as the result of `runMetabolicPCA()`.
@@ -509,9 +520,9 @@ kNeighborsGraph <- function(
 #' @param clusters Integer defining the number of clusters to form (default =
 #'   8).
 #' @param iterMax Integer defining the maximum number of iterations allowed
-#'   (default = 10).
+#'   (default = 100).
 #' @param nstart Integer stating the number of random sets to choose (default =
-#'   1).
+#'   20).
 #' @param algorithm Character string defining the K-means algorithm to use. One
 #'   of `"Hartigan-Wong"`, `"Lloyd"`, `"Forgy"`, or `"MacQueen"` (default =
 #'   "Hartigan-Wong").
@@ -520,7 +531,7 @@ kNeighborsGraph <- function(
 #' @param seed Integer of the random seed to use for reproducibility (default =
 #'   888).
 #'
-#' @return The input container with cluster assignments in
+#' @return The input container with factor cluster assignments in
 #'   `SummarizedExperiment::colData(data)[[clusterName]]`.
 #' @export
 #'
@@ -534,14 +545,13 @@ getKmeanClusters <- function(
     reduction = "pca",
     clusterName = "spatial_clusters",
     clusters = 8,
-    iterMax = 10,
-    nstart = 1,
+    iterMax = 100,
+    nstart = 20,
     algorithm = c("Hartigan-Wong", "Lloyd", "Forgy", "MacQueen"),
     trace = FALSE,
     seed = 888
 ) {
     .requireExperiment(data, "SingleCellExperiment")
-
 
     if (!reduction %in% SingleCellExperiment::reducedDimNames(data)) {
         stop(
@@ -558,30 +568,42 @@ getKmeanClusters <- function(
         clusters,
         iterMax,
         nstart,
-        algorithm,
+        match.arg(algorithm),
         trace,
         seed
     )
 
-    metadata <- .cellMetadata(data)
-    metadata[[clusterName]] <- labels
-    data <- .setCellMetadata(data, metadata)
-    return(data)
+    .updateColData(data, stats::setNames(list(labels), clusterName))
 }
 
 .kmeanLabels <- function(
     embedding, clusters, iterMax = 100, nstart = 20,
-    algorithm = "Hartigan-Wong", trace = FALSE, seed = 888
+    algorithm = c("Hartigan-Wong", "Lloyd", "Forgy", "MacQueen"),
+    trace = FALSE, seed = 888
 ) {
-    withr::with_seed(
-        seed,
-        stats::kmeans(
-            embedding,
-            centers = clusters,
-            iter.max = iterMax,
-            nstart = nstart,
-            algorithm = algorithm,
-            trace = trace
-        )$cluster
-    )
+    algorithm <- match.arg(algorithm)
+    embedding <- as.matrix(embedding)
+    withr::with_seed(seed, {
+        if (isTRUE(trace)) {
+            fit <- stats::kmeans(
+                embedding,
+                centers = clusters,
+                iter.max = iterMax,
+                nstart = nstart,
+                algorithm = algorithm,
+                trace = TRUE
+            )
+            factor(fit$cluster, levels = seq_len(clusters))
+        } else {
+            bluster::clusterRows(
+                embedding,
+                bluster::KmeansParam(
+                    centers = clusters,
+                    iter.max = iterMax,
+                    nstart = nstart,
+                    algorithm = algorithm
+                )
+            )
+        }
+    })
 }

@@ -124,19 +124,17 @@
             call. = FALSE
         )
     }
-    # Check in blocks, including delayed matrices, without densifying the full input.
-    for (i in split(seq_len(nrow(E)), ceiling(seq_len(nrow(E)) / 500))) {
-        values <- as.matrix(E[i, , drop = FALSE])
-        if (!.allFiniteAssay(values)) stop(
+    if (!.allFiniteAssay(E)) {
+        stop(
             "Input layer contains non-finite values.",
             call. = FALSE
         )
-        if (spec$normalization != "none" && any(values < 0)) {
-            stop(
-                "Log normalization requires non-negative input; choose normalization='none' for transformed data.",
-                call. = FALSE
-            )
-        }
+    }
+    if (spec$normalization != "none" && !.allNonNegativeAssay(E)) {
+        stop(
+            "Log normalization requires non-negative input; choose normalization='none' for transformed data.",
+            call. = FALSE
+        )
     }
     E
 }
@@ -373,7 +371,7 @@ runSpaMTPWorkflow <- function(
     .wf_named(modalities, "modalities")
     modalities <- lapply(modalities, .wf_spec)
     .wf_number(npcs, "npcs", 1, TRUE)
-    .wf_number(maxFeatures, "max_features", 2, TRUE)
+    .wf_number(maxFeatures, "maxFeatures", 2, TRUE)
     .wf_number(associationFeatures, "association_features", 0, TRUE)
     .wf_number(seed, "seed", 0, TRUE)
     withr::local_seed(seed)

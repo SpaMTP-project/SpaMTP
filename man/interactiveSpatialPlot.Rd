@@ -36,6 +36,9 @@ masses, never mean intensities. No browser is launched by this function.
 \examples{
 data(spamtp_example)
 spe <- spamtp_example$experiment
-app <- interactiveSpatialPlot(spe)
-if (interactive()) shiny::runApp(app)
+if (requireNamespace("shiny", quietly = TRUE) &&
+    requireNamespace("plotly", quietly = TRUE)) {
+    app <- interactiveSpatialPlot(spe)
+    if (interactive()) shiny::runApp(app)
+}
 }

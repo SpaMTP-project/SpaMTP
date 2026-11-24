@@ -312,7 +312,13 @@
         result <- stats::setNames(deList, analyteTypes)
     }
     for (type in analyteTypes) {
-        de <- as.data.frame(result[[type]], stringsAsFactors = FALSE)
+        if (!.isTabular(result[[type]])) {
+            stop(
+                "deList[['", type, "']] must be a data.frame or S4Vectors::DataFrame.",
+                call. = FALSE
+            )
+        }
+        de <- .asDataFrameInput(result[[type]])
         if ("feature" %in% names(de) && !"gene" %in% names(de)) {
             names(de)[names(de) == "feature"] <- "gene"
         }

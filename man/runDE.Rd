@@ -57,13 +57,32 @@ analysis outputs, including a DEMs data.frame with a list of differential
 expressed m/z metabolites
 }
 \description{
-Worker function for calculating differentially abundant metabolites per
-pooling group.
-Used by the compatibility \code{method = "technical"} branch of \code{\link[=findAllDEMs]{findAllDEMs()}}.
-Fits limma to \verb{log2(mean intensity per pixel + 1)} and uses \code{limma::treat()};
-an edgeR DGEList stores the values and results, but no edgeR count-model
-test or voom transformation is performed. Technical pools are not independent
-biological replicates.
+Fits one-vs-rest empirical-Bayes moderated linear models with a minimum
+fold-change threshold (\code{limma::treat()}) to log2 per-pixel mean intensities
+of technical pixel pools.
+Used by the opt-in \code{method = "technical"} branch of \code{\link[=findAllDEMs]{findAllDEMs()}}.
+}
+\details{
+\strong{Statistic and null hypothesis:} For each group in \code{ident}, summed pool
+intensities in \code{counts(pooledData)} are divided by
+\code{colData(pooledData)$ncells} and transformed via \code{log2(1 + x)}. A two-group
+linear model (target group versus all remaining pools) is fitted with
+\code{limma::lmFit()}, moderated with \code{limma::eBayes(robust = TRUE)}, and tested
+via \code{limma::treat(lfc = log2(foldChangeThreshold), robust = TRUE)} against
+the interval null hypothesis \verb{|log2FC| <= log2(foldChangeThreshold)}. An
+\code{edgeR::DGEList} stores the pooled values and results, but neither edgeR
+count modelling nor \code{voom} is performed.
+
+\strong{Multiple testing:} Benjamini-Hochberg adjustment (\code{FDR}, renamed from
+\code{limma::topTreat()}'s \code{adj.P.Val}) is computed across all tested features
+separately within each group comparison.
+
+\strong{Assumptions and scope:} Assumes approximately normal, homoscedastic
+\code{log2} pool means under empirical-Bayes variance moderation. Because pools
+created by \code{\link[=runPooling]{runPooling()}} are random technical subdivisions of pixels rather
+than independent biological replicates, the independence assumption is
+violated and resulting P values or FDRs must not be interpreted as
+biological-replicate or population-level inference.
 }
 \examples{
 data(spamtp_example)

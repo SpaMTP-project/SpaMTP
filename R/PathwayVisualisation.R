@@ -463,10 +463,6 @@ plotRegionalPathways <- function(
         stop("labelWidth must be NULL or a positive number.", call. = FALSE)
     }
 
-    resources <- .spamtp_db_bundle(c("analytehaspathway", "pathway"),
-        database = database, version = databaseVersion, source = match.arg(databaseSource),
-        localDir = databaseLocalDir
-    )
     required <- c(
         "pathwayRampId",
         "pathwayName",
@@ -482,7 +478,8 @@ plotRegionalPathways <- function(
         )
     }
     if (!nrow(regpathway)) stop("No pathways to plot.", call. = FALSE)
-    regpathway <- as.data.frame(regpathway)
+    coverage_attr <- attr(regpathway, "pathway_coverage", exact = TRUE)
+    regpathway <- .asDataFrameInput(regpathway)
     if (!is.null(selectedPathways)) {
         keep <- regpathway$pathwayRampId %in% selectedPathways |
             regpathway$pathwayName %in% selectedPathways
@@ -505,10 +502,38 @@ plotRegionalPathways <- function(
         "No selected pathways have estimable enrichment scores.",
         call. = FALSE
     )
-    membership <- split(
-        resources$analytehaspathway$rampId,
-        resources$analytehaspathway$pathwayRampId
-    )
+    membership <- list()
+    if (is.null(database) && !is.null(coverage_attr)) {
+        cov_tables <- if (is.data.frame(coverage_attr)) {
+            list(coverage_attr)
+        } else if (is.list(coverage_attr)) {
+            Filter(is.data.frame, coverage_attr)
+        } else {
+            list()
+        }
+        for (tbl in cov_tables) {
+            if (all(c("pathwayRampId", "database_members") %in% names(tbl))) {
+                hits <- which(tbl$pathwayRampId %in% ids)
+                for (h in hits) {
+                    pid <- as.character(tbl$pathwayRampId[[h]])
+                    membership[[pid]] <- unique(c(
+                        membership[[pid]],
+                        as.character(unlist(tbl$database_members[[h]]))
+                    ))
+                }
+            }
+        }
+    }
+    if (!is.null(database) || !all(ids %in% names(membership))) {
+        resources <- .spamtp_db_bundle(c("analytehaspathway", "pathway"),
+            database = database, version = databaseVersion, source = match.arg(databaseSource),
+            localDir = databaseLocalDir
+        )
+        membership <- split(
+            resources$analytehaspathway$rampId,
+            resources$analytehaspathway$pathwayRampId
+        )
+    }
     sets <- lapply(ids, function(id) unique(membership[[id]]))
     distance <- matrix(0, length(ids), length(ids), dimnames = list(ids, ids))
     if (length(ids) > 1L) {

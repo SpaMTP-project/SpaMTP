@@ -284,7 +284,7 @@ matrixIonTable <- function(
     }
     m <- .spamtp_mass_constants()
     formula <- formulas[[key]]
-    .validateFeatureCount(maxMolecules, "max_molecules")
+    .validateFeatureCount(maxMolecules, "maxMolecules")
     mass <- unname(MetaboCoreUtils::calculateMass(formula))
     has_o <- .element_count(formula, "O") > 0
     label <- toupper(key)
@@ -346,6 +346,9 @@ flagMatrixPeaks <- function(
     polarity = c("positive", "negative"), ppm = 5,
     maxMolecules = 3L
 ) {
+    if (!is.numeric(ppm) || length(ppm) != 1L || !is.finite(ppm) || ppm < 0) {
+        stop("ppm must be one finite non-negative number.", call. = FALSE)
+    }
     mz <- .parseNumeric(mz)
     if (any(!is.finite(mz))) stop("mz must be finite.", call. = FALSE)
     ions <- matrixIonTable(maldiMatrix, match.arg(polarity), maxMolecules)
@@ -377,8 +380,14 @@ flagMatrixPeaks <- function(
                 call. = FALSE
             )
         }
-        profiles <- as.matrix(intensity)
-        intensity <- rowMeans(profiles)
+        profiles <- intensity
+        intensity <- as.numeric(
+            if (.isDelayed(intensity)) {
+                DelayedArray::rowMeans(intensity)
+            } else {
+                Matrix::rowMeans(intensity)
+            }
+        )
     }
     if (any(!is.finite(intensity)) ||
         (!is.null(profiles) && !.allFiniteAssay(profiles))) {
@@ -414,8 +423,8 @@ flagMatrixPeaks <- function(
     if (is.null(profiles)) {
         return(NA_real_)
     }
-    a <- profiles[i, ]
-    b <- profiles[j, ]
+    a <- as.numeric(profiles[i, ])
+    b <- as.numeric(profiles[j, ])
     if (length(a) < 2L || length(b) < 2L ||
         !isTRUE(stats::sd(a) > 0) || !isTRUE(stats::sd(b) > 0)) {
         return(NA_real_)
@@ -452,6 +461,21 @@ flagIsotopePeaks <- function(
     mz, intensity, ppm = 3, charge = 1L,
     minCor = 0.5, maxRatio = NULL
 ) {
+    if (!is.numeric(ppm) || length(ppm) != 1L || !is.finite(ppm) || ppm < 0) {
+        stop("ppm must be one finite non-negative number.", call. = FALSE)
+    }
+    if (!is.numeric(charge) || length(charge) != 1L || !is.finite(charge) ||
+        charge == 0 || charge != floor(charge)) {
+        stop("charge must be a single non-zero integer.", call. = FALSE)
+    }
+    if (!is.numeric(minCor) || length(minCor) != 1L || !is.finite(minCor) ||
+        minCor < -1 || minCor > 1) {
+        stop("minCor must be a single finite number between -1 and 1.", call. = FALSE)
+    }
+    if (!is.null(maxRatio) && (!is.numeric(maxRatio) || length(maxRatio) != 1L ||
+        !is.finite(maxRatio) || maxRatio <= 0)) {
+        stop("maxRatio must be NULL or one positive finite number.", call. = FALSE)
+    }
     mz <- .parseNumeric(mz)
     if (any(!is.finite(mz) | mz <= 0)) {
         stop("mz must contain positive finite values.", call. = FALSE)
@@ -558,6 +582,17 @@ groupAdductPeaks <- function(
     polarity = c("positive", "negative"),
     splitPpm = 0, exclude = NULL
 ) {
+    if (!is.numeric(ppm) || length(ppm) != 1L || !is.finite(ppm) || ppm < 0) {
+        stop("ppm must be one finite non-negative number.", call. = FALSE)
+    }
+    if (!is.numeric(minCor) || length(minCor) != 1L || !is.finite(minCor) ||
+        minCor < -1 || minCor > 1) {
+        stop("minCor must be a single finite number between -1 and 1.", call. = FALSE)
+    }
+    if (!is.numeric(splitPpm) || length(splitPpm) != 1L || !is.finite(splitPpm) ||
+        splitPpm < 0) {
+        stop("splitPpm must be one finite non-negative number.", call. = FALSE)
+    }
     mz <- .parseNumeric(mz)
     if (any(!is.finite(mz) | mz <= 0)) {
         stop("mz must contain positive finite values.", call. = FALSE)

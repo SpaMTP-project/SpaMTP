@@ -8,8 +8,8 @@ calculateAnnotationStatistics(
   data,
   mzAltExp = NULL,
   pathwayAltExp = "pathway",
-  mzAssayName = "counts",
-  pathwayAssayName = "counts",
+  mzAssayName = "logcounts",
+  pathwayAssayName = NULL,
   returnTop = TRUE,
   corrThreshold = 0,
   corrWeight = 1,
@@ -40,10 +40,13 @@ See \link{experimentAccess} for the experiment/matrix distinction.}
 scores when pathwayScores=TRUE (default = \code{"pathway"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{mzAssayName}{Expression assay in the MSI experiment.
+\item{mzAssayName}{Expression assay in the MSI experiment (default =
+\code{"logcounts"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{pathwayAssayName}{Input expression assay in \code{pathwayAltExp}.
+\item{pathwayAssayName}{Input expression assay in \code{pathwayAltExp}. When
+\code{NULL} (default), uses \code{"pathwayScores"} when \code{pathwayScores = TRUE} and
+\code{"logcounts"} when \code{pathwayScores = FALSE}.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{returnTop}{Return one best evaluable candidate per feature; FALSE
@@ -98,8 +101,9 @@ Explicit mean or sum requires choosing an appropriate expression scale;
 sum is generally inappropriate for log-transformed expression.}
 }
 \value{
-A data.frame preserving feature order and rowData, with ranked
-annotation columns; or a named list when returnTop=FALSE.
+A data.frame preserving feature order and rowData, with heuristic
+ranking columns (\code{metabolite}, \code{ramp_id}, \code{n_pos_path}, \code{max_cor},
+\code{z_score}, \code{rank}); or a named list when \code{returnTop = FALSE}.
 }
 \description{
 When \code{pathwayAltExp} contains RaMP analytes rather than pathway scores,
@@ -108,10 +112,9 @@ Set pathwayScores=TRUE to use an existing pathway-level assay directly.
 Input containers are never modified.
 }
 \details{
-Uses the score definition and missing-data rules documented in
-\code{\link[=calculateSingleAnnotationStatistics]{calculateSingleAnnotationStatistics()}}. The reported pval and pval_adj
-columns are heuristic ranking measures, not calibrated identification
-p-values or biological-replicate inference.
+Uses the heuristic within-feature ranking score and missing-data
+rules documented in \code{\link[=calculateSingleAnnotationStatistics]{calculateSingleAnnotationStatistics()}}. No p-values or
+biological-replicate hypothesis tests are computed.
 }
 \examples{
 data(spamtp_example)
@@ -119,7 +122,6 @@ spe <- spamtp_example$experiment
 index <- buildPathwayIndex(spamtp_example$database)
 spe <- createPathwayObject(spe, altExp = "transcriptome", pathwayIndex = index)
 result <- calculateAnnotationStatistics(spe,
-    pathwayAssayName = "pathwayScores",
     pathwayScores = TRUE, pathwayIndex = index, database = spamtp_example$database
 )
 head(result)

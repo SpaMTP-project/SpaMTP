@@ -8,7 +8,8 @@ createMergedModalityAssay(
   object,
   modalities,
   outputExperiment = "merged",
-  returnOriginal = TRUE
+  returnOriginal = TRUE,
+  delayed = TRUE
 )
 }
 \arguments{
@@ -24,6 +25,11 @@ matrix (default = \code{"merged"}).}
 
 \item{returnOriginal}{TRUE adds an altExp; FALSE returns only the merged
 feature space.}
+
+\item{delayed}{Logical; when \code{TRUE} (default), modalities requiring centring
+and scaling are returned as lazily evaluated \code{DelayedMatrix} objects via
+block processing rather than materialising dense centred matrices in
+memory. Set \code{delayed = FALSE} to materialise an in-memory matrix.}
 }
 \value{
 If \code{returnOriginal = TRUE}, the input SpatialExperiment with
@@ -38,16 +44,14 @@ reuses existing scaled assays where available.
 \details{
 Prefers the native \code{scaled} assay, then the legacy \code{scale.data} assay;
 otherwise centres and scales \code{logcounts}, \code{normcounts} or \code{counts} across
-pixels. Constant features become zero.
-The merged values are stored as scaled, never relabelled as counts.
+pixels using block-processed row statistics without dense transposition.
+Constant features become zero.
+The merged values are stored as \code{scaled}, never relabelled as \code{counts}.
 
-A modality without a scaled assay is converted to a dense matrix before
-centring and scaling, even when its input is sparse or delayed. Each dense
-matrix needs 8 bytes per feature-pixel entry; the combined matrix and
-temporary copies require additional memory. For large inputs, prepare
-delayed scaled assays with \code{\link[=scaleSMData]{scaleSMData()}} for each modality before merging,
-or subset the features and pixels first. Downstream consumers may still
-materialise the merged values; see \code{\link[=runSpatialGraphPCA]{runSpatialGraphPCA()}}.
+With \code{delayed = TRUE} (default), unscaled modalities remain lazily evaluated
+\code{DelayedMatrix} objects combined with \code{rbind()}. Downstream consumers that
+require dense matrices (such as \code{\link[=runSpatialGraphPCA]{runSpatialGraphPCA()}}) may still materialise
+the merged values; subset features or pixels beforehand on large datasets.
 }
 \examples{
 x <- SpatialExperiment::SpatialExperiment(

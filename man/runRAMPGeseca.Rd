@@ -2,8 +2,7 @@
 % Please edit documentation in R/PathwayAnalysis.R
 \name{runRAMPGeseca}
 \alias{runRAMPGeseca}
-\title{Runs multilevel Monte-Carlo variant for performing gene sets co-regulation
-analysis using the RAMP_DB metabolite/gene database.}
+\title{Multilevel Monte-Carlo gene and metabolite set co-regulation analysis}
 \usage{
 runRAMPGeseca(
   expression,
@@ -112,7 +111,30 @@ A table with GESECA results. Each row corresponds to a tested RAMP_DB
 pathway.
 }
 \description{
-This function is adapted from the \href{https://github.com/alserglab/fgsea/blob/master/R/geseca-multilevel.R}{fgsea::geseca} package to identify significantly expressed RAMP_DB pathways based on an expression/feature embedding matrix.
+Wraps \code{\link[fgsea:geseca]{fgsea::geseca()}} with canonical RaMP pathway mappings to identify
+pathways whose members co-vary across spatial locations in an expression or
+feature embedding matrix.
+}
+\details{
+\strong{Statistic and null hypothesis:} Maps rows of \code{expression} to canonical
+RaMP identities, optionally centres (\code{center = TRUE}) and/or scales
+(\code{scale = TRUE}) each row, and calls \code{fgsea::geseca()} on eligible pathway
+sets (\code{minSize} to \code{maxSize}). Each row of the result tests \strong{within-pathway}
+co-variation across locations (not correlation between separate pathways)
+via \code{pctVar}, the percentage of expression variance explained by shared
+co-variation of pathway members. Multilevel conditional sampling tests the
+competitive feature-permutation null hypothesis that random feature sets of
+the same size explain at least as much variance as the tested pathway.
+
+\strong{Multiple testing:} Benjamini-Hochberg adjusted P values (\code{padj}) are
+returned by \code{fgsea::geseca()} across all tested size-eligible pathways.
+
+\strong{Assumptions and scope:} Expects variance-stabilized or log-normalized
+intensities (for example \code{logcounts}) so isolated hotspots do not dominate
+variance. Because permutations sample across features conditional on the
+observed pixel matrix, P values evaluate within-sample spatial co-variation
+without explicitly modelling pixel spatial autocorrelation or
+between-specimen biological replication.
 }
 \examples{
 data(spamtp_example)

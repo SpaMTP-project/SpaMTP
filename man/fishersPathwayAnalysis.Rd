@@ -121,21 +121,34 @@ Its \code{geneMapping} entry contains per-input mapping status, gene groups,
 excluded conflicting RaMP records and versioned reference provenance.
 }
 \description{
-Fisher Exact Tests for Pathway Enrichment
+Runs one- or two-sided Fisher's exact over-representation tests for RaMP
+gene and/or metabolite pathways using deduplicated canonical analyte
+identities.
 }
 \details{
-With universe size U, foreground size K, pathway size M and overlap a, the
-test table is \code{matrix(c(a, M - a, K - a, U - K - M + a), nrow = 2)}.
-Memberships and identifiers are deduplicated by RaMP ID. Pathway sizes are
-computed after intersecting with the universe; size filtering never changes
-that universe. All pathways passing the size limits are tested, including
-zero-overlap pathways. BH correction uses this complete family, before any
-output cutoff. Missing display metadata does not remove a test.
+\strong{Statistic and null hypothesis:} With universe size \code{U}, foreground size
+\code{K}, pathway size \code{M}, and overlap \code{a}, the 2x2 contingency table is
+\code{matrix(c(a, M - a, K - a, U - K - M + a), nrow = 2)}. Each pathway is
+tested with \code{stats::fisher.test()} under the hypergeometric null hypothesis
+that foreground membership is independent of pathway membership given fixed
+margins \code{U}, \code{K}, and \code{M} (\code{alternative = "greater"} tests
+over-representation). Memberships and identifiers are deduplicated by RaMP
+ID. Pathway sizes are computed after intersecting with the universe; size
+filtering never changes that universe. All pathways passing the size limits
+are tested, including zero-overlap pathways.
 
-Unmapped input values are excluded with warnings and recorded in the
-\code{enrichment} attribute. An empty mapped universe is an error. An empty
-foreground gives p-values of 1 for all eligible pathways. If no pathways
-pass the size limits, a zero-row data frame is returned.
+\strong{Multiple testing:} Benjamini-Hochberg adjustment (\code{fdr}) is applied across
+the complete family of size-eligible pathways before any output \code{pvalCutoff}
+filtering. Missing display metadata does not remove a test.
+
+\strong{Assumptions and caveats:} Fisher's exact test assumes independent draws
+from the analysis universe; correlated expression, co-regulated genes,
+multiple adducts of one compound, or shared structural isomers can violate
+independence and inflate significance. Unmapped input values are excluded
+with warnings and recorded in the \code{enrichment} attribute. An empty mapped
+universe is an error. An empty foreground gives p-values of 1 for all
+eligible pathways. If no pathways pass the size limits, a zero-row data
+frame is returned.
 
 For a targeted panel, provide the measured panel as \code{universe}; the default
 database background is not a substitute for the detection background.

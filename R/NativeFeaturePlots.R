@@ -166,7 +166,10 @@
 }
 
 .combineFeaturePlots <- function(plots, combine, ncol, interactive) {
-    if (interactive) plots <- lapply(plots, plotly::ggplotly)
+    if (interactive) {
+        .requireSuggested("plotly")
+        plots <- lapply(plots, plotly::ggplotly)
+    }
     if (!combine) {
         return(plots)
     }

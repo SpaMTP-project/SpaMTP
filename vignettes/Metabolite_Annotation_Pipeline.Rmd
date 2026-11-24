@@ -35,6 +35,37 @@ declared subset of measured mouse-brain features, compares score thresholds
 and carries the retained identities into pathway analysis. The scores rank
 candidates under the selected ion-mode, adduct and MS1 settings.
 
+## Relation to the published SpaMTP method
+
+In Causer *et al.* (*Nature Methods*, 2026), SpaMTP's annotation workflow was
+validated using exact-mass `ppm` matching against four separate pre-computed
+adduct tables — `HMDB_db` (HMDB 5.0), `Lipidmaps_db` (LIPID MAPS), `Chebi_db`
+(ChEBI), and `GNPS_db` (GNPS) — alongside METASPACE integration
+(`getMetaspace()`), lipid-class simplification (`refineLipids()`), and
+pathway/correlation-based refinement (with RaMP-DB used downstream for pathway
+analysis). In the Bioconductor release, `annotateSM(db = NULL)` defaults instead
+to the unified versioned **RaMP 3.0.7** chemical table (`chem_props` via
+`SpaMTPdb`, which integrates HMDB, LIPID MAPS, ChEBI, KEGG, Reactome, and
+WikiPathways under canonical `RAMP_C_*` IDs so annotation connects directly to
+pathway analysis); the four published reference tables (`HMDB_db`,
+`Lipidmaps_db`, `Chebi_db`, `GNPS_db`) remain available through
+`loadSpaMTPDatabase()` and can still be supplied via `db`. Setting
+`minScore = 0` applies no post-query score filter, though index-time structural
+pruning (`minStructureScore = 0.05`, exchangeable-proton, reactive-site, and
+water-loss checks) still removes structurally implausible ions by default:
+
+- **Published core**: accurate-mass `ppm` matching (originally against
+  `HMDB_db`, `Lipidmaps_db`, `Chebi_db`, and `GNPS_db`), METASPACE import,
+  lipid nomenclature simplification, and downstream pathway/correlation
+  refinement.
+- **Bioconductor extensions**: unified RaMP 3.0.7 (`chem_props`) default
+  reference, SMILES-derived functional-group ionization priors and structural
+  pruning (`annotateSMILESStructure()`, `buildMZAnnotationIndex()`),
+  multiplicative heuristic candidate scoring (`queryMZAnnotationIndex()` /
+  `annotateSM()`), and opt-in isotope, MALDI matrix-ion and adduct-group
+  diagnostics (`flagIsotopePeaks()`, `flagMatrixPeaks()`, `groupAdductPeaks()`,
+  `estimateAnnotationFDR()`).
+
 ## Annotation stages
 
 1. Parse functional groups and ionization sites from simplified molecular-input
@@ -287,9 +318,9 @@ outside_five_ppm <- ion_table$expected_mz[ion_table$adduct == "M+H"] * (1 + 5.1e
 nrow(queryMZAnnotationIndex(outside_five_ppm, positive_index, ppm = 5))
 ```
 
-## Score components
+## Score components and interpretation
 
-The final score is multiplicative:
+The final score is a multiplicative heuristic bounded in `[0, 1]`:
 
 \[
 S = S_{mass} \times P_{rule} \times S_{chemical} \times S_{structure}
@@ -297,7 +328,17 @@ S = S_{mass} \times P_{rule} \times S_{chemical} \times S_{structure}
     \times S_{adduct\ family}.
 \]
 
-Supply `ms1Spectrum` to include isotope and adduct-family support in the score.
+Because the factors combine prior chemical plausibility with MS1 heuristics,
+**`score` is a prioritization rank rather than a calibrated posterior
+probability or false-discovery rate**. Setting `minScore = 0` applies no
+post-query score filter, returning every indexed candidate within `ppm`;
+however, structural pruning still happens by default when building and querying
+the index (`minStructureScore = 0.05`, exchangeable-proton and reactive-site
+checks, and water-loss eligibility checks). In the downstream examples below,
+`0.05` is used strictly as an exploratory low-stringency filter (`score >= 0.05`)
+to drop candidates with strongly conflicting adduct or structure priors while
+retaining plausible candidates for inspection. Supply `ms1Spectrum` to include
+isotope and adduct-family support in the score.
 
 `checkFormulaMass = TRUE` checks CHO formula/ion mass consistency. The formula's
 monoisotopic mass and the selected ion rule predict an m/z; a discrepancy beyond
@@ -443,8 +484,9 @@ retaining all measured features.
 
 ## Inspect stored candidates and score thresholds
 
-Retain all ppm-valid candidates with `minScore = 0`, then compare score
-thresholds using the stored results.
+Apply no post-query score filter (`minScore = 0`) to retain all indexed,
+structurally eligible candidates within `ppm`, then compare score thresholds
+using the stored results.
 `summarizeAnnotationScores()` counts candidate hypotheses (`candidates`; one
 observed mass can contribute several rows), features with at least one
 candidate, and features with one or several distinct RaMP identities. Save the annotated `object` with `saveRDS()` to retain
@@ -537,11 +579,92 @@ sphingosine into the ranked results with explicit structural support. The
 [formula-specific comparison](End_to_End_Workflow.html#structure-constrained-chemical-follow-up)
 in guide 7 inspects the corresponding structural alternatives.
 
+## Comparison on MS/MS-confirmed mouse bladder lipids
+
+To compare score-unfiltered retrieval (`minScore = 0`, after default index-time
+structural pruning) against the exploratory `0.05` score cutoff on peaks whose
+assignments were confirmed by MS/MS analysis directly from tissue
+([Römpp *et al.*, 2010](https://doi.org/10.1002/anie.200905559); PRIDE
+`PXD001283`), we query three confirmed lipid ions from `bladder_demo.rds`:
+`m/z 741.5306` (`[SM(34:1) + K]+`), `m/z 772.5253` (`[PC(32:0) + K]+`), and
+`m/z 798.5411` (`[PC(34:1) + K]+`). We reuse `ramp_positive_index` with the
+bladder panel's mean MS1 spectrum in a single vectorised call.
+
+```{r bladder-msms-comparison}
+bladder <- readRDS(system.file("extdata", "bladder_demo.rds", package = "SpaMTP"))
+bladder_ms1 <- data.frame(
+    mz = rowData(bladder)$mz,
+    intensity = rowMeans(counts(bladder))
+)
+validated_ions <- data.frame(
+    target_mz = c(741.5307, 772.5253, 798.5410),
+    confirmed_ion = c("[SM(34:1)+K]+", "[PC(32:0)+K]+", "[PC(34:1)+K]+"),
+    formula = c("C39H79N2O6P", "C40H80NO8P", "C42H82NO8P"),
+    stringsAsFactors = FALSE
+)
+feats <- findNearestMZ(bladder, validated_ions$target_mz)
+obs <- rowData(bladder)[feats, "mz"]
+cand <- queryMZAnnotationIndex(obs, ramp_positive_index,
+    ppm = 10, ms1Spectrum = bladder_ms1, minScore = 0
+)
+cand$ion_idx <- match(cand$observed_mz, obs)
+cand <- cand[order(cand$ion_idx, -cand$score, cand$ppm_error), ]
+cand$rank <- sequence(tabulate(cand$ion_idx, nrow(validated_ions)))
+hits <- cand[
+    cand$formula == validated_ions$formula[cand$ion_idx] & cand$adduct == "M+K",
+]
+hits <- hits[!duplicated(hits$ion_idx), ]
+top <- cand[!duplicated(cand$ion_idx), ]
+hit_row <- match(seq_len(nrow(validated_ions)), hits$ion_idx)
+top_row <- match(seq_len(nrow(validated_ions)), top$ion_idx)
+bladder_summary <- data.frame(
+    observed_mz = round(obs, 4),
+    confirmed_ion = validated_ions$confirmed_ion,
+    indexed_hits = tabulate(cand$ion_idx, nrow(validated_ions)),
+    retained_at_0.05 = tabulate(cand$ion_idx[cand$score >= 0.05], nrow(validated_ions)),
+    confirmed_rank = hits$rank[hit_row],
+    confirmed_ppm = round(hits$ppm_error[hit_row], 2),
+    confirmed_score = round(hits$score[hit_row], 3),
+    top_adduct = top$adduct[top_row],
+    top_score = round(top$score[top_row], 3)
+)
+bladder_summary
+```
+
+All three MS/MS-confirmed lipid ions are recovered below 1 ppm with scores of
+`r bladder_summary$confirmed_score[1]`, `r bladder_summary$confirmed_score[2]`,
+and `r bladder_summary$confirmed_score[3]`, while the exploratory `0.05` cutoff
+reduces candidate counts (`r bladder_summary$indexed_hits[1]` to
+`r bladder_summary$retained_at_0.05[1]`, `r bladder_summary$indexed_hits[2]` to
+`r bladder_summary$retained_at_0.05[2]`, and `r bladder_summary$indexed_hits[3]`
+to `r bladder_summary$retained_at_0.05[3]`). `[SM(34:1)+K]+` ranks first
+(`r bladder_summary$confirmed_score[1]`) with support from its measured 13C
+isotopologue (`m/z 742.5338`). At `m/z 772.5253` and `798.5411`, isobaric
+`[PE(P-...)+Na]+` candidates score slightly above `[PC+K]+`
+(`r bladder_summary$top_score[2]`/`r bladder_summary$top_score[3]` vs.
+`r bladder_summary$confirmed_score[2]`/`r bladder_summary$confirmed_score[3]`)
+because generic `[M+Na]+` priors exceed `[M+K]+` priors when sample-specific
+salt ratios are unknown. This illustrates why MS1 scores are heuristic rankings
+rather than definitive assignments and why MS/MS or authentic standards remain
+required to resolve isobaric adducts.
+
 # Carry the annotation threshold into real pathway analysis
 
 Select compound candidates, exclude ambiguous identities, and rank **all**
 retained identities by descriptive regional effects within this specimen.
 This example uses compound measurements; mouse RNA remains in `altExp()`.
+
+**Handling multi-candidate m/z ambiguity.** A single MS1 feature frequently
+matches multiple distinct RaMP compounds (structural isomers or competing
+adducts). Expanding every candidate into the pathway expression matrix would
+assign the same measured peak to several compounds simultaneously, potentially
+inflating apparent pathway coverage and enrichment statistics when multiple
+candidates share a pathway. `createPathwayAssay()` therefore controls this
+explicitly via `metaboliteAmbiguity`: `"exclude"` (the default in both
+`createPathwayAssay()` and `runSpaMTPWorkflow()`) removes features mapping to
+more than one RaMP identity before pathway analysis, whereas `"expand"` is
+opt-in for exploratory checks. Every retained mapping and excluded conflict is
+recorded in `pathwayMapping()` for auditing.
 
 `pathwayIndex` uses RaMP compound identities.
 `annotationScoreThreshold = 0.05` applies the exploratory cutoff examined

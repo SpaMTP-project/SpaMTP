@@ -30,6 +30,7 @@
     source, target, imageId = NULL, multiplier = 1,
     showTarget = TRUE
 ) {
+    .requireSuggested("shiny")
     sourceFrame <- .nativeCoordinates(source)
     targetFrame <- .nativeCoordinates(target)
     sampleId <- .singleAlignmentSample(target)
@@ -154,6 +155,7 @@ alignSpatialOmics <- function(
         stop("msiPixelMultiplier must be one positive number.", call. = FALSE)
     }
     if (is.null(transformation)) {
+        .requireSuggested("shiny")
         transformation <- shiny::runApp(
             .alignmentApp(smData, stData, imageSlice, msiPixelMultiplier),
             host = shinyHost, port = shinyPort
@@ -249,12 +251,16 @@ addSMImage <- function(
     scaleFactor = 1, transformation = NULL,
     interactive = TRUE, ...
 ) {
-    .checkDots(
-        ...,
-        allowed = setdiff(names(formals(shiny::runApp)), "appDir"),
-        fn = "addSMImage",
-        formalNames = names(formals(addSMImage))
-    )
+    dots <- list(...)
+    if (length(dots)) {
+        .requireSuggested("shiny")
+        .checkDots(
+            ...,
+            allowed = setdiff(names(formals(shiny::runApp)), "appDir"),
+            fn = "addSMImage",
+            formalNames = names(formals(addSMImage))
+        )
+    }
     object <- .nativeSpatialObject(object)
     sampleId <- sampleId %||% .singleAlignmentSample(object)
     reference <- addSpatialImage(object,
@@ -262,6 +268,7 @@ addSMImage <- function(
         sampleId = sampleId, imageId = imageId, scaleFactor = scaleFactor
     )
     if (interactive && is.null(transformation)) {
+        .requireSuggested("shiny")
         transformation <- shiny::runApp(
             .alignmentApp(object, reference, imageId, showTarget = FALSE), ...
         )

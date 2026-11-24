@@ -35,7 +35,7 @@ workflowMarkers <- function(fit, modality = "main") {
 #' x <- createPathwayAssay(spamtp_example$experiment, analyteType = "genes",
 #'     altExp = "transcriptome", database = spamtp_example$database,
 #'     geneMapping = "ramp", organism = "custom", verbose = FALSE)
-#' names(pathwayMapping(x, "pathway"))
+#' names(pathwayMapping(x, "pathway_features"))
 pathwayMapping <- function(object, altExp = NULL) {
     result <- S4Vectors::metadata(.experimentForAssay(object, altExp))$pathway_mapping
     if (is.null(result)) {
@@ -108,8 +108,9 @@ annotationIndexIons <- function(index) {
 #'   (default), explicit feature IDs are found in the main experiment first and
 #'   then in paired alternative experiments, as in [plotSpatialFeature()]; see
 #'   [experimentAccess].
-#' @param assayName Expression assay name. See [experimentAccess] for the
-#'   distinction between an experiment and its expression matrices.
+#' @param assayName Expression assay name (default = `"logcounts"`). See
+#'   [experimentAccess] for the distinction between an experiment and its
+#'   expression matrices.
 #' @return A data frame with dataset, feature, group, n, mean, median and detection
 #'   (the fraction of pixels with nonzero intensity). No P values are computed.
 #' @export
@@ -117,7 +118,7 @@ annotationIndexIons <- function(index) {
 #' data(spamtp_example)
 #' summarizeFeatures(spamtp_example$experiment, groupBy = "region")
 summarizeFeatures <- function(data, features = NULL, groupBy,
-                              altExp = NULL, assayName = "counts") {
+                              altExp = NULL, assayName = "logcounts") {
     datasets <- if (.isSummarizedExperiment(data)) list(data = data) else data
     if (!is.list(datasets) || !length(datasets) || is.null(names(datasets)) ||
         anyNA(names(datasets)) || any(!nzchar(names(datasets))) || anyDuplicated(names(datasets))) {

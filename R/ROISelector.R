@@ -29,23 +29,18 @@
 #'
 #' Selection uses the exact points returned by plotly's lasso tool.
 #'
-#' @importFrom shiny shinyApp fluidPage titlePanel sidebarLayout sidebarPanel
-#'   mainPanel
-#' @importFrom shiny selectInput radioButtons sliderInput textInput actionButton
-#'   verbatimTextOutput
-#' @importFrom shiny plotOutput renderPlot reactiveVal runApp showNotification
-#'   stopApp
-#' @importFrom shiny observeEvent renderText
-#' @importFrom plotly plotlyOutput renderPlotly plot_ly add_trace layout
-#'   event_data
-#' @importFrom sf st_polygon st_sfc st_make_valid st_as_sf st_within
 #' @examples
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
-#' app <- selectROIs(spe, launch = FALSE)
-#' if (interactive()) shiny::runApp(app)
+#' if (requireNamespace("shiny", quietly = TRUE) &&
+#'     requireNamespace("plotly", quietly = TRUE)) {
+#'     app <- selectROIs(spe, launch = FALSE)
+#'     if (interactive()) shiny::runApp(app)
+#' }
 #' @export
 selectROIs <- function(object, sampleId = NULL, launch = TRUE) {
+    .requireSuggested("shiny")
+    .requireSuggested("plotly")
     object <- .nativeSpatialObject(object)
     coords <- .nativeCoordinates(object)
     if (is.null(sampleId)) {
@@ -64,52 +59,52 @@ selectROIs <- function(object, sampleId = NULL, launch = TRUE) {
     coords <- coords[selected, , drop = FALSE]
     meta_cols <- colnames(.cellMetadata(object))
 
-    app <- shinyApp(
-        ui = fluidPage(
-            titlePanel("Select Regions of Interest"),
-            sidebarLayout(
-                sidebarPanel(
-                    selectInput(
+    app <- shiny::shinyApp(
+        ui = shiny::fluidPage(
+            shiny::titlePanel("Select Regions of Interest"),
+            shiny::sidebarLayout(
+                shiny::sidebarPanel(
+                    shiny::selectInput(
                         "meta_col",
                         "Select Metadata Column to Plot",
                         choices = meta_cols
                     ),
-                    radioButtons("plot_type", "Plot Type",
+                    shiny::radioButtons("plot_type", "Plot Type",
                         choices = c(
                             "Feature (Continuous)" = "feature",
                             "Categorical" = "categorical"
                         )
                     ),
-                    sliderInput(
+                    shiny::sliderInput(
                         "pt_size",
                         "Spot Size",
                         min = 1,
                         max = 20,
                         value = 5
                     ),
-                    textInput("roi_name", "Name for ROI", value = "ROI_1"),
-                    actionButton("save_roi", "Save ROI"),
-                    actionButton("reset_roi", "Reset ROI Selection"),
-                    actionButton("done", "Finish & Return Object"),
-                    verbatimTextOutput("status")
+                    shiny::textInput("roi_name", "Name for ROI", value = "ROI_1"),
+                    shiny::actionButton("save_roi", "Save ROI"),
+                    shiny::actionButton("reset_roi", "Reset ROI Selection"),
+                    shiny::actionButton("done", "Finish & Return Object"),
+                    shiny::verbatimTextOutput("status")
                 ),
-                mainPanel(
-                    plotlyOutput("spatial_plot", height = "600px")
+                shiny::mainPanel(
+                    plotly::plotlyOutput("spatial_plot", height = "600px")
                 )
             )
         ),
         server = function(input, output, session) {
-            rv <- reactiveVal(object)
-            roi_mask <- reactiveVal(rep(0, nrow(coords)))
+            rv <- shiny::reactiveVal(object)
+            roi_mask <- shiny::reactiveVal(rep(0, nrow(coords)))
 
-            output$spatial_plot <- renderPlotly({
+            output$spatial_plot <- plotly::renderPlotly({
                 meta_col <- input$meta_col
                 plot_type <- input$plot_type
                 meta_data <- .cellMetadata(rv())[[meta_col]][selected]
                 spot_size <- input$pt_size
 
-                plot_ly() %>%
-                    add_trace(
+                plotly::plot_ly() %>%
+                    plotly::add_trace(
                         x = coords$x,
                         y = coords$y,
                         type = "scattergl",
@@ -131,7 +126,7 @@ selectROIs <- function(object, sampleId = NULL, launch = TRUE) {
                         text = rownames(coords),
                         hoverinfo = "text"
                     ) %>%
-                    layout(
+                    plotly::layout(
                         title = paste("Spatial Plot:", meta_col),
                         xaxis = list(title = "X Coordinate"),
                         yaxis = list(title = "Y Coordinate"),
@@ -139,8 +134,8 @@ selectROIs <- function(object, sampleId = NULL, launch = TRUE) {
                     )
             })
 
-            observeEvent(event_data("plotly_selected"), {
-                sel_data <- event_data("plotly_selected")
+            shiny::observeEvent(plotly::event_data("plotly_selected"), {
+                sel_data <- plotly::event_data("plotly_selected")
                 if (!is.null(sel_data)) {
                     sel_points <- sel_data$pointNumber + 1
                     sel_points <- sel_points[sel_points >= 1L & sel_points <= nrow(coords)]
@@ -148,9 +143,9 @@ selectROIs <- function(object, sampleId = NULL, launch = TRUE) {
                         new_mask <- roi_mask()
                         new_mask[sel_points] <- 1
                         roi_mask(new_mask)
-                        output$status <- renderText("Points selected for ROI.")
+                        output$status <- shiny::renderText("Points selected for ROI.")
                     } else {
-                        showNotification(
+                        shiny::showNotification(
                             "Select at least one point",
                             type = "warning"
                         )
@@ -158,10 +153,10 @@ selectROIs <- function(object, sampleId = NULL, launch = TRUE) {
                 }
             })
 
-            observeEvent(input$save_roi, {
+            shiny::observeEvent(input$save_roi, {
                 name <- input$roi_name
                 if (name == "") {
-                    showNotification(
+                    shiny::showNotification(
                         "Please enter a name for the ROI.",
                         type = "error"
                     )
@@ -170,7 +165,7 @@ selectROIs <- function(object, sampleId = NULL, launch = TRUE) {
 
                 updated <- rv()
                 if (name %in% colnames(SummarizedExperiment::colData(updated))) {
-                    showNotification("Choose a new column name; existing metadata is preserved.",
+                    shiny::showNotification("Choose a new column name; existing metadata is preserved.",
                         type = "error"
                     )
                     return()
@@ -180,18 +175,18 @@ selectROIs <- function(object, sampleId = NULL, launch = TRUE) {
                 SummarizedExperiment::colData(updated)[[name]] <- value
                 rv(updated)
                 roi_mask(rep(0, nrow(coords)))
-                output$status <- renderText(paste0("Saved ROI to metadata column: ", name))
+                output$status <- shiny::renderText(paste0("Saved ROI to metadata column: ", name))
             })
 
-            observeEvent(input$reset_roi, {
+            shiny::observeEvent(input$reset_roi, {
                 roi_mask(rep(0, nrow(coords)))
-                output$status <- renderText("ROI selection reset.")
+                output$status <- shiny::renderText("ROI selection reset.")
             })
 
-            observeEvent(input$done, {
-                stopApp(rv())
+            shiny::observeEvent(input$done, {
+                shiny::stopApp(rv())
             })
         }
     )
-    if (launch) runApp(app) else app
+    if (launch) shiny::runApp(app) else app
 }

@@ -482,10 +482,12 @@ massIntensityPlot <- function(
 #' @examples
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
-#' plot3DFeature(spe,
-#'     features = c("GENE1", "ion1"),
-#'     modalities = c("transcriptome", "main")
-#' )
+#' if (requireNamespace("plotly", quietly = TRUE)) {
+#'     plot3DFeature(spe,
+#'         features = c("GENE1", "ion1"),
+#'         modalities = c("transcriptome", "main")
+#'     )
+#' }
 plot3DFeature <- function(
     data, features, modalities = c("transcriptome", "main"), assayNames = "counts",
     betweenLayerHeight = 100, names = NULL, size = 3, colPalette = "Reds",
@@ -494,6 +496,7 @@ plot3DFeature <- function(
     showImage = NULL, plotHeight = 800, plotWidth = 1500,
     downscaleImage = NULL, sampleId = NULL
 ) {
+    .requireSuggested("plotly")
     data <- .nativeSingleSample(data, sampleId)
     arguments <- list(features, modalities, assayNames, colPalette)
     if (any(!lengths(arguments) %in% c(1L, 2L))) {
@@ -587,12 +590,17 @@ plot3DFeature <- function(
 #' @examples
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
-#' app <- interactiveSpatialPlot(spe)
-#' if (interactive()) shiny::runApp(app)
+#' if (requireNamespace("shiny", quietly = TRUE) &&
+#'     requireNamespace("plotly", quietly = TRUE)) {
+#'     app <- interactiveSpatialPlot(spe)
+#'     if (interactive()) shiny::runApp(app)
+#' }
 interactiveSpatialPlot <- function(
     obj, altExp = NULL, assayName = "counts",
     image = NULL, sampleId = NULL
 ) {
+    .requireSuggested("shiny")
+    .requireSuggested("plotly")
     obj <- if (is.null(sampleId)) {
         .nativeSpatialObject(obj)
     } else {

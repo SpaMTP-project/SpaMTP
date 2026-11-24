@@ -74,7 +74,7 @@ runPooling <- function(
     }
     expression <- .assayData(dataFilt, altExp, assayName)
     if (!nrow(expression) || !ncol(expression) || !.allFiniteAssay(expression) ||
-        any(expression < 0)) {
+        !.allNonNegativeAssay(expression)) {
         stop(
             "Pooling needs non-empty, finite, non-negative intensities.",
             call. = FALSE
@@ -118,13 +118,32 @@ runPooling <- function(
 
 #' Run limma contrasts on log-transformed technical pools
 #'
-#' Worker function for calculating differentially abundant metabolites per
-#' pooling group.
-#' Used by the compatibility `method = "technical"` branch of [findAllDEMs()].
-#' Fits limma to `log2(mean intensity per pixel + 1)` and uses `limma::treat()`;
-#' an edgeR DGEList stores the values and results, but no edgeR count-model
-#' test or voom transformation is performed. Technical pools are not independent
-#' biological replicates.
+#' Fits one-vs-rest empirical-Bayes moderated linear models with a minimum
+#' fold-change threshold (`limma::treat()`) to log2 per-pixel mean intensities
+#' of technical pixel pools.
+#' Used by the opt-in `method = "technical"` branch of [findAllDEMs()].
+#'
+#' @details
+#' **Statistic and null hypothesis:** For each group in `ident`, summed pool
+#' intensities in `counts(pooledData)` are divided by
+#' `colData(pooledData)$ncells` and transformed via `log2(1 + x)`. A two-group
+#' linear model (target group versus all remaining pools) is fitted with
+#' `limma::lmFit()`, moderated with `limma::eBayes(robust = TRUE)`, and tested
+#' via `limma::treat(lfc = log2(foldChangeThreshold), robust = TRUE)` against
+#' the interval null hypothesis `|log2FC| <= log2(foldChangeThreshold)`. An
+#' `edgeR::DGEList` stores the pooled values and results, but neither edgeR
+#' count modelling nor `voom` is performed.
+#'
+#' **Multiple testing:** Benjamini-Hochberg adjustment (`FDR`, renamed from
+#' `limma::topTreat()`'s `adj.P.Val`) is computed across all tested features
+#' separately within each group comparison.
+#'
+#' **Assumptions and scope:** Assumes approximately normal, homoscedastic
+#' `log2` pool means under empirical-Bayes variance moderation. Because pools
+#' created by [runPooling()] are random technical subdivisions of pixels rather
+#' than independent biological replicates, the independence assumption is
+#' violated and resulting P values or FDRs must not be interpreted as
+#' biological-replicate or population-level inference.
 #'
 #' @param pooledData A SingleCellExperiment object which contains the pooled
 #'   pseudo-replicate data.
@@ -331,8 +350,49 @@ runDE <- function(
 }
 
 
-#' Finds differentially expressed m/z values/metabolites between all comparison
-#' groups.
+#' Characterize differentially abundant features across groups
+#'
+#' Evaluates group-level differences across measured m/z features or genes
+#' using descriptive regional marker effect sizes (`method = "markers"`,
+#' default), biological-replicate linear models (`method = "replicate"`), or
+#' opt-in technical pixel-pool contrasts (`method = "technical"`).
+#'
+#' @details
+#' Each `method` uses a distinct statistical model and inferential scope:
+#' \itemize{
+#'   \item \strong{`method = "markers"` (default; descriptive, no hypothesis
+#'   test):} Runs `scran::scoreMarkers()` on log-scale intensities
+#'   (`"logcounts"` by default; raw `"counts"` are rejected) to compute
+#'   pairwise one-vs-each-other-region effect sizes: `logFC` (difference
+#'   between `mean_region` and equally weighted `mean_reference`),
+#'   `mean_auc`/`min_auc`, `mean_cohen`/`min_cohen`, and nonzero detection
+#'   fractions. No pixel-level P values are calculated because spatially
+#'   adjacent pixels are not independent biological replicates. When
+#'   `spatialBlocks > 0`, a coordinate-only leave-one-block-out sensitivity
+#'   refit summarizes effect stability with region labels held fixed; these
+#'   blocks are sensitivity partitions, not biological replicates or confidence
+#'   intervals.
+#'   \item \strong{`method = "replicate"` (inferential):} Aggregates log-scale
+#'   intensities to equally weighted biological-replicate means (one mean per
+#'   replicate-group unit) and fits `limma::lmFit()`, `limma::contrasts.fit()`,
+#'   and `limma::eBayes(trend = TRUE)` for each entry in `contrasts` (adding a
+#'   replicate blocking term when `paired = TRUE`). Tests the two-sided null
+#'   hypothesis of zero mean difference across independent biological
+#'   replicates with Benjamini-Hochberg adjustment (`adj.P.Val`) within each
+#'   modality and contrast. Assumes independent biological replicates and
+#'   approximate normality of replicate means after empirical-Bayes
+#'   mean-variance trend moderation, and requires at least three replicates per
+#'   group (or three complete pairs).
+#'   \item \strong{`method = "technical"` (opt-in compatibility mode;
+#'   pseudoreplication caveat):} Partitions each group into `n` random pixel
+#'   pools via [runPooling()], transforms pool totals to
+#'   `log2(1 + mean intensity per pixel)`, and calls [runDE()]
+#'   (`limma::eBayes(robust = TRUE)` and
+#'   `limma::treat(lfc = log2(foldChangeThreshold), robust = TRUE)`). Tests the
+#'   one-vs-rest interval null `|log2FC| <= log2(foldChangeThreshold)` with
+#'   per-group Benjamini-Hochberg (`FDR`) adjustment. Random pixel pools
+#'   violate sample independence and cannot establish biological replication.
+#' }
 #'
 #' @param data A SingleCellExperiment, including SpatialExperiment, for
 #'   `markers` or `replicate` mode. Technical pooling also accepts a plain
@@ -346,7 +406,7 @@ runDE <- function(
 #'   The default 1.2 tests against a 20 percent change; 2 tests a twofold change.
 #'   Not used to filter marker or biological-replicate results.
 #' @param outputDir A character string defining the directory path for all
-#'   output files to be stored. This path must a new directory. Else, set to
+#'   output files to be stored. This path must be a new directory. Else, set to
 #'   NULL as default.
 #' @param runName A character string defining the title of this DE analysis
 #'   that will be used when saving DEMs to .csv file (default = 'findAllDEMs').
@@ -355,10 +415,13 @@ runDE <- function(
 #' @param altExp Primary (`NULL` or `"main"`) or alternative experiment name
 #'   (default = `NULL` for the primary experiment).
 #'   See [experimentAccess] for the experiment/matrix distinction.
-#' @param assayName Expression assay name within the selected experiment
-#'   (default = `"counts"`). Choose the value scale for the analysis: technical
-#'   pooling mode requires finite non-negative unlogged values; marker and
-#'   replicate modes use the supplied values directly, commonly `"logcounts"`.
+#' @param assayName Expression assay name within the selected experiment.
+#'   When `NULL` (default), `"logcounts"` is used for `"markers"` and
+#'   `"replicate"` modes (which compute log-scale differences `logFC`), and
+#'   `"counts"` is used for `"technical"` pooling mode (which requires finite
+#'   non-negative unlogged intensities). Passing untransformed `"counts"` to
+#'   `"markers"` or `"replicate"` mode raises an error so `logFC` is never
+#'   computed on raw intensities.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param returnIndividual In technical mode, return one result per group
 #'   instead of a merged result. Unsupported in marker/replicate modes.
@@ -420,12 +483,15 @@ runDE <- function(
 #' )
 #' head(fit$tests$treated_vs_control$table)
 findAllDEMs <- function(
-    data, ident, n = 3, foldChangeThreshold = 1.2, outputDir = NULL, runName = "findAllDEMs", annotationColumn = NULL, altExp = NULL, assayName = "counts", returnIndividual = FALSE, verbose = TRUE, seed = 1234,
+    data, ident, n = 3, foldChangeThreshold = 1.2, outputDir = NULL, runName = "findAllDEMs", annotationColumn = NULL, altExp = NULL, assayName = NULL, returnIndividual = FALSE, verbose = TRUE, seed = 1234,
     method = c("markers", "replicate", "technical"), replicate = NULL,
     contrasts = list(), minRegionSize = 3, spatialBlocks = 0
 ) {
     .validateFoldChangeThreshold(foldChangeThreshold)
     method <- match.arg(method)
+    if (is.null(assayName)) {
+        assayName <- if (method == "technical") "counts" else "logcounts"
+    }
     if (method != "technical") {
         if (!is.null(outputDir) || returnIndividual) {
             stop(
@@ -436,6 +502,24 @@ findAllDEMs <- function(
         .requireExperiment(data, "SingleCellExperiment")
         if (length(ident) != 1L || !ident %in% colnames(SummarizedExperiment::colData(data))) {
             stop("ident must name a colData column.", call. = FALSE)
+        }
+        if (identical(assayName, "counts")) {
+            stop(
+                "Marker and replicate modes compute log-scale differences (logFC) ",
+                "and cannot be run directly on untransformed `counts`. Run ",
+                "normalizeSMData() first to create `logcounts`, or supply a ",
+                "log-transformed `assayName`.",
+                call. = FALSE
+            )
+        }
+        expObj <- .experimentForAssay(data, altExp)
+        if (identical(assayName, "logcounts") &&
+            !"logcounts" %in% SummarizedExperiment::assayNames(expObj)) {
+            stop(
+                "Assay `logcounts` was not found. Run normalizeSMData() first ",
+                "or supply a log-transformed `assayName` explicitly.",
+                call. = FALSE
+            )
         }
         if (method == "replicate") {
             return(.replicateRegionContrasts(

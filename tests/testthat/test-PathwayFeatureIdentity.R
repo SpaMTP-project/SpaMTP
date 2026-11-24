@@ -154,6 +154,7 @@ test_that("regional and network joins retain renamed metabolite features", {
     )
     original <- findRegionalPathways(object, ident = "region",
         deList = list(metabolites = de), analyteTypes = "metabolites",
+        smAssayName = "counts",
         minPathSize = 1, maxPathSize = 1, database = database,
         pathwayIndex = index, organism = "custom", verbose = FALSE
     )
@@ -161,6 +162,7 @@ test_that("regional and network joins retain renamed metabolite features", {
     de$feature <- rownames(object)
     renamed <- findRegionalPathways(object, ident = "region",
         deList = list(metabolites = de), analyteTypes = "metabolites",
+        smAssayName = "counts",
         minPathSize = 1, maxPathSize = 1, database = database,
         pathwayIndex = index, organism = "custom", verbose = FALSE
     )

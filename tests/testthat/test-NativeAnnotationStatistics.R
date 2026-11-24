@@ -25,30 +25,38 @@ annotationStatisticsFixture <- function() {
     list(object = object, database = database)
 }
 
-test_that("native annotation ranking preserves the finite legacy formula", {
+test_that("native annotation ranking preserves the heuristic score and drops fake P values", {
     fixture <- annotationStatisticsFixture()
     object <- fixture$object
     before <- object
     result <- calculateSingleAnnotationStatistics(100, object,
-        pathwayAltExp = "scores", database = fixture$database
+        mzAssayName = "counts", pathwayAltExp = "scores", database = fixture$database
     )
     correlation <- stats::cor(1:6, c(2, 1, 5, 3, 6, 4))
     maximum <- c(1, correlation, -1)
-    number <- c(2, 1, 0)
+    number <- c(2L, 1L, 0L)
     expected <- as.numeric(scale(abs(maximum))) + as.numeric(scale(number))
     result <- result[match(paste0("RAMP_C_", 1:3), result$ramp_id), ]
     expect_equal(result$max_cor, maximum)
-    expect_equal(result$n_sig_path, number)
+    expect_equal(result$n_pos_path, number)
     expect_equal(result$z_score, expected)
-    expect_equal(result$pval, stats::pnorm(expected, lower.tail = FALSE))
-    expect_equal(result$pval_adj, stats::p.adjust(result$pval, "BH"))
+    expect_identical(result$rank, as.integer(rank(-expected, ties.method = "min")))
+    expect_false(any(c("pval", "pval_adj", "n_sig_path") %in% names(result)))
     expect_identical(result$metabolite, c("First", "Second", "Third"))
-    reordered <- calculateSingleAnnotationStatistics("a", object[, 6:1],
+    default_log <- calculateSingleAnnotationStatistics(100, object,
         pathwayAltExp = "scores", database = fixture$database
+    )
+    explicit_log <- calculateSingleAnnotationStatistics(100, object,
+        mzAssayName = "logcounts", pathwayAltExp = "scores", database = fixture$database
+    )
+    expect_equal(default_log, explicit_log)
+    reordered <- calculateSingleAnnotationStatistics("a", object[, 6:1],
+        mzAssayName = "counts", pathwayAltExp = "scores", database = fixture$database
     )
     expect_equal(reordered$z_score[match(result$ramp_id, reordered$ramp_id)], result$z_score)
     negative <- calculateSingleAnnotationStatistics("a", object,
-        pathwayAltExp = "scores", pathwayAssayName = "negative", database = fixture$database
+        mzAssayName = "counts", pathwayAltExp = "scores", pathwayAssayName = "negative",
+        database = fixture$database
     )
     expect_equal(negative$max_cor[match(result$ramp_id, negative$ramp_id)], -maximum)
     expect_identical(object, before)
@@ -66,7 +74,7 @@ test_that("constant, absent and duplicated candidates do not create invalid rank
     )
     expect_true(all(is.na(result$max_cor)))
     expect_true(all(is.na(result$z_score)))
-    expect_true(all(is.na(result$pval_adj)))
+    expect_true(all(is.na(result$rank)))
     expect_error(calculateSingleAnnotationStatistics("b", object,
         pathwayAltExp = "scores", database = fixture$database
     ), "two candidate")
@@ -83,7 +91,7 @@ test_that("constant, absent and duplicated candidates do not create invalid rank
         pathwayAltExp = "scores", database = fixture$database
     )
     expect_equal(equal$z_score, c(0, 0, 0))
-    expect_equal(equal$pval_adj, c(0.5, 0.5, 0.5))
+    expect_identical(equal$rank, c(1L, 1L, 1L))
 })
 
 test_that("batch ranking reuses pathway scores and preserves feature metadata", {
@@ -91,16 +99,18 @@ test_that("batch ranking reuses pathway scores and preserves feature metadata", 
     object <- fixture$object
     top <- calculateAnnotationStatistics(object,
         pathwayAltExp = "scores",
-        pathwayAssayName = "pathwayScores", pathwayScores = TRUE, database = fixture$database
+        pathwayScores = TRUE, database = fixture$database
     )
     expect_identical(top$mz_names, rownames(object))
     expect_identical(top$annotation, letters[1:3])
     expect_identical(top$mz, c(100, 200, 300))
     expect_identical(top$ramp_id[1], "RAMP_C_1")
+    expect_identical(top$rank[1], 1L)
     expect_true(all(is.na(top$ramp_id[2:3])))
+    expect_false(any(c("pval", "pval_adj", "n_sig_path") %in% names(top)))
     all <- calculateAnnotationStatistics(object,
         pathwayAltExp = "scores",
-        pathwayAssayName = "pathwayScores", pathwayScores = TRUE, returnTop = FALSE,
+        pathwayScores = TRUE, returnTop = FALSE,
         database = fixture$database
     )
     expect_identical(names(all), rownames(object))
@@ -108,14 +118,14 @@ test_that("batch ranking reuses pathway scores and preserves feature metadata", 
     analytes <- rbind(RAMP_C_1 = 1:6, RAMP_C_2 = c(2, 1, 5, 3, 6, 4), RAMP_C_3 = 6:1)
     colnames(analytes) <- colnames(object)
     SingleCellExperiment::altExp(object, "analytes") <-
-        SingleCellExperiment::SingleCellExperiment(assays = list(counts = analytes))
+        SingleCellExperiment::SingleCellExperiment(assays = list(counts = analytes, logcounts = log1p(analytes)))
     scored <- createPathwayObject(object,
-        altExp = "analytes", assayName = "counts",
+        altExp = "analytes", assayName = "logcounts",
         outputExperiment = "expected", database = fixture$database
     )
     expected <- calculateAnnotationStatistics(scored,
         pathwayAltExp = "expected",
-        pathwayAssayName = "pathwayScores", pathwayScores = TRUE, database = fixture$database
+        pathwayScores = TRUE, database = fixture$database
     )
     actual <- calculateAnnotationStatistics(object,
         pathwayAltExp = "analytes",
@@ -166,7 +176,10 @@ multiModalityStatisticsFixture <- function() {
     object <- fixture$object
     SingleCellExperiment::altExp(object, "otherMSI") <-
         SingleCellExperiment::SingleCellExperiment(
-            assays = list(counts = SummarizedExperiment::assay(object, "counts")),
+            assays = list(
+                counts = SummarizedExperiment::assay(object, "counts"),
+                logcounts = SummarizedExperiment::assay(object, "logcounts")
+            ),
             rowData = SummarizedExperiment::rowData(object)
         )
     store <- function(assay, ids) {

@@ -70,7 +70,7 @@ Choose the display for your question. The linked examples share the same
 | Which pathways have positive or negative regional ranks? | `findRegionalPathways()`, then `plotRegionalPathways()` | [Joint regional effects](Gene_Identifier_Mapping.html#regional-pathway-plot) |
 | Where does measured pathway expression vary? | `createPathwayObject()`, `plotPathwaysSpatially()` | [Pathway assays and spatial plots](Gene_Identifier_Mapping.html#pathway-assays-and-spatial-plots) |
 | How do measured members relate to known interactions? | `pathwayNetworkPlots()`, then `embedPathwayNetwork()` | [Interactive RNA/MSI network](Gene_Identifier_Mapping.html#pathway-network) |
-| Which gene sets co-vary across locations? | `runRAMPGeseca()` | [RNA co-regulation](Gene_Identifier_Mapping.html#pathway-coregulation) |
+| Which pathways have spatially co-varying genes? | `runRAMPGeseca()` | [Within-pathway gene co-variation](Gene_Identifier_Mapping.html#pathway-coregulation) |
 
 `createPathwayAssay()` creates **identity-level** gene or compound rows;
 `createPathwayObject()` creates **pathway-level** scores.

@@ -11,8 +11,8 @@ findCorrelatedFeatures(
   ident = NULL,
   smAltExp = NULL,
   stAltExp = NULL,
-  smAssayName = "counts",
-  stAssayName = "counts",
+  smAssayName = "logcounts",
+  stAssayName = "logcounts",
   nfeatures = 10,
   covariates = NULL,
   features = NULL
@@ -34,10 +34,10 @@ primary experiment, or an \code{altExp} name). See \link{experimentAccess}.}
 \item{stAltExp}{Transcriptomics alternative experiment name, or \code{NULL}
 (default) for metabolites only. See \link{experimentAccess}.}
 
-\item{smAssayName}{Assay containing metabolite values.
+\item{smAssayName}{Assay containing metabolite values (default = \code{"logcounts"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{stAssayName}{Assay containing transcriptomic values.
+\item{stAssayName}{Assay containing transcriptomic values (default = \code{"logcounts"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{nfeatures}{Maximum results per reference; NULL returns all features.}
@@ -56,12 +56,34 @@ A data frame with features, correlation, modality, mz, rank and,
 for multiple reference groups, ident.
 }
 \description{
-Computes Pearson correlations across matched pixels. Genes are read from
-altExp without assigning artificial m/z values. Constant features return NA.
+Computes exploratory Pearson and optional covariate-residualized partial
+Pearson correlations across matched pixels. Genes are read from \code{altExp()}
+without assigning artificial m/z values. Constant features return \code{NA}.
+}
+\details{
+\strong{Statistic:} Computes raw Pearson correlation (\code{correlation_raw}) across
+all matched observations for every finite, non-constant feature. When
+\code{covariates} are supplied, both target and candidate features are linearly
+residualized via QR decomposition of \code{stats::model.matrix(~ ., covariates)}
+and \code{correlation} reports the partial Pearson correlation of those residuals
+(\code{NA} when the residual sum of squares is \verb{< 1e-12} of total). For \code{ident}
+queries, each group level is encoded as a binary \code{0/1} indicator, yielding
+point-biserial correlations.
+
+\strong{Null hypothesis and multiple testing:} None. No hypothesis tests, P
+values, or confidence intervals are computed; results are ranked
+descriptively by \code{abs(correlation)}.
+
+\strong{Assumptions and caveats:} Pearson correlation measures linear association
+and is sensitive to skewed raw intensities and extreme hotspots, so
+\code{smAssayName} and \code{stAssayName} default to \code{"logcounts"}. Pixel-level
+correlations can be inflated by spatial autocorrelation and shared tissue
+compartment structure; supply sample or region columns in \code{covariates} to
+inspect conditional within-compartment associations.
 }
 \examples{
 x <- SpatialExperiment::SpatialExperiment(
-    assays = list(counts = rbind(a = 1:4, b = 4:1)),
+    assays = list(logcounts = rbind(a = 1:4, b = 4:1)),
     rowData = S4Vectors::DataFrame(mz = c(100, 200)),
     spatialCoords = cbind(x = 1:4, y = 0),
     colData = S4Vectors::DataFrame(row.names = paste0("p", 1:4))

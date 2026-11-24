@@ -1,5 +1,9 @@
 #' Fisher Exact Tests for Pathway Enrichment
 #'
+#' Runs one- or two-sided Fisher's exact over-representation tests for RaMP
+#' gene and/or metabolite pathways using deduplicated canonical analyte
+#' identities.
+#'
 #' @param analytes Foreground analytes as a named list with elements `genes`,
 #'   `metabolites` and/or `mzs`. Identifiers are matched case-insensitively to
 #'   source IDs (e.g. `gene_symbol:TP53`, `hmdb:HMDB0000122`), known RaMP IDs,
@@ -54,18 +58,29 @@
 #'   m/z inputs, such as `ppm`, `adducts`, `db` or `index`.
 #'
 #' @details
-#' With universe size U, foreground size K, pathway size M and overlap a, the
-#' test table is `matrix(c(a, M - a, K - a, U - K - M + a), nrow = 2)`.
-#' Memberships and identifiers are deduplicated by RaMP ID. Pathway sizes are
-#' computed after intersecting with the universe; size filtering never changes
-#' that universe. All pathways passing the size limits are tested, including
-#' zero-overlap pathways. BH correction uses this complete family, before any
-#' output cutoff. Missing display metadata does not remove a test.
+#' **Statistic and null hypothesis:** With universe size `U`, foreground size
+#' `K`, pathway size `M`, and overlap `a`, the 2x2 contingency table is
+#' `matrix(c(a, M - a, K - a, U - K - M + a), nrow = 2)`. Each pathway is
+#' tested with `stats::fisher.test()` under the hypergeometric null hypothesis
+#' that foreground membership is independent of pathway membership given fixed
+#' margins `U`, `K`, and `M` (`alternative = "greater"` tests
+#' over-representation). Memberships and identifiers are deduplicated by RaMP
+#' ID. Pathway sizes are computed after intersecting with the universe; size
+#' filtering never changes that universe. All pathways passing the size limits
+#' are tested, including zero-overlap pathways.
 #'
-#' Unmapped input values are excluded with warnings and recorded in the
-#' `enrichment` attribute. An empty mapped universe is an error. An empty
-#' foreground gives p-values of 1 for all eligible pathways. If no pathways
-#' pass the size limits, a zero-row data frame is returned.
+#' **Multiple testing:** Benjamini-Hochberg adjustment (`fdr`) is applied across
+#' the complete family of size-eligible pathways before any output `pvalCutoff`
+#' filtering. Missing display metadata does not remove a test.
+#'
+#' **Assumptions and caveats:** Fisher's exact test assumes independent draws
+#' from the analysis universe; correlated expression, co-regulated genes,
+#' multiple adducts of one compound, or shared structural isomers can violate
+#' independence and inflate significance. Unmapped input values are excluded
+#' with warnings and recorded in the `enrichment` attribute. An empty mapped
+#' universe is an error. An empty foreground gives p-values of 1 for all
+#' eligible pathways. If no pathways pass the size limits, a zero-row data
+#' frame is returned.
 #'
 #' For a targeted panel, provide the measured panel as `universe`; the default
 #' database background is not a substitute for the detection background.
@@ -338,8 +353,8 @@ fishersPathwayAnalysis <- function(
 
 #' Regional Pathway Enrichment
 #'
-#' This the function used to compute the gene/metabolites set enrichment for
-#' multi-omics spatial data
+#' Computes regional competitive gene and/or metabolite set enrichment across
+#' spatial compartments using `fgsea` on complete ranked feature statistics.
 #'
 #' @param object A Bioconductor experiment contains spatial
 #'   metabolomics(SM)/transcriptomics(ST) data or both, if contains SM data, it
@@ -360,22 +375,23 @@ fishersPathwayAnalysis <- function(
 #'   `"transcriptome"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param smAssayName Expression assay name within the metabolomics experiment
-#'   selected by `smAltExp` (default = `"counts"`).
+#'   selected by `smAltExp` (default = `"logcounts"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param stAssayName Expression assay name within the transcriptomics
-#'   experiment
-#'   selected by `stAltExp` (default = `"counts"`).
+#'   experiment selected by `stAltExp` (default = `"logcounts"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param minPathSize The min number of metabolites in a specific pathway
 #'   (default = 5).
 #' @param maxPathSize The max number of metabolites in a specific pathway
 #'   (default = 500).
 #' @param pvalCutoffMets Adjusted p-value cutoff used when constructing
-#'   metabolite ranks. Set to `1` to include annotated metabolites regardless
-#'   of DE significance (default = 0.05).
-#' @param pvalCutoffGenes A numerical value defining the adjusted p value
-#'   cutoff for significant differentially expressed genes. If `NULL` cutoff =
-#'   `0.05` (default = 0.05).
+#'   metabolite ranks in the `deList` interface. Defaults to `1` so all
+#'   annotated features enter the ranked list for GSEA; values below `1` emit
+#'   a warning because pre-filtering distorts the fgsea null distribution.
+#' @param pvalCutoffGenes Adjusted p-value cutoff used when constructing gene
+#'   ranks in the `deList` interface. Defaults to `1` so all measured genes
+#'   enter the ranked list for GSEA; values below `1` emit a warning because
+#'   pre-filtering distorts the fgsea null distribution.
 #' @param annotationScoreThreshold Minimum indexed annotation score used for
 #'   pathway mapping. It can be changed without re-running `annotateSM()` when
 #'   the object was annotated with `minScore = 0` (default = 0.05).
@@ -414,12 +430,38 @@ fishersPathwayAnalysis <- function(
 #' )
 #' enrichment[, c("pathwayName", "NES", "padj")]
 #' @inheritParams fishersPathwayAnalysis
-#' @details Gene mapping uses the same identity index as
-#'   [fishersPathwayAnalysis()]. Multiple RaMP records of a gene have their
-#'   memberships united. If multiple input features map to that gene with
-#'   different differential statistics in one cluster, resolve the duplicate
-#'   features before differential analysis; the function does not select an
-#'   arbitrary statistic.
+#' @details
+#' **Statistic and null hypothesis:** Evaluates signed enrichment scores (`ES`)
+#' and normalized enrichment scores (`NES`) per region using
+#' `fgsea::fgseaMultilevel()` (preferred `ranks` interface) or `fgsea::fgsea()`
+#' (`deList` interface). In `ranks` mode, complete unfiltered feature-by-region
+#' statistics are optionally RMS-scaled within each modality
+#' (`v / sqrt(mean(v^2))`) before concatenation. In `deList` mode,
+#' `avg_log2FC` is scaled around zero (`scale(avg_log2FC, center = 0)`) per
+#' modality and region. Both interfaces test the competitive feature-permutation
+#' null hypothesis that pathway members are distributed uniformly at random
+#' along the supplied feature ranking.
+#'
+#' **Multiple testing:** Benjamini-Hochberg adjustment (`padj`) is applied over
+#' all size-eligible pathways (`minPathSize` to `maxPathSize`) within each
+#' region and configured modality combination (`tested_family` in `ranks` mode).
+#'
+#' **Assumptions and caveats:** Competitive GSEA requires the complete,
+#' unfiltered feature ranking; pre-filtering `deList` with
+#' `pvalCutoffMets < 1` or `pvalCutoffGenes < 1` distorts the permutation null
+#' and triggers a warning. The competitive null assumes approximate independence
+#' among pathway members, so strongly co-regulated genes or correlated adducts
+#' of one metabolite can inflate `NES`. Because permutations resample features
+#' conditional on the supplied regional statistics, P values do not test
+#' biological-replicate reproducibility across specimens. In joint
+#' gene-metabolite runs, pathways with many measured genes can still dominate
+#' even after per-modality RMS scaling.
+#'
+#' Gene mapping uses the same identity index as [fishersPathwayAnalysis()].
+#' Multiple RaMP records of a gene have their memberships united. If multiple
+#' input features map to that gene with different differential statistics in
+#' one cluster, resolve the duplicate features before differential analysis;
+#' the function does not select an arbitrary statistic.
 #' @param ranks Alternative to `deList`: a list named `genes` and/or
 #'   `metabolites`, each either a feature-by-region matrix of complete,
 #'   unfiltered ranks or a [findAllDEMs()] result (converted with
@@ -443,12 +485,12 @@ findRegionalPathways <- function(
     analyteTypes = c("genes", "metabolites"),
     smAltExp = NULL,
     stAltExp = "transcriptome",
-    smAssayName = "counts",
-    stAssayName = "counts",
+    smAssayName = "logcounts",
+    stAssayName = "logcounts",
     minPathSize = 5,
     maxPathSize = 500,
-    pvalCutoffMets = 0.05,
-    pvalCutoffGenes = 0.05,
+    pvalCutoffMets = 1,
+    pvalCutoffGenes = 1,
     annotationScoreThreshold = 0.05,
     annotationSource = c("current", "auto", "legacy"),
     verbose = TRUE,
@@ -483,6 +525,25 @@ findRegionalPathways <- function(
             ranks, pathwayIndex, minPathSize,
             maxPathSize, match.arg(rankScale), nPermSimple, regions, BPPARAM
         ))
+    }
+    pvalCutoffMets <- pvalCutoffMets %||% 1
+    pvalCutoffGenes <- pvalCutoffGenes %||% 1
+    if (!is.numeric(pvalCutoffMets) || length(pvalCutoffMets) != 1L ||
+        !is.finite(pvalCutoffMets) || pvalCutoffMets < 0 || pvalCutoffMets > 1) {
+        stop("pvalCutoffMets must be a single finite number in [0, 1].", call. = FALSE)
+    }
+    if (!is.numeric(pvalCutoffGenes) || length(pvalCutoffGenes) != 1L ||
+        !is.finite(pvalCutoffGenes) || pvalCutoffGenes < 0 || pvalCutoffGenes > 1) {
+        stop("pvalCutoffGenes must be a single finite number in [0, 1].", call. = FALSE)
+    }
+    if (("metabolites" %in% analyteTypes && pvalCutoffMets < 1) ||
+        ("genes" %in% analyteTypes && pvalCutoffGenes < 1)) {
+        warning(
+            "Pre-filtering features by adjusted p-value before GSEA distorts the ",
+            "fgsea null distribution; use pvalCutoffMets = 1 and ",
+            "pvalCutoffGenes = 1 (or the complete-ranks interface) for full ranked lists.",
+            call. = FALSE
+        )
     }
     database <- .pathway_database(database, pathwayIndex)
     annotationSource <- match.arg(annotationSource)
@@ -625,7 +686,6 @@ findRegionalPathways <- function(
     if ("metabolites" %in% analyteTypes) measured_ids <- unique(c(measured_ids, deList[["metabolites"]]$ramp_id))
     coverage_by_cluster <- list()
 
-    gc()
     pb3 <- .progressBar(length(cluster), verbose)
     per_cluster <- lapply(cluster, function(i) {
         i <- as.character(i)
@@ -633,9 +693,15 @@ findRegionalPathways <- function(
         if ("metabolites" %in% analyteTypes) {
             ## metabolites
             DE_met <- deList[["metabolites"]]
-            sub_db3 <- DE_met[which(as.character(DE_met$cluster) == i), ] %>%
-                dplyr::filter(.data$p_val_adj <= pvalCutoffMets %||% 0.05) %>%
-                dplyr::filter(!duplicated(.data$ramp_id))
+            sub_db3 <- DE_met[which(as.character(DE_met$cluster) == i), ]
+            if (pvalCutoffMets < 1) {
+                sub_db3 <- sub_db3[
+                    !is.na(sub_db3$p_val_adj) & sub_db3$p_val_adj <= pvalCutoffMets,
+                    ,
+                    drop = FALSE
+                ]
+            }
+            sub_db3 <- sub_db3 %>% dplyr::filter(!duplicated(.data$ramp_id))
             met_ranks <- scale(sub_db3$avg_log2FC, center = 0)
             names(met_ranks) <- sub_db3$ramp_id
             ranks <- c(ranks, met_ranks)
@@ -643,9 +709,15 @@ findRegionalPathways <- function(
         if ("genes" %in% names(deList)) {
             ## genes
             DE_rna <- deList[["genes"]]
-            sub_de_gene <- DE_rna[which(as.character(DE_rna$cluster) == i), ] %>%
-                dplyr::filter(.data$p_val_adj <= pvalCutoffGenes %||% 0.05) %>%
-                dplyr::filter(!duplicated(.data$rampId))
+            sub_de_gene <- DE_rna[which(as.character(DE_rna$cluster) == i), ]
+            if (pvalCutoffGenes < 1) {
+                sub_de_gene <- sub_de_gene[
+                    !is.na(sub_de_gene$p_val_adj) & sub_de_gene$p_val_adj <= pvalCutoffGenes,
+                    ,
+                    drop = FALSE
+                ]
+            }
+            sub_de_gene <- sub_de_gene %>% dplyr::filter(!duplicated(.data$rampId))
             ranks_gene_vector <- scale(sub_de_gene$avg_log2FC, center = 0)
             names(ranks_gene_vector) <- sub_de_gene$rampId
             # Genes and metabolites
@@ -720,8 +792,13 @@ findRegionalPathways <- function(
         attr(result, "gene_mapping") <- if (!is.null(gene_view$index)) attr(deList[["genes"]], "gene_mapping") else list(mode = "ramp")
         return(result)
     }
-    gsea_all_cluster <- na.omit(gsea_all_cluster) %>%
-        dplyr::mutate(group_importance = sum(abs(.data$NES)))
+    gsea_all_cluster <- gsea_all_cluster[is.finite(gsea_all_cluster$NES), , drop = FALSE]
+    gsea_all_cluster <- as.data.frame(
+        gsea_all_cluster %>%
+            dplyr::group_by(.data$Cluster_id) %>%
+            dplyr::mutate(group_importance = sum(abs(.data$NES))) %>%
+            dplyr::ungroup()
+    )
     colnames(gsea_all_cluster)[1] <- "pathwayRampId"
     gsea_all_cluster <- merge(
         gsea_all_cluster,
@@ -740,10 +817,32 @@ findRegionalPathways <- function(
 }
 
 
-#' Runs multilevel Monte-Carlo variant for performing gene sets co-regulation
-#' analysis using the RAMP_DB metabolite/gene database.
+#' Multilevel Monte-Carlo gene and metabolite set co-regulation analysis
 #'
-#' This function is adapted from the [fgsea::geseca](https://github.com/alserglab/fgsea/blob/master/R/geseca-multilevel.R) package to identify significantly expressed RAMP_DB pathways based on an expression/feature embedding matrix.
+#' Wraps [fgsea::geseca()] with canonical RaMP pathway mappings to identify
+#' pathways whose members co-vary across spatial locations in an expression or
+#' feature embedding matrix.
+#'
+#' @details
+#' **Statistic and null hypothesis:** Maps rows of `expression` to canonical
+#' RaMP identities, optionally centres (`center = TRUE`) and/or scales
+#' (`scale = TRUE`) each row, and calls `fgsea::geseca()` on eligible pathway
+#' sets (`minSize` to `maxSize`). Each row of the result tests **within-pathway**
+#' co-variation across locations (not correlation between separate pathways)
+#' via `pctVar`, the percentage of expression variance explained by shared
+#' co-variation of pathway members. Multilevel conditional sampling tests the
+#' competitive feature-permutation null hypothesis that random feature sets of
+#' the same size explain at least as much variance as the tested pathway.
+#'
+#' **Multiple testing:** Benjamini-Hochberg adjusted P values (`padj`) are
+#' returned by `fgsea::geseca()` across all tested size-eligible pathways.
+#'
+#' **Assumptions and scope:** Expects variance-stabilized or log-normalized
+#' intensities (for example `logcounts`) so isolated hotspots do not dominate
+#' variance. Because permutations sample across features conditional on the
+#' observed pixel matrix, P values evaluate within-sample spatial co-variation
+#' without explicitly modelling pixel spatial autocorrelation or
+#' between-specimen biological replication.
 #'
 #' @param expression Expression matrix with gene identifiers or RaMP IDs as rows and
 #'   observations as columns.
@@ -870,10 +969,12 @@ runRAMPGeseca <- function(
 #'   (default = `NULL` for the primary experiment).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param assayName Expression assay name within the selected experiment
-#'   (default = `"counts"`), read with `SummarizedExperiment::assay()`.
+#'   (default = `"logcounts"`), read with `SummarizedExperiment::assay()`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param outputExperiment Name for the identity-level `altExp()` (default =
-#'   `"pathway"`); this is not an expression assay name.
+#'   `"pathway_features"`, distinct from [createPathwayObject()]'s `"pathway"`
+#'   default so chaining the two does not overwrite the input); this is not an
+#'   expression assay name.
 #' @param annotationScoreThreshold Minimum indexed annotation score used to
 #'   map m/z features to RaMP compounds (default = 0.05).
 #' @param annotationSource Metabolite annotation provenance. `"current"`
@@ -920,17 +1021,19 @@ runRAMPGeseca <- function(
 #'     outputExperiment = "gene_ids", pathwayIndex = index, verbose = FALSE
 #' )
 #' rownames(SingleCellExperiment::altExp(mapped, "gene_ids"))
-#' @param metaboliteAmbiguity Expand a mass feature into candidate compounds
-#' (historical behavior), or exclude features mapping to more than one compound.
-#'   The workflow explicitly defaults to exclude. Candidate pairs, excluded
-#'   features and exact aggregation weights are retained in metadata.
+#' @param metaboliteAmbiguity How to handle mass features matching more than
+#'   one candidate compound. `"exclude"` (default) drops multi-compound mass
+#'   features so ambiguous peaks do not inflate pathway coverage; `"expand"`
+#'   copies an ambiguous peak into each matching candidate compound. Candidate
+#'   pairs, excluded features and exact aggregation weights are retained in
+#'   metadata.
 createPathwayAssay <- function(
-    object, analyteType = "metabolites", altExp = NULL, assayName = "counts", outputExperiment = "pathway", annotationScoreThreshold = 0.05, annotationSource = c("current", "auto", "legacy"), verbose = TRUE, database = NULL, databaseVersion = "latest", databaseSource = c("auto", "spamtpdb"), databaseLocalDir = NULL,
+    object, analyteType = "metabolites", altExp = NULL, assayName = "logcounts", outputExperiment = "pathway_features", annotationScoreThreshold = 0.05, annotationSource = c("current", "auto", "legacy"), verbose = TRUE, database = NULL, databaseVersion = "latest", databaseSource = c("auto", "spamtpdb"), databaseLocalDir = NULL,
     geneMapping = c("auto", "hgnc", "ramp"), geneReference = NULL, geneIndex = NULL,
     geneReferenceVersion = "latest", geneReferenceLocalDir = NULL,
     organism = "Homo sapiens", pathwayIndex = NULL,
     duplicateGenes = c("error", "mean", "sum"), idColumn = NULL,
-    metaboliteAmbiguity = c("expand", "exclude")
+    metaboliteAmbiguity = c("exclude", "expand")
 ) {
     .requireExperiment(object, "SingleCellExperiment")
     geneMapping <- match.arg(geneMapping)

@@ -54,9 +54,12 @@ BiocManager::install(c("SpaMTP", "SpaMTPData"))
 
 ## Real tissue examples
 
-The bladder and pig examples are bundled with SpaMTP.
-The linked mouse-brain workflow adds paired RNA, regional analysis
-and pathways using a versioned SpaMTPData resource.
+To keep this introductory guide fast and self-contained without downloading
+large external archives, the mouse-bladder and pig-fetal examples below use
+compact offline demonstrators bundled in `SpaMTP` (`bladder_demo.rds` and
+`pig_demo.rds`). Full experimental datasets—including the paired mouse-brain
+MSI and Visium RNA dataset used in Guides 2, 3 and 7—are distributed through
+the companion `SpaMTPData` package and loaded via `loadSpaMTPData()`.
 
 | Example | Measurements retained | Biological context |
 |---|---|---|
@@ -106,9 +109,13 @@ table(bladder$compartment)
 
 ## Tissue context
 
-`plotSpatialLabels()` draws each location at its `spatialCoords()` position.
-In the compartment map below, colours identify the archived
-compartments; the reversed y-axis follows image orientation.
+Because `bladder` is a standard `SpatialExperiment`, coordinate plots work
+directly with Bioconductor visualisation packages such as `ggspavis`
+(`ggspavis::plotCoords()`). `SpaMTP` also provides `plotSpatialLabels()` and
+`plotSpatialFeature()` with shared MSI defaults (image-oriented reversed
+y-axis, direct Cardinal `MSImagingExperiment` support, m/z-based labelling and
+unified feature lookup across `main` and paired `altExp` modalities). In the
+compartment map below, colours identify the archived compartments.
 
 ```{r bladder-compartments, fig.width=7, fig.height=4.8, out.width="720px", fig.cap="Mouse urinary bladder: all 2,210 retained grid locations in original pixel coordinates. Colours show the archived compartment labels for SSC classes 2, 5 and 6; grey shows the remaining classes."}
 compartment_colours <- c(
@@ -123,16 +130,30 @@ plotSpatialLabels(bladder, "compartment",
 
 ## Transform intensities and select ions
 
-Remove zero-total locations and apply the base-2 logarithmic transformation
-`log2(1 + x)` to the archived processed intensities. The later
-[panel-composition sensitivity analysis](#panel-composition-sensitivity)
-checks how an additional **79-feature panel normalization** changes the
-compartment comparison.
+Mass spectrometry imaging (MSI) ion intensities typically span several orders
+of magnitude, are heavily right-skewed with intense hotspots concentrated on
+small pixel subsets, and exhibit strong multiplicative mean–variance scaling
+driven by ionization-efficiency and detector-noise physics. Before spatial
+display and regional comparison, we therefore apply two preprocessing steps:
 
-The two displayed masses were selected for their compartment-associated
-patterns in the source tutorial. `findNearestMZ()` returns the nearest measured
-feature for each mass. `archived_lipid_candidates` lists the candidate
-identities reported in the source.
+1. **Remove zero-total locations** to drop empty off-tissue background pixels
+   and prevent division by zero in total-ion-current (TIC) normalization.
+2. **Apply `log2(1 + x)`** to compress extreme hotspot dominance so compartment
+   structure remains readable, stabilize variance across intensity scales, and
+   place intensity ratios on an additive base-2 logarithmic scale.
+
+The later [panel-composition sensitivity analysis](#panel-composition-sensitivity)
+checks how an additional **79-feature panel normalization** affects compartment
+medians.
+
+Following the mouse urinary bladder MALDI-MSI study
+([Römpp *et al.*, 2010](https://doi.org/10.1002/anie.200905559); PRIDE
+`PXD001283`), we inspect two lipid ions whose assignments were confirmed by
+MS/MS analysis directly from tissue: `m/z 741.5306` (`[SM(34:1) + K]+`,
+detected in adventitia and muscle in these data) and `m/z 798.5411`
+(`[PC(34:1) + K]+`, highest in urothelium in these data). `findNearestMZ()`
+locates the nearest measured feature for each mass, and
+`archived_lipid_candidates` records the candidate lipid classes.
 
 ```{r bladder-normalization}
 bladder <- bladder[, colSums(counts(bladder)) > 0]

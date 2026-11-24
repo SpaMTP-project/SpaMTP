@@ -51,9 +51,9 @@ includes the input, block-processing buffers and row statistics.
 
 Downstream analyses can still allocate dense matrices.
 \code{\link[=runSpatialGraphPCA]{runSpatialGraphPCA()}} materialises the selected expression assay and its
-dense solve result. \code{\link[=createMergedModalityAssay]{createMergedModalityAssay()}} also materialises each
-modality that still needs scaling. Subset features or pixels before those
-calls when needed, and allow for temporary copies in addition to the
+dense solve result. \code{\link[=createMergedModalityAssay]{createMergedModalityAssay()}} preserves delayed scaling
+by default (\code{delayed = TRUE}). Subset features or pixels before dense
+solvers when needed, and allow for temporary copies in addition to the
 8 bytes per entry. Setting \code{delayed = FALSE} materialises scaling
 immediately.
 }

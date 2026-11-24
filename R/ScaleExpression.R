@@ -1,3 +1,31 @@
+.delayedScaleMatrix <- function(
+    x, center = TRUE, scale = TRUE, delayed = TRUE
+) {
+    values <- DelayedArray::DelayedArray(x)
+    if (!nrow(values) || ncol(values) < 2L || !.allFiniteAssay(values)) {
+        stop(
+            "Scaling requires finite values and at least two pixels.",
+            call. = FALSE
+        )
+    }
+    centers <- if (center) DelayedArray::rowMeans(values) else rep(0, nrow(values))
+    scales <- if (!scale) {
+        rep(1, nrow(values))
+    } else if (center) {
+        sqrt(MatrixGenerics::rowVars(values))
+    } else {
+        # base::scale() without centring divides by the root mean square.
+        sqrt(DelayedArray::rowSums(values^2) / (ncol(values) - 1L))
+    }
+    names(centers) <- names(scales) <- rownames(values)
+    divisor <- ifelse(is.finite(scales) & scales > 0, scales, 1)
+    scaled <- (values - centers) / divisor
+    if (!isTRUE(delayed)) {
+        scaled <- as.matrix(scaled)
+    }
+    list(scaled = scaled, centers = centers, scales = scales)
+}
+
 #' Centre and scale features within a Bioconductor experiment
 #'
 #' Each feature (row) is centred and/or scaled to unit variance across pixels.
@@ -14,9 +42,9 @@
 #'
 #' Downstream analyses can still allocate dense matrices.
 #' [runSpatialGraphPCA()] materialises the selected expression assay and its
-#' dense solve result. [createMergedModalityAssay()] also materialises each
-#' modality that still needs scaling. Subset features or pixels before those
-#' calls when needed, and allow for temporary copies in addition to the
+#' dense solve result. [createMergedModalityAssay()] preserves delayed scaling
+#' by default (`delayed = TRUE`). Subset features or pixels before dense
+#' solvers when needed, and allow for temporary copies in addition to the
 #' 8 bytes per entry. Setting `delayed = FALSE` materialises scaling
 #' immediately.
 #'
@@ -66,32 +94,17 @@ scaleSMData <- function(
             call. = FALSE
         )
     }
-    values <- DelayedArray::DelayedArray(.assayData(data, altExp, assayName))
-    if (!nrow(values) || ncol(values) < 2L || !.allFiniteAssay(values)) {
-        stop(
-            "Scaling requires finite values and at least two pixels.",
-            call. = FALSE
-        )
-    }
-    centers <- if (center) DelayedArray::rowMeans(values) else rep(0, nrow(values))
-    scales <- if (!scale) {
-        rep(1, nrow(values))
-    } else if (center) {
-        sqrt(MatrixGenerics::rowVars(values))
-    } else {
-        # base::scale() without centring divides by the root mean square.
-        sqrt(DelayedArray::rowSums(values^2) / (ncol(values) - 1L))
-    }
-    names(centers) <- names(scales) <- rownames(values)
-    divisor <- ifelse(scales > 0, scales, 1)
-    scaled <- (values - centers) / divisor
-    if (!delayed) {
-        scaled <- as.matrix(scaled)
-    }
-    SummarizedExperiment::assay(experiment, outputAssay) <- scaled
+    res <- .delayedScaleMatrix(
+        .assayData(data, altExp, assayName),
+        center = center,
+        scale = scale,
+        delayed = delayed
+    )
+    SummarizedExperiment::assay(experiment, outputAssay) <- res$scaled
     S4Vectors::metadata(experiment)$spamtp_scaling <- list(
         input_assay = assayName, output_assay = outputAssay,
-        center = if (center) centers, scale = if (scale) scales, delayed = delayed
+        center = if (center) res$centers, scale = if (scale) res$scales,
+        delayed = delayed
     )
     .replaceExperiment(data, experiment, altExp)
 }

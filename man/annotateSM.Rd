@@ -13,7 +13,7 @@ annotateSM(
   adducts = NULL,
   polarity = NULL,
   filepath = NULL,
-  returnOnlyAnnotated = TRUE,
+  returnOnlyAnnotated = FALSE,
   saveIntermediate = TRUE,
   minScore = 0,
   verbose = TRUE,
@@ -58,8 +58,9 @@ For example, \code{file.path("results", "sample")} writes
 \code{results/sample_annotated_mz_peaks.csv}. NULL disables export.}
 
 \item{returnOnlyAnnotated}{Boolean value indicating if the annotated
-Bioconductor experiment should only include m/z values that were
-successfully annotated (default = TRUE).}
+Bioconductor experiment should drop unannotated features and retain only
+m/z values that received at least one annotation (default = FALSE,
+preserving all measured features).}
 
 \item{saveIntermediate}{Boolean indicating whether to store the scored
 annotation result and its pipeline/RaMP provenance in
@@ -67,7 +68,9 @@ annotation result and its pipeline/RaMP provenance in
 is retained under the \code{db_3} key (default = TRUE).}
 
 \item{minScore}{Minimum annotation score retained in the stored candidate
-table. The default \code{0} keeps all ppm-valid candidates so downstream
+table. The default \code{0} applies no post-query score filter (though default
+index-time structural pruning via \code{minStructureScore = 0.05},
+ionization-site checks, and water-loss checks still apply), so downstream
 pathway functions can apply a user-defined threshold without re-running
 annotation.}
 

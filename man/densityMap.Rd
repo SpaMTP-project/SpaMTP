@@ -48,8 +48,11 @@ spe <- SpatialExperiment::SpatialExperiment(
     colData = S4Vectors::DataFrame(row.names = paste0("p", 1:6)),
     spatialCoords = cbind(x = rep(1:3, 2), y = rep(1:2, each = 3))
 )
-folder <- tempfile("density-")
-viewer <- densityMap(spe, folder = folder)
-basename(viewer)
-unlink(folder, recursive = TRUE)
+if (requireNamespace("plotly", quietly = TRUE) &&
+    requireNamespace("htmlwidgets", quietly = TRUE)) {
+    folder <- tempfile("density-")
+    viewer <- densityMap(spe, folder = folder)
+    basename(viewer)
+    unlink(folder, recursive = TRUE)
+}
 }

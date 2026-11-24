@@ -9,7 +9,7 @@ calculateSingleAnnotationStatistics(
   data,
   mzAltExp = NULL,
   pathwayAltExp = "pathway",
-  mzAssayName = "counts",
+  mzAssayName = "logcounts",
   pathwayAssayName = "pathwayScores",
   corrThreshold = 0,
   corrWeight = 1,
@@ -34,10 +34,12 @@ See \link{experimentAccess} for the experiment/matrix distinction.}
 (default = \code{"pathway"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{mzAssayName}{Expression assay in the MSI experiment.
+\item{mzAssayName}{Expression assay in the MSI experiment (default =
+\code{"logcounts"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{pathwayAssayName}{Expression assay in the pathway experiment.
+\item{pathwayAssayName}{Expression assay in the pathway experiment
+(default = \code{"pathwayScores"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{corrThreshold}{Minimum signed pathway correlation.}
@@ -54,30 +56,30 @@ see loadSpaMTPDatabase.}
 Equally close features require an exact character feature ID.}
 }
 \value{
-A data frame ordered by decreasing score, containing metabolite,
-ramp_id, n_sig_path, max_cor, z_score, pval and pval_adj.
+A data frame ordered by decreasing \code{z_score}, containing
+\code{metabolite}, \code{ramp_id}, \code{n_pos_path}, \code{max_cor}, \code{z_score}, and \code{rank}.
 }
 \description{
 Pearson correlations are calculated directly between a selected m/z assay
 and pathway expression in \code{altExp}, aligned by pixel IDs.
 }
 \details{
-For each candidate, max_cor is the signed correlation of the
+For each candidate, \code{max_cor} is the signed correlation of the
 pathway with largest absolute correlation; ties use pathway ID order.
-n_sig_path counts finite correlations strictly greater than \code{corrThreshold}
+\code{n_pos_path} counts finite correlations strictly greater than \code{corrThreshold}
 (zero therefore counts positive correlations, not every pathway).
-The score is corrWeight * scale(abs(max_cor)) +
-nWeight * scale(n_sig_path), across candidates for one feature.
-A constant component contributes zero. Constant expression and unmeasured
-pathways have undefined correlations. Scores require two evaluable
-candidates; otherwise scores and probabilities are NA.
+The composite ranking score is \code{corrWeight * scale(abs(max_cor)) + nWeight * scale(n_pos_path)}, standardised across the candidate identities
+of one mass feature. A constant component contributes zero. Constant
+expression and unmeasured pathways have undefined correlations. Scores and
+ranks require at least two evaluable candidates; otherwise \code{z_score} and
+\code{rank} are \code{NA}.
 
-pval is the standard-normal upper tail of this weighted score; pval_adj
-applies BH within each feature. These are legacy heuristic ranking measures,
-not calibrated identification p-values: the weighted components are not
-independent, the combined score need not be standard normal, and pixels are
-not biological replicates. Correlation is across all supplied pixels;
-subset samples/conditions beforehand when appropriate.
+Both \code{z_score} and \code{rank} are heuristic within-feature prioritization
+measures rather than calibrated hypothesis tests: no null distribution or
+p-values are computed because pathway counts and maximal correlations vary
+with database membership size and spatial pixels are not independent
+biological replicates. Correlation is across all supplied pixels; subset
+samples or conditions beforehand when appropriate.
 
 Current scored RaMP annotations take precedence over rowData RaMP IDs.
 Older all_Isomers_IDs columns can be mapped via source_df$sourceId.

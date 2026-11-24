@@ -492,12 +492,14 @@ plotSpatialFeature(spe, c("RAMP_G_000005676", "RAMP_C_000000954"),
 )
 ```
 
-## Find co-regulated pathways {#pathway-coregulation}
+## Pathways with spatially co-varying genes {#pathway-coregulation}
 
-`runRAMPGeseca()` tests whether pathway genes co-vary across observations.
-We center each gene
-and retain its variance (`scale = FALSE`), so high-variance genes can contribute
-more. Pathways require 5–100 measured genes.
+`runRAMPGeseca()` (wrapping `fgsea::geseca()`) tests whether the member genes
+**within each individual pathway** co-vary coherently across spatial locations.
+Each row in the result table corresponds to one pathway (not a pair of
+pathways). We centre each gene and retain its variance (`scale = FALSE`), so
+higher-variance genes contribute more strongly. Pathways require 5–100 measured
+genes.
 
 ```{r human-pathway-coregulation}
 gene_expression <- assay(altExp(spe, "gene_ids"), "logcounts")

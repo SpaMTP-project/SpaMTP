@@ -9,8 +9,8 @@ getKmeanClusters(
   reduction = "pca",
   clusterName = "spatial_clusters",
   clusters = 8,
-  iterMax = 10,
-  nstart = 1,
+  iterMax = 100,
+  nstart = 20,
   algorithm = c("Hartigan-Wong", "Lloyd", "Forgy", "MacQueen"),
   trace = FALSE,
   seed = 888
@@ -30,10 +30,10 @@ for cluster labels (default = \code{"spatial_clusters"}).}
 8).}
 
 \item{iterMax}{Integer defining the maximum number of iterations allowed
-(default = 10).}
+(default = 100).}
 
 \item{nstart}{Integer stating the number of random sets to choose (default =
-1).}
+20).}
 
 \item{algorithm}{Character string defining the K-means algorithm to use. One
 of \code{"Hartigan-Wong"}, \code{"Lloyd"}, \code{"Forgy"}, or \code{"MacQueen"} (default =
@@ -46,13 +46,13 @@ information on the progress of the algorithm (default = FALSE).}
 888).}
 }
 \value{
-The input container with cluster assignments in
+The input container with factor cluster assignments in
 \code{SummarizedExperiment::colData(data)[[clusterName]]}.
 }
 \description{
-Runs K-means on an embedding read through
-\code{SingleCellExperiment::reducedDim()}
-and writes pixel cluster labels to \code{SummarizedExperiment::colData()}.
+Runs K-means via \code{\link[bluster:clusterRows]{bluster::clusterRows()}} with \code{\link[bluster:KmeansParam]{bluster::KmeansParam()}} on
+an embedding read through \code{SingleCellExperiment::reducedDim()} and writes
+pixel cluster labels as a factor to \code{SummarizedExperiment::colData()}.
 }
 \examples{
 data(spamtp_example)

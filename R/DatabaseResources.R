@@ -301,6 +301,13 @@ spaMTPDatabaseInfo <- function(version = NULL) {
             SummarizedExperiment::assay(object, nm) <- NULL
         }
     }
+    for (nm in SummarizedExperiment::assayNames(object)) {
+        mat <- SummarizedExperiment::assay(object, nm)
+        if (methods::is(mat, "sparseMatrix")) {
+            SummarizedExperiment::assay(object, nm) <-
+                .compactAssay(mat, maxDensity = 0.5)
+        }
+    }
     rd <- SummarizedExperiment::rowData(object)
     if (ncol(rd)) {
         if (!"mz" %in% colnames(rd) && "raw_mz" %in% colnames(rd)) {

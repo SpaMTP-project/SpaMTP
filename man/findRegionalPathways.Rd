@@ -11,12 +11,12 @@ findRegionalPathways(
   analyteTypes = c("genes", "metabolites"),
   smAltExp = NULL,
   stAltExp = "transcriptome",
-  smAssayName = "counts",
-  stAssayName = "counts",
+  smAssayName = "logcounts",
+  stAssayName = "logcounts",
   minPathSize = 5,
   maxPathSize = 500,
-  pvalCutoffMets = 0.05,
-  pvalCutoffGenes = 0.05,
+  pvalCutoffMets = 1,
+  pvalCutoffGenes = 1,
   annotationScoreThreshold = 0.05,
   annotationSource = c("current", "auto", "legacy"),
   verbose = TRUE,
@@ -65,12 +65,11 @@ See \link{experimentAccess} for the experiment/matrix distinction.}
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{smAssayName}{Expression assay name within the metabolomics experiment
-selected by \code{smAltExp} (default = \code{"counts"}).
+selected by \code{smAltExp} (default = \code{"logcounts"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{stAssayName}{Expression assay name within the transcriptomics
-experiment
-selected by \code{stAltExp} (default = \code{"counts"}).
+experiment selected by \code{stAltExp} (default = \code{"logcounts"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{minPathSize}{The min number of metabolites in a specific pathway
@@ -80,12 +79,14 @@ See \link{experimentAccess} for the experiment/matrix distinction.}
 (default = 500).}
 
 \item{pvalCutoffMets}{Adjusted p-value cutoff used when constructing
-metabolite ranks. Set to \code{1} to include annotated metabolites regardless
-of DE significance (default = 0.05).}
+metabolite ranks in the \code{deList} interface. Defaults to \code{1} so all
+annotated features enter the ranked list for GSEA; values below \code{1} emit
+a warning because pre-filtering distorts the fgsea null distribution.}
 
-\item{pvalCutoffGenes}{A numerical value defining the adjusted p value
-cutoff for significant differentially expressed genes. If \code{NULL} cutoff =
-\code{0.05} (default = 0.05).}
+\item{pvalCutoffGenes}{Adjusted p-value cutoff used when constructing gene
+ranks in the \code{deList} interface. Defaults to \code{1} so all measured genes
+enter the ranked list for GSEA; values below \code{1} emit a warning because
+pre-filtering distorts the fgsea null distribution.}
 
 \item{annotationScoreThreshold}{Minimum indexed annotation score used for
 pathway mapping. It can be changed without re-running \code{annotateSM()} when
@@ -169,16 +170,41 @@ attaches the ranks, pathway coverage, mapping and multiple-testing
 provenance as attributes.
 }
 \description{
-This the function used to compute the gene/metabolites set enrichment for
-multi-omics spatial data
+Computes regional competitive gene and/or metabolite set enrichment across
+spatial compartments using \code{fgsea} on complete ranked feature statistics.
 }
 \details{
-Gene mapping uses the same identity index as
-\code{\link[=fishersPathwayAnalysis]{fishersPathwayAnalysis()}}. Multiple RaMP records of a gene have their
-memberships united. If multiple input features map to that gene with
-different differential statistics in one cluster, resolve the duplicate
-features before differential analysis; the function does not select an
-arbitrary statistic.
+\strong{Statistic and null hypothesis:} Evaluates signed enrichment scores (\code{ES})
+and normalized enrichment scores (\code{NES}) per region using
+\code{fgsea::fgseaMultilevel()} (preferred \code{ranks} interface) or \code{fgsea::fgsea()}
+(\code{deList} interface). In \code{ranks} mode, complete unfiltered feature-by-region
+statistics are optionally RMS-scaled within each modality
+(\code{v / sqrt(mean(v^2))}) before concatenation. In \code{deList} mode,
+\code{avg_log2FC} is scaled around zero (\code{scale(avg_log2FC, center = 0)}) per
+modality and region. Both interfaces test the competitive feature-permutation
+null hypothesis that pathway members are distributed uniformly at random
+along the supplied feature ranking.
+
+\strong{Multiple testing:} Benjamini-Hochberg adjustment (\code{padj}) is applied over
+all size-eligible pathways (\code{minPathSize} to \code{maxPathSize}) within each
+region and configured modality combination (\code{tested_family} in \code{ranks} mode).
+
+\strong{Assumptions and caveats:} Competitive GSEA requires the complete,
+unfiltered feature ranking; pre-filtering \code{deList} with
+\code{pvalCutoffMets < 1} or \code{pvalCutoffGenes < 1} distorts the permutation null
+and triggers a warning. The competitive null assumes approximate independence
+among pathway members, so strongly co-regulated genes or correlated adducts
+of one metabolite can inflate \code{NES}. Because permutations resample features
+conditional on the supplied regional statistics, P values do not test
+biological-replicate reproducibility across specimens. In joint
+gene-metabolite runs, pathways with many measured genes can still dominate
+even after per-modality RMS scaling.
+
+Gene mapping uses the same identity index as \code{\link[=fishersPathwayAnalysis]{fishersPathwayAnalysis()}}.
+Multiple RaMP records of a gene have their memberships united. If multiple
+input features map to that gene with different differential statistics in
+one cluster, resolve the duplicate features before differential analysis;
+the function does not select an arbitrary statistic.
 }
 \examples{
 data(spamtp_example)

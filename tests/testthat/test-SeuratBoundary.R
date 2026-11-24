@@ -65,17 +65,22 @@ test_that("scaling preserves the input and acts on the selected modality", {
 
 test_that("PCA and expression plots use the requested alternative experiment", {
     object <- nativeFixture()
-    result <- suppressWarnings(runMetabolicPCA(object, altExp = "transcriptome", npcs = 1))
+    object <- suppressWarnings(runMetabolicPCA(object, npcs = 1, verbose = FALSE))
+    main_pca <- SingleCellExperiment::reducedDim(object, "pca")
+    result <- suppressWarnings(runMetabolicPCA(object,
+        altExp = "transcriptome", assayName = "counts", npcs = 1, verbose = FALSE
+    ))
     counts <- as.matrix(SummarizedExperiment::assay(
         SingleCellExperiment::altExp(object, "transcriptome"), "counts"
     ))
     expected <- stats::prcomp(t(counts), rank. = 1)$x
-    expect_equal(abs(unname(SingleCellExperiment::reducedDim(result, "pca")[, 1])),
-        abs(unname(expected[, 1])),
-        tolerance = 1e-6
+    alt_pca <- SingleCellExperiment::reducedDim(
+        SingleCellExperiment::altExp(result, "transcriptome"), "pca"
     )
+    expect_equal(abs(unname(alt_pca[, 1])), abs(unname(expected[, 1])), tolerance = 1e-6)
+    expect_identical(SingleCellExperiment::reducedDim(result, "pca"), main_pca)
     expect_identical(
-        S4Vectors::metadata(result)$reduction_inputs$pca$method,
+        S4Vectors::metadata(SingleCellExperiment::altExp(result, "transcriptome"))$reduction_inputs$pca$method,
         "scrapper::runPca"
     )
     expect_error(
@@ -300,21 +305,21 @@ test_that("native annotation and feature subsetting do not use Seurat assay inde
     )
     index <- buildMZAnnotationIndex(target, adducts = "M+H")
     SummarizedExperiment::rowData(object)$mz <- c(index$expected_mz[1], 500, 600)
-    result <- annotateSM(object, index = index, ppm = 5, verbose = FALSE)
+    result_all <- annotateSM(object, index = index, ppm = 5, verbose = FALSE)
+    expect_identical(rownames(result_all), rownames(object))
+    expect_true(is.numeric(SummarizedExperiment::rowData(result_all)$mz))
+    expect_equal(
+        SummarizedExperiment::rowData(result_all)$all_IsomerNames[2:3],
+        rep("No Annotation", 2)
+    )
+    result <- annotateSM(object,
+        index = index, ppm = 5,
+        returnOnlyAnnotated = TRUE, verbose = FALSE
+    )
     expect_identical(rownames(result), "a")
     expect_equal(SummarizedExperiment::rowData(result)$mz, index$expected_mz[1])
     expect_equal(SingleCellExperiment::altExp(result, "transcriptome"), originalTranscriptome)
     expect_true(is.list(S4Vectors::metadata(result)$mz_annotation))
-    result <- annotateSM(object,
-        index = index, ppm = 5,
-        returnOnlyAnnotated = FALSE, verbose = FALSE
-    )
-    expect_identical(rownames(result), rownames(object))
-    expect_true(is.numeric(SummarizedExperiment::rowData(result)$mz))
-    expect_equal(
-        SummarizedExperiment::rowData(result)$all_IsomerNames[2:3],
-        rep("No Annotation", 2)
-    )
 })
 
 test_that("curated FMP10 annotations retain panel fields and arbitrary feature IDs", {

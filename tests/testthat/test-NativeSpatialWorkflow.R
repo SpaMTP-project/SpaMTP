@@ -32,13 +32,16 @@ test_that("correlation uses the requested modality and keeps undefined values", 
     object <- nativeFixture()
     result <- findCorrelatedFeatures(object,
         gene = "a", stAltExp = "transcriptome",
+        smAssayName = "counts", stAssayName = "counts",
         nfeatures = NULL
     )
     expect_equal(result$correlation[result$features == "a" & result$modality == "gene"], 1)
     expect_equal(result$correlation[result$features == "a" & result$modality == "metabolite"], -1)
     expect_true(is.na(result$correlation[result$features == "constant"]))
     expect_true(all(is.na(result$mz[result$modality == "gene"])))
-    groups <- findCorrelatedFeatures(object, ident = "region", nfeatures = NULL)
+    groups <- findCorrelatedFeatures(object,
+        ident = "region", smAssayName = "counts", nfeatures = NULL
+    )
     expect_setequal(groups$ident, c("edge", "core"))
     expect_equal(
         groups$correlation[groups$features == "a" & groups$ident == "edge"],
@@ -51,7 +54,7 @@ test_that("Moran statistics match the equation and do not rank constant rows", {
     skip_if_not_installed("ape")
     withr::local_seed(123)
     object <- nativeFixture()
-    result <- findSpatiallyVariableMetabolites(object, maxSpots = NULL, verbose = FALSE)
+    result <- findSpatiallyVariableMetabolites(object, assayName = "counts", maxSpots = NULL, verbose = FALSE)
     values <- as.numeric(.assayData(object)["a", ])
     weights <- 1 / as.matrix(stats::dist(SpatialExperiment::spatialCoords(object)))^2
     diag(weights) <- 0
@@ -69,12 +72,12 @@ test_that("Moran statistics match the equation and do not rank constant rows", {
     expect_identical(result$region, object$region)
     before <- .Random.seed
     sampled <- findSpatiallyVariableMetabolites(object,
-        maxSpots = 4, seed = 17,
+        assayName = "counts", maxSpots = 4, seed = 17,
         verbose = FALSE
     )
     expect_identical(.Random.seed, before)
     repeatResult <- findSpatiallyVariableMetabolites(object,
-        maxSpots = 4, seed = 17,
+        assayName = "counts", maxSpots = 4, seed = 17,
         verbose = FALSE
     )
     expect_identical(
@@ -82,7 +85,7 @@ test_that("Moran statistics match the equation and do not rank constant rows", {
         S4Vectors::metadata(repeatResult)$moransi$pixels
     )
     object <- nativeFixture(rep(c("s1", "s2"), each = 3))
-    expect_error(findSpatiallyVariableMetabolites(object), "Choose sampleId")
+    expect_error(findSpatiallyVariableMetabolites(object, assayName = "counts"), "Choose sampleId")
 })
 
 test_that("pathway scores preserve metadata and plots work with SPE and altExp", {

@@ -218,7 +218,7 @@ methods::setMethod(
         )
         rownames(matrix) <- featureNames
         object <- SpatialExperiment::SpatialExperiment(
-            assays = list(counts = matrix),
+            assays = stats::setNames(list(matrix), assayName),
             rowData = S4Vectors::DataFrame(
                 mz = mz,
                 raw_mz = mz,
@@ -237,12 +237,15 @@ methods::setMethod(
         S4Vectors::metadata(object)$spamtp_binning <- list(
             resolution = resolution,
             units = units,
-            method = method
+            method = method,
+            assay = assayName
         )
         # Peak-level results and graphs refer to the pre-binning representation.
         for (name in c(
-            "mz_annotation", "db_3", "moransi", "spatialGraphs",
-            "reductionLoadings", "spamtp_normalization", "spamtp_integration"
+            "mz_annotation", "db_3", "modality_annotations", "moransi",
+            "spatialGraphs", "reductionLoadings", "reduction_inputs",
+            "reduction_plots", "spamtp_normalization", "spamtp_scaling",
+            "spamtp_integration"
         )) {
             S4Vectors::metadata(object)[[name]] <- NULL
         }

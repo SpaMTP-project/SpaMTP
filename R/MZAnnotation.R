@@ -85,14 +85,17 @@ labels_to_show <- function(annotationColumn, n = 3) {
 #'   For example, `file.path("results", "sample")` writes
 #'   `results/sample_annotated_mz_peaks.csv`. NULL disables export.
 #' @param returnOnlyAnnotated Boolean value indicating if the annotated
-#'   Bioconductor experiment should only include m/z values that were
-#'   successfully annotated (default = TRUE).
+#'   Bioconductor experiment should drop unannotated features and retain only
+#'   m/z values that received at least one annotation (default = FALSE,
+#'   preserving all measured features).
 #' @param saveIntermediate Boolean indicating whether to store the scored
 #'   annotation result and its pipeline/RaMP provenance in
 #'   `S4Vectors::metadata(data)$mz_annotation`. A compatibility copy
 #'   is retained under the `db_3` key (default = TRUE).
 #' @param minScore Minimum annotation score retained in the stored candidate
-#'   table. The default `0` keeps all ppm-valid candidates so downstream
+#'   table. The default `0` applies no post-query score filter (though default
+#'   index-time structural pruning via `minStructureScore = 0.05`,
+#'   ionization-site checks, and water-loss checks still apply), so downstream
 #'   pathway functions can apply a user-defined threshold without re-running
 #'   annotation.
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
@@ -135,7 +138,7 @@ annotateSM <- function(
     adducts = NULL,
     polarity = NULL,
     filepath = NULL,
-    returnOnlyAnnotated = TRUE,
+    returnOnlyAnnotated = FALSE,
     saveIntermediate = TRUE,
     minScore = 0,
     verbose = TRUE,
@@ -278,7 +281,10 @@ annotateSM <- function(
 
     if (!(is.null(filepath))) {
         path <- paste0(filepath, "_annotated_mz_peaks.csv")
-        message("Writing annotated m/z file to: '", path, "'")
+        verbose_message(
+            paste0("Writing annotated m/z file to: '", path, "'"),
+            verbose = verbose
+        )
         data.table::fwrite(db_3, path)
     }
 
@@ -304,14 +310,21 @@ annotateSM <- function(
         )
     result_df <- data.frame(result_df)
     matched <- match(featureMetadata$.spamtp_feature_id, result_df$feature_id)
-    featureMetadata$mz_names <- rownames(experiment)
+    updates <- list(mz_names = rownames(experiment))
+    if (preserve_ids) {
+        updates$.spamtp_feature_id <- featureMetadata$.spamtp_feature_id
+    }
     for (column in setdiff(colnames(result_df), "feature_id")) {
         value <- result_df[[column]][matched]
         value[is.na(value)] <- "No Annotation"
-        featureMetadata[[column]] <- value
+        updates[[column]] <- value
     }
-    if (!preserve_ids) featureMetadata$.spamtp_feature_id <- NULL
-    data <- .setFeatureMetadata(data, featureMetadata, altExp)
+    data <- .updateRowData(
+        data,
+        updates,
+        assay = altExp,
+        drop = if (!preserve_ids) ".spamtp_feature_id" else character()
+    )
     if (isTRUE(returnOnlyAnnotated)) {
         data <- subsetMZFeatures(
             data,
@@ -341,9 +354,10 @@ annotateTable <- function(
     BPPARAM = BiocParallel::SerialParam(),
     minStructureScore = 0.05
 ) {
-    if (!is.data.frame(mzDf) || !all(c("row_id", "mz") %in% names(mzDf))) {
-        stop("mzDf must be a data.frame containing row_id and mz columns.")
+    if (!.isTabular(mzDf) || !all(c("row_id", "mz") %in% names(mzDf))) {
+        stop("mzDf must be a data.frame or S4Vectors::DataFrame containing row_id and mz columns.")
     }
+    mzDf <- .asDataFrameInput(mzDf)
     mzDf$mz <- .parseNumeric(mzDf$mz)
     if (anyNA(mzDf$row_id) || anyDuplicated(mzDf$row_id)) {
         stop("mzDf$row_id must contain unique, non-missing feature identifiers.", call. = FALSE)
@@ -383,7 +397,7 @@ annotateTable <- function(
         stop("The supplied index polarity does not match polarity.")
     } else if (!is.null(maldiMatrix) &&
         !identical(index$maldi_matrix, .normalise_maldi_matrix(maldiMatrix))) {
-        stop("The supplied index MALDI matrix profile does not match maldi_matrix.")
+        stop("The supplied index MALDI matrix profile does not match maldiMatrix.", call. = FALSE)
     } else {
         index <- .reuse_mz_index(index, adducts, db, rules,
             inferStructure = if (!missing(inferStructure)) match.arg(inferStructure),
@@ -1065,13 +1079,14 @@ addCustomMZAnnotations <- function(
     append = TRUE
 ) {
     experiment <- .experimentForAssay(data, altExp)
-    if (!is.data.frame(annotations) || !all(c("annotation", "mass") %in% colnames(annotations)) ||
+    if (!.isTabular(annotations) || !all(c("annotation", "mass") %in% colnames(annotations)) ||
         !is.numeric(annotations$mass) || any(!is.finite(annotations$mass) | annotations$mass <= 0)) {
         stop(
             "annotations must contain annotation and positive finite numeric mass columns.",
             call. = FALSE
         )
     }
+    annotations <- .asDataFrameInput(annotations)
     if (!is.null(massThreshold) && (!is.numeric(massThreshold) || length(massThreshold) != 1L ||
         !is.finite(massThreshold) || massThreshold < 0)) {
         stop(
@@ -1106,7 +1121,7 @@ addCustomMZAnnotations <- function(
     annotations[[annotationColumn]] <- as.character(annotations$annotation)
     if (annotationColumn != "annotation") annotations$annotation <- NULL
     groups <- split(seq_len(nrow(matches)), matched)
-    featureData$mz_names <- rownames(experiment)
+    updates <- list(mz_names = rownames(experiment))
     protected <- c("mz", "raw_mz", "mz_names", ".spamtp_feature_id")
     for (column in setdiff(colnames(annotations), protected)) {
         values <- if (column %in% names(featureData)) {
@@ -1123,9 +1138,9 @@ addCustomMZAnnotations <- function(
             }, character(1))
         }
         values[positions] <- additions
-        featureData[[column]] <- values
+        updates[[column]] <- values
     }
-    data <- .setFeatureMetadata(data, featureData, altExp)
+    data <- .updateRowData(data, updates, assay = altExp)
     if (isTRUE(returnOnlyAnnotated)) {
         selected <- sort(unique(matched))
         data <- subsetMZFeatures(data, rownames(experiment)[selected], altExp)
@@ -1248,6 +1263,13 @@ addFMP10Annotations <- function(
     }
 
     if (!is.null(addCustomAnnotation)) {
+        if (!.isTabular(addCustomAnnotation)) {
+            stop(
+                "`addCustomAnnotation` must be a data.frame or S4Vectors::DataFrame.",
+                call. = FALSE
+            )
+        }
+        addCustomAnnotation <- .asDataFrameInput(addCustomAnnotation)
         required_columns <- c(
             "mass",
             "annotation",
@@ -1351,15 +1373,18 @@ addFMP10Annotations <- function(
         featureMetadata$.spamtp_feature_id,
         annotation_summary$feature_id
     )
+    updates <- list(
+        .spamtp_feature_id = featureMetadata$.spamtp_feature_id,
+        mz_names = rownames(featureMetadata)
+    )
     for (column in setdiff(names(annotation_summary), "feature_id")) {
         value <- annotation_summary[[column]][matched]
         value[is.na(value)] <- "No Annotation"
-        featureMetadata[[column]] <- value
+        updates[[column]] <- value
     }
 
-    featureMetadata[[annotationColumn]] <- featureMetadata$all_IsomerNames
-    featureMetadata$mz_names <- rownames(featureMetadata)
-    obj <- .setFeatureMetadata(obj, featureMetadata, altExp)
+    updates[[annotationColumn]] <- updates$all_IsomerNames
+    obj <- .updateRowData(obj, updates, assay = altExp)
     if (isTRUE(returnOnlyAnnotated)) {
         obj <- subsetMZFeatures(obj, rownames(featureMetadata)[!is.na(matched)], altExp)
     }

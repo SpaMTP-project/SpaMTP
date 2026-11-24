@@ -30,7 +30,7 @@ test_that("blocked correlations agree with independent linear-model residuals", 
     }, numeric(2))
     for (E in list(values, Matrix::Matrix(values, sparse = TRUE))) {
         object <- SpatialExperiment::SpatialExperiment(
-            assays = list(counts = E),
+            assays = list(logcounts = E),
             colData = S4Vectors::DataFrame(
                 group = group, trend = trend,
                 duplicate_trend = trend, row.names = colnames(E)

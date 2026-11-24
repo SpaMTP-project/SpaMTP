@@ -9,7 +9,7 @@ summarizeFeatures(
   features = NULL,
   groupBy,
   altExp = NULL,
-  assayName = "counts"
+  assayName = "logcounts"
 )
 }
 \arguments{
@@ -24,8 +24,9 @@ summarizeFeatures(
 then in paired alternative experiments, as in \code{\link[=plotSpatialFeature]{plotSpatialFeature()}}; see
 \link{experimentAccess}.}
 
-\item{assayName}{Expression assay name. See \link{experimentAccess} for the
-distinction between an experiment and its expression matrices.}
+\item{assayName}{Expression assay name (default = \code{"logcounts"}). See
+\link{experimentAccess} for the distinction between an experiment and its
+expression matrices.}
 }
 \value{
 A data frame with dataset, feature, group, n, mean, median and detection

@@ -25,18 +25,23 @@
     if (!is.null(assay) && assay %in% alternatives) {
         return(SingleCellExperiment::altExp(object, assay))
     }
-    primary <- c(
-        "main", "primary", "Spatial", "SPM",
-        SummarizedExperiment::assayNames(object)
-    )
+    primary <- c("main", "primary", "Spatial", "SPM")
     if (inherits(object, "SingleCellExperiment")) {
         primary <- c(primary, SingleCellExperiment::mainExpName(object))
     }
     if (!is.null(assay) && !assay %in% primary) {
+        assay_hint <- if (assay %in% SummarizedExperiment::assayNames(object)) {
+            paste0(
+                " (`", assay, "` is an expression assay, not an altExp; ",
+                "use `assayName = \"", assay, "\"`.)"
+            )
+        } else {
+            ""
+        }
         stop(
             "Unknown alternative experiment `", assay, "`. Use `NULL` (or ",
             "`\"main\"`) for the primary experiment, or an `altExp` name: ",
-            paste(alternatives, collapse = ", "), ".",
+            paste(alternatives, collapse = ", "), ".", assay_hint,
             call. = FALSE
         )
     }
@@ -122,6 +127,49 @@
     experiment <- .experimentForAssay(object, assay)
     SummarizedExperiment::rowData(experiment) <-
         .alignMetadata(value, rownames(experiment), "Feature metadata")
+    .replaceExperiment(object, experiment, assay)
+}
+
+# Mutate only named columns on colData/rowData without round-tripping
+# untouched columns (such as CharacterList, nested DataFrame, or mcols)
+# through base as.data.frame().
+.updateColData <- function(object, columns, drop = character()) {
+    .requireExperiment(object)
+    existing <- SummarizedExperiment::colData(object)
+    for (column in names(columns)) {
+        value <- columns[[column]]
+        if (length(value) != ncol(object)) {
+            stop(
+                "Cell metadata must contain one value per observation.",
+                call. = FALSE
+            )
+        }
+        existing[[column]] <- value
+    }
+    for (column in intersect(drop, colnames(existing))) {
+        existing[[column]] <- NULL
+    }
+    SummarizedExperiment::colData(object) <- existing
+    object
+}
+
+.updateRowData <- function(object, columns, assay = NULL, drop = character()) {
+    experiment <- .experimentForAssay(object, assay)
+    existing <- SummarizedExperiment::rowData(experiment)
+    for (column in names(columns)) {
+        value <- columns[[column]]
+        if (length(value) != nrow(experiment)) {
+            stop(
+                "Feature metadata must contain one value per feature.",
+                call. = FALSE
+            )
+        }
+        existing[[column]] <- value
+    }
+    for (column in intersect(drop, colnames(existing))) {
+        existing[[column]] <- NULL
+    }
+    SummarizedExperiment::rowData(experiment) <- existing
     .replaceExperiment(object, experiment, assay)
 }
 

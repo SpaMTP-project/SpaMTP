@@ -9,7 +9,7 @@ runMetabolicPCA(
   npcs = 30,
   varianceExplainedThreshold = 0.9,
   altExp = NULL,
-  assayName = "counts",
+  assayName = "logcounts",
   showVariancePlot = FALSE,
   binResolution = NULL,
   resolutionUnits = "ppm",
@@ -35,11 +35,12 @@ used only when npcs is NULL.}
 for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name within the selected experiment
-(default = \code{"counts"}), read with \code{SummarizedExperiment::assay()}.
+(default = \code{"logcounts"}), read with \code{SummarizedExperiment::assay()}.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{showVariancePlot}{Whether to store a variance plot in
-\code{metadata(object)$reduction_plots[[reductionName]]} (default = FALSE).
+\code{metadata(...)$reduction_plots[[reductionName]]} of the selected
+experiment (default = FALSE).
 The plot is returned with the object and is never printed automatically.}
 
 \item{binResolution}{Numeric value defining the resolution to use for
@@ -55,10 +56,11 @@ respective m/z peaks that fall within a bin. Options for this parameter can
 be one of "sum", "mean", "max" or "min". \code{binResolution} must be provided
 for this parameter to be implemented (default = "sum").}
 
-\item{reductionName}{Name in \code{SingleCellExperiment::reducedDimNames(object)}
-for the resulting embedding (default = \code{"pca"}). Even when the input
-expression is in an alternative experiment, the embedding is stored in
-the parent object's \code{reducedDim()}.}
+\item{reductionName}{Name in \code{SingleCellExperiment::reducedDimNames()} for
+the resulting embedding (default = \code{"pca"}). Stored on the primary
+experiment when \code{altExp} selects the primary experiment, or inside
+\code{SingleCellExperiment::altExp(object, altExp)} when \code{altExp} selects an
+alternative experiment so the primary experiment's PCA is not overwritten.}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
 message will be shown, else the message will be suppressed (default = TRUE).}
@@ -71,7 +73,8 @@ only these rows enter PCA and \code{ntop} is ignored.}
 \item{ntop}{Number of most variable features used when \code{features} is NULL.}
 }
 \value{
-The input with PCA embeddings in reducedDim().
+The input container with PCA embeddings stored in \code{reducedDim()} of
+the selected primary or alternative experiment.
 }
 \description{
 Uses \code{\link[scrapper:runPca]{scrapper::runPca()}} (IRLBA on the centred, optionally scaled, matrix
@@ -81,8 +84,8 @@ The user can provide a bin/resolution size to increase the bin size and
 reduce the dimensionality/noise of the SM dataset prior to calculating PCAs.
 }
 \examples{
-counts <- matrix(seq_len(30), nrow = 5)
-sce <- SingleCellExperiment::SingleCellExperiment(assays = list(counts = counts))
+logcounts <- log2(1 + matrix(seq_len(30), nrow = 5))
+sce <- SingleCellExperiment::SingleCellExperiment(assays = list(logcounts = logcounts))
 sce <- runMetabolicPCA(sce, npcs = 2, verbose = FALSE)
 SingleCellExperiment::reducedDimNames(sce)
 }

@@ -122,7 +122,19 @@
     if (ncol(xy) < 2L || any(!is.finite(xy))) {
         return(answer)
     }
-    samples <- as.character(data$sample_id)
+    cd <- SummarizedExperiment::colData(data)
+    if (!"sample_id" %in% colnames(cd)) {
+        samples <- rep("sample1", ncol(data))
+    } else {
+        samples <- as.character(cd$sample_id)
+        if (anyNA(samples) || any(!nzchar(trimws(samples)))) {
+            stop(
+                "colData(data)$sample_id cannot contain missing or empty values ",
+                "when spatialBlocks > 0.",
+                call. = FALSE
+            )
+        }
+    }
     withr::local_seed(seed)
     for (s in unique(samples)) {
         i <- which(samples == s)
@@ -147,7 +159,7 @@
     data, ident, altExp, assayName, minRegionSize,
     spatialBlocks, seed, annotationColumn
 ) {
-    .validateFeatureCount(minRegionSize, "min_region_size")
+    .validateFeatureCount(minRegionSize, "minRegionSize")
     if (!is.numeric(spatialBlocks) || length(spatialBlocks) != 1L ||
         is.na(spatialBlocks) || spatialBlocks < 0 || spatialBlocks != floor(spatialBlocks)) {
         stop("spatialBlocks must be a non-negative integer.", call. = FALSE)
@@ -172,7 +184,7 @@
     if (length(groups) < 2L) {
         return(list(
             status = "skipped", groups = eligibility,
-            reason = "Need at least two regions with min_region_size observations."
+            reason = "Need at least two regions with minRegionSize observations."
         ))
     }
     conditions <- new.env(parent = emptyenv())
@@ -253,7 +265,7 @@
     dems <- do.call(rbind, tables)
     if (!is.null(annotationColumn)) {
         rd <- .featureMetadata(data, altExp)
-        if (!annotationColumn %in% names(rd)) stop("Unknown annotation.column.", call. = FALSE)
+        if (!annotationColumn %in% names(rd)) stop("Unknown annotationColumn.", call. = FALSE)
         dems[[annotationColumn]] <- rd[[annotationColumn]][match(dems$feature, rownames(E))]
     }
     means <- matrix(vapply(

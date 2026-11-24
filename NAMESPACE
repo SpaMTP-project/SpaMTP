@@ -199,47 +199,10 @@ importFrom(magrittr,
   "%>%"
 )
 importFrom(methods,new)
-importFrom(plotly,
-  add_trace,
-  event_data,
-  layout,
-  plot_ly,
-  plotlyOutput,
-  renderPlotly
-)
 importFrom(png,readPNG)
 importFrom(rlang,
   "%||%",
   .data
-)
-importFrom(sf,
-  st_as_sf,
-  st_make_valid,
-  st_polygon,
-  st_sfc,
-  st_within
-)
-importFrom(shiny,
-  actionButton,
-  fluidPage,
-  mainPanel,
-  observeEvent,
-  plotOutput,
-  radioButtons,
-  reactiveVal,
-  renderPlot,
-  renderText,
-  runApp,
-  selectInput,
-  shinyApp,
-  showNotification,
-  sidebarLayout,
-  sidebarPanel,
-  sliderInput,
-  stopApp,
-  textInput,
-  titlePanel,
-  verbatimTextOutput
 )
 importFrom(stats,
   as.dendrogram,

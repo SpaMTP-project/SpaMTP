@@ -25,5 +25,5 @@ data(spamtp_example)
 x <- createPathwayAssay(spamtp_example$experiment, analyteType = "genes",
     altExp = "transcriptome", database = spamtp_example$database,
     geneMapping = "ramp", organism = "custom", verbose = FALSE)
-names(pathwayMapping(x, "pathway"))
+names(pathwayMapping(x, "pathway_features"))
 }

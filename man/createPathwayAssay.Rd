@@ -8,8 +8,8 @@ createPathwayAssay(
   object,
   analyteType = "metabolites",
   altExp = NULL,
-  assayName = "counts",
-  outputExperiment = "pathway",
+  assayName = "logcounts",
+  outputExperiment = "pathway_features",
   annotationScoreThreshold = 0.05,
   annotationSource = c("current", "auto", "legacy"),
   verbose = TRUE,
@@ -26,7 +26,7 @@ createPathwayAssay(
   pathwayIndex = NULL,
   duplicateGenes = c("error", "mean", "sum"),
   idColumn = NULL,
-  metaboliteAmbiguity = c("expand", "exclude")
+  metaboliteAmbiguity = c("exclude", "expand")
 )
 }
 \arguments{
@@ -41,11 +41,13 @@ process.Must be either "genes" or "metabolites" (default = "metabolites").}
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{assayName}{Expression assay name within the selected experiment
-(default = \code{"counts"}), read with \code{SummarizedExperiment::assay()}.
+(default = \code{"logcounts"}), read with \code{SummarizedExperiment::assay()}.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{outputExperiment}{Name for the identity-level \code{altExp()} (default =
-\code{"pathway"}); this is not an expression assay name.}
+\code{"pathway_features"}, distinct from \code{\link[=createPathwayObject]{createPathwayObject()}}'s \code{"pathway"}
+default so chaining the two does not overwrite the input); this is not an
+expression assay name.}
 
 \item{annotationScoreThreshold}{Minimum indexed annotation score used to
 map m/z features to RaMP compounds (default = 0.05).}
@@ -104,10 +106,12 @@ sum is generally inappropriate for log-transformed expression.}
 \item{idColumn}{Gene identifier column in the selected \code{rowData()}.
 \code{NULL} uses its row names.}
 
-\item{metaboliteAmbiguity}{Expand a mass feature into candidate compounds
-(historical behavior), or exclude features mapping to more than one compound.
-The workflow explicitly defaults to exclude. Candidate pairs, excluded
-features and exact aggregation weights are retained in metadata.}
+\item{metaboliteAmbiguity}{How to handle mass features matching more than
+one candidate compound. \code{"exclude"} (default) drops multi-compound mass
+features so ambiguous peaks do not inflate pathway coverage; \code{"expand"}
+copies an ambiguous peak into each matching candidate compound. Candidate
+pairs, excluded features and exact aggregation weights are retained in
+metadata.}
 }
 \value{
 The input container with a new

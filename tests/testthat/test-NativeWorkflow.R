@@ -238,7 +238,7 @@ test_that("sparse compound assays retain exact weights and exclude ambiguous mas
         altExp = "main", assayName = "workflow", database = db,
         metaboliteAmbiguity = "exclude", verbose = FALSE
     )
-    mapped <- SingleCellExperiment::altExp(result, "pathway")
+    mapped <- SingleCellExperiment::altExp(result, "pathway_features")
     expect_identical(SummarizedExperiment::assayNames(mapped), "workflow")
     expect_identical(rownames(mapped), "RAMP_C_1")
     expect_equal(as.numeric(SummarizedExperiment::assay(mapped)), as.numeric(Matrix::colMeans(E[1:2, ])))
@@ -261,8 +261,8 @@ test_that("sparse compound assays retain exact weights and exclude ambiguous mas
         altExp = "MS2", assayName = "workflow", database = db,
         metaboliteAmbiguity = "exclude", verbose = FALSE
     )
-    expect_identical(rownames(SingleCellExperiment::altExp(result, "pathway")), "RAMP_C_3")
-    expect_equal(as.numeric(.assayData(result, "pathway", "workflow")), as.numeric(Matrix::colMeans(E)))
+    expect_identical(rownames(SingleCellExperiment::altExp(result, "pathway_features")), "RAMP_C_3")
+    expect_equal(as.numeric(.assayData(result, "pathway_features", "workflow")), as.numeric(Matrix::colMeans(E)))
 })
 
 test_that("the public network accepts audited compound identities and exports offline", {

@@ -20,9 +20,10 @@
 }
 
 .gene_source_fingerprint <- function(sourceDf) {
-    if (!is.data.frame(sourceDf) || !all(c("rampId", "sourceId") %in% names(sourceDf))) {
+    if (!.isTabular(sourceDf) || !all(c("rampId", "sourceId") %in% names(sourceDf))) {
         stop("sourceDf must contain rampId and sourceId.", call. = FALSE)
     }
+    sourceDf <- .asDataFrameInput(sourceDf)
     keep <- !is.na(sourceDf$rampId) & grepl("^RAMP_G_", sourceDf$rampId)
     source <- data.frame(
         rampId = as.character(sourceDf$rampId[keep]),
@@ -84,13 +85,13 @@
 
 .gene_reference_lookup <- function(reference) {
     required <- c("hgnc_id", "symbol")
-    if (!is.data.frame(reference) || !all(required %in% names(reference))) {
+    if (!.isTabular(reference) || !all(required %in% names(reference))) {
         stop(
-            "geneReference must be an HGNC data frame with hgnc_id and symbol.",
+            "geneReference must be an HGNC data frame or S4Vectors::DataFrame with hgnc_id and symbol.",
             call. = FALSE
         )
     }
-    reference <- as.data.frame(reference)
+    reference <- as.data.frame(.asDataFrameInput(reference))
     if ("status" %in% names(reference)) {
         reference <- reference[!is.na(reference$status) & reference$status == "Approved", , drop = FALSE]
     }
@@ -183,9 +184,10 @@ buildGeneMappingIndex <- function(
             call. = FALSE
         )
     }
-    if (!is.data.frame(sourceDf) || !all(c("rampId", "sourceId") %in% names(sourceDf))) {
+    if (!.isTabular(sourceDf) || !all(c("rampId", "sourceId") %in% names(sourceDf))) {
         stop("sourceDf must contain rampId and sourceId.", call. = FALSE)
     }
+    sourceDf <- .asDataFrameInput(sourceDf)
     if (is.null(geneReference)) {
         geneReference <- SpaMTPdb::spaMTPdbGeneReference(
             version = geneReferenceVersion, local_dir = geneReferenceLocalDir, offline = offline

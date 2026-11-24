@@ -45,7 +45,7 @@ test_that("matrix replacement changes only the requested alternative experiment"
 test_that("merging uses common modality selectors without double-counting aliases", {
     object <- nativeFixture()
     SingleCellExperiment::mainExpName(object) <- "MSI"
-    for (alias in c("main", "primary", "Spatial", "SPM", "counts", "MSI")) {
+    for (alias in c("main", "primary", "Spatial", "SPM", "MSI")) {
         merged <- createMergedModalityAssay(object, c(alias, "transcriptome"))
         expect_equal(nrow(SingleCellExperiment::altExp(merged, "merged")), 5L)
         expect_equal(
@@ -53,10 +53,16 @@ test_that("merging uses common modality selectors without double-counting aliase
             SummarizedExperiment::assays(object)
         )
     }
-    for (alias in c("primary", "Spatial", "SPM", "counts", "MSI")) {
+    for (alias in c("primary", "Spatial", "SPM", "MSI")) {
         expect_error(
             createMergedModalityAssay(object, c("main", alias)),
             "distinct modalities"
+        )
+    }
+    for (assay_name in c("counts", "logcounts")) {
+        expect_error(
+            .experimentForAssay(object, assay_name),
+            "expression assay, not an altExp"
         )
     }
     expect_error(
@@ -79,11 +85,13 @@ test_that("native scaled values take precedence but legacy values remain readabl
     SummarizedExperiment::assay(object, "scaled") <- native
     merged <- createMergedModalityAssay(object, c("main", "transcriptome"))
     values <- .assayData(merged, "merged", "scaled")
-    expect_equal(unname(values[seq_len(nrow(object)), ]), unname(native))
+    expect_true(methods::is(values, "DelayedMatrix"))
+    expect_equal(unname(as.matrix(values[seq_len(nrow(object)), ])), unname(native))
     SummarizedExperiment::assay(object, "scaled") <- NULL
     merged <- createMergedModalityAssay(object, c("main", "transcriptome"))
     values <- .assayData(merged, "merged", "scaled")
-    expect_equal(unname(values[seq_len(nrow(object)), ]), unname(old))
+    expect_true(methods::is(values, "DelayedMatrix"))
+    expect_equal(unname(as.matrix(values[seq_len(nrow(object)), ])), unname(old))
 })
 
 test_that("help pages distinguish expression names from S4 storage", {

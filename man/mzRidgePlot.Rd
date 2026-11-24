@@ -71,5 +71,7 @@ Generates a ridge plot of spatial metabolic intensity data
 \examples{
 data(spamtp_example)
 spe <- spamtp_example$experiment
-mzRidgePlot(spe, groupBy = "region", mzs = c("ion1", "ion3"))
+if (requireNamespace("ggridges", quietly = TRUE)) {
+    mzRidgePlot(spe, groupBy = "region", mzs = c("ion1", "ion3"))
+}
 }

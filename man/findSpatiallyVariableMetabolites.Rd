@@ -7,7 +7,7 @@
 findSpatiallyVariableMetabolites(
   object,
   altExp = NULL,
-  assayName = "counts",
+  assayName = "logcounts",
   nfeatures = 2000,
   maxSpots = 5000,
   seed = 1,
@@ -21,7 +21,7 @@ findSpatiallyVariableMetabolites(
 \item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
 for the primary experiment. See \link{experimentAccess}.}
 
-\item{assayName}{Assay containing expression values.
+\item{assayName}{Assay containing expression values (default = \code{"logcounts"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{nfeatures}{Maximum variable features selected.}
@@ -40,13 +40,38 @@ ranks in rowData of the selected experiment. Settings and sampled pixel
 IDs are stored in metadata(object)$moransi.
 }
 \description{
-Calls ape::Moran.I with inverse squared Euclidean distance weights and zero
-diagonal, row-standardized by ape. Samples are analysed separately.
-Constant features return NA.
+Screens measured features within a single tissue section for global spatial
+autocorrelation using \code{ape::Moran.I()} with row-standardized inverse squared
+Euclidean distance weights. Samples are analysed separately and constant
+features return \code{NA}.
+}
+\details{
+\strong{Statistic and null hypothesis:} For each finite, non-constant feature in
+the selected \code{sampleId}, computes global Moran's \emph{I} (\code{MoransI_observed})
+using inverse squared Euclidean distance weights (\code{w_ij = 1 / d_ij^2}, zero
+diagonal, row-standardized internally by \code{ape::Moran.I()}). Tests the
+two-sided null hypothesis of complete spatial randomness (zero linear
+spatial autocorrelation) via \code{ape::Moran.I()}'s normal approximation
+(\code{MoransI_p.value}).
+
+\strong{Multiple testing:} Benjamini-Hochberg adjustment (\code{MoransI_p.adjust}) is
+applied across all tested features in the selected experiment and
+\code{sampleId}. Features are ranked by ascending \code{MoransI_p.value} and then
+descending \code{abs(MoransI_observed)}.
+
+\strong{Assumptions and caveats:} Defaults to \code{"logcounts"} because the normal
+approximation in \code{ape::Moran.I()} is sensitive to heavy right-skew, extreme
+intensity hotspots, and zero-inflation on untransformed counts. Requires at
+least four pixels with distinct finite 2D coordinates in one tissue sample.
+When \code{maxSpots} subsamples a large section (default \code{5000}), effective
+spatial density changes and the sampled pixel IDs are recorded in
+\code{metadata(object)$moransi$pixels}. Results are exploratory single-section
+screens and do not establish biological-replicate reproducibility across
+specimens.
 }
 \examples{
 x <- SpatialExperiment::SpatialExperiment(
-    assays = list(counts = rbind(a = 1:6, b = c(1, 3, 5, 2, 4, 6))),
+    assays = list(logcounts = rbind(a = 1:6, b = c(1, 3, 5, 2, 4, 6))),
     rowData = S4Vectors::DataFrame(mz = c(100, 200)),
     spatialCoords = cbind(x = 1:6, y = 0),
     colData = S4Vectors::DataFrame(row.names = paste0("p", 1:6))

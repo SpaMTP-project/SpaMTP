@@ -183,18 +183,26 @@ methods::setMethod(
         ) <- integrated
 
         if (isTRUE(returnIntermediate)) {
-            mainReductions <- SingleCellExperiment::reducedDims(results[[1L]]$experiment)
-            SingleCellExperiment::reducedDims(multiomicData) <- mainReductions
+            mainReductionName <- as.character(reductionList[[1L]])[[1L]]
             SingleCellExperiment::reducedDim(
                 multiomicData,
-                "integrated"
-            ) <- integrated
+                mainReductionName
+            ) <- SingleCellExperiment::reducedDim(
+                results[[1L]]$experiment,
+                mainReductionName
+            )
             for (index in seq_along(alternatives)) {
-                SingleCellExperiment::altExp(
-                    multiomicData,
-                    alternatives[[index]]
-                ) <-
-                    results[[index + 1L]]$experiment
+                altName <- alternatives[[index]]
+                altReductionName <- as.character(reductionList[[index + 1L]])[[1L]]
+                altObj <- SingleCellExperiment::altExp(multiomicData, altName)
+                SingleCellExperiment::reducedDim(
+                    altObj,
+                    altReductionName
+                ) <- SingleCellExperiment::reducedDim(
+                    results[[index + 1L]]$experiment,
+                    altReductionName
+                )
+                SingleCellExperiment::altExp(multiomicData, altName) <- altObj
             }
         }
         S4Vectors::metadata(multiomicData)$spamtp_integration <- list(
@@ -248,6 +256,10 @@ methods::setMethod(
 #'   matrix (default = `"merged"`).
 #' @param returnOriginal TRUE adds an altExp; FALSE returns only the merged
 #'   feature space.
+#' @param delayed Logical; when `TRUE` (default), modalities requiring centring
+#'   and scaling are returned as lazily evaluated `DelayedMatrix` objects via
+#'   block processing rather than materialising dense centred matrices in
+#'   memory. Set `delayed = FALSE` to materialise an in-memory matrix.
 #'
 #' @return If `returnOriginal = TRUE`, the input SpatialExperiment with
 #'   `altExp(object, outputExperiment)` containing a `scaled` assay. Otherwise a new
@@ -257,16 +269,14 @@ methods::setMethod(
 #' @details
 #' Prefers the native `scaled` assay, then the legacy `scale.data` assay;
 #' otherwise centres and scales `logcounts`, `normcounts` or `counts` across
-#' pixels. Constant features become zero.
-#' The merged values are stored as scaled, never relabelled as counts.
+#' pixels using block-processed row statistics without dense transposition.
+#' Constant features become zero.
+#' The merged values are stored as `scaled`, never relabelled as `counts`.
 #'
-#' A modality without a scaled assay is converted to a dense matrix before
-#' centring and scaling, even when its input is sparse or delayed. Each dense
-#' matrix needs 8 bytes per feature-pixel entry; the combined matrix and
-#' temporary copies require additional memory. For large inputs, prepare
-#' delayed scaled assays with [scaleSMData()] for each modality before merging,
-#' or subset the features and pixels first. Downstream consumers may still
-#' materialise the merged values; see [runSpatialGraphPCA()].
+#' With `delayed = TRUE` (default), unscaled modalities remain lazily evaluated
+#' `DelayedMatrix` objects combined with `rbind()`. Downstream consumers that
+#' require dense matrices (such as [runSpatialGraphPCA()]) may still materialise
+#' the merged values; subset features or pixels beforehand on large datasets.
 #'
 #' @examples
 #' x <- SpatialExperiment::SpatialExperiment(
@@ -286,8 +296,12 @@ createMergedModalityAssay <- function(
     object,
     modalities,
     outputExperiment = "merged",
-    returnOriginal = TRUE) {
+    returnOriginal = TRUE,
+    delayed = TRUE) {
     .requireExperiment(object, "SpatialExperiment")
+    if (!is.logical(delayed) || length(delayed) != 1L || is.na(delayed)) {
+        stop("delayed must be TRUE or FALSE.", call. = FALSE)
+    }
     modalityNames <- SingleCellExperiment::altExpNames(object)
     if (!is.character(modalities) || length(modalities) < 2L ||
         anyNA(modalities) || any(!nzchar(modalities)) ||
@@ -322,17 +336,26 @@ createMergedModalityAssay <- function(
                 call. = FALSE
             )
             selected <- selected[[1L]]
-            matrix <- SummarizedExperiment::assay(modality, selected)
+            mat <- SummarizedExperiment::assay(modality, selected)
             if (!selected %in% c("scale.data", "scaled")) {
-                matrix <- t(scale(t(as.matrix(matrix))))
-                matrix[!is.finite(matrix)] <- 0
+                mat <- .delayedScaleMatrix(
+                    mat,
+                    center = TRUE,
+                    scale = TRUE,
+                    delayed = delayed
+                )$scaled
+            } else if (!isTRUE(delayed) && .isDelayed(mat)) {
+                mat <- as.matrix(mat)
             }
-            rownames(matrix) <- make.unique(paste(name, rownames(matrix), sep = "::"))
-            matrix
+            rownames(mat) <- make.unique(paste(name, rownames(mat), sep = "::"))
+            mat
         },
         experiments,
         modalities
     )
+    if (any(vapply(matrices, .isDelayed, logical(1)))) {
+        matrices <- lapply(matrices, DelayedArray::DelayedArray)
+    }
     merged <- do.call(rbind, matrices)
     featureData <- S4Vectors::DataFrame(
         modality = rep(modalities, vapply(matrices, nrow, integer(1))),

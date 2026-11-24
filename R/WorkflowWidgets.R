@@ -17,7 +17,10 @@
             encoded, '" style="width:100%;height:680px;border:0"></iframe></details>'
         )
     }
-    if (requireNamespace("rmarkdown", quietly = TRUE) && rmarkdown::pandoc_available()) {
+    if (requireNamespace("rmarkdown", quietly = TRUE) &&
+        rmarkdown::pandoc_available() &&
+        requireNamespace("plotly", quietly = TRUE) &&
+        requireNamespace("htmlwidgets", quietly = TRUE)) {
         for (name in names(result$associations)) {
             t <- result$associations[[name]]
             t <- t[is.finite(t$correlation), , drop = FALSE]

@@ -153,6 +153,7 @@
         plot
     })
     if (interactive) {
+        .requireSuggested("plotly")
         plots <- lapply(plots, plotly::ggplotly)
         if (length(plots) == 1L) {
             return(plots[[1L]])

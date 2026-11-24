@@ -25,14 +25,19 @@
 #'     colData = S4Vectors::DataFrame(row.names = paste0("p", 1:6)),
 #'     spatialCoords = cbind(x = rep(1:3, 2), y = rep(1:2, each = 3))
 #' )
-#' folder <- tempfile("density-")
-#' viewer <- densityMap(spe, folder = folder)
-#' basename(viewer)
-#' unlink(folder, recursive = TRUE)
+#' if (requireNamespace("plotly", quietly = TRUE) &&
+#'     requireNamespace("htmlwidgets", quietly = TRUE)) {
+#'     folder <- tempfile("density-")
+#'     viewer <- densityMap(spe, folder = folder)
+#'     basename(viewer)
+#'     unlink(folder, recursive = TRUE)
+#' }
 densityMap <- function(
     object, altExp = NULL, assayName = "counts",
     folder = tempdir(), sampleId = NULL, ...
 ) {
+    .requireSuggested("plotly")
+    .requireSuggested("htmlwidgets")
     if (length(list(...))) stop("Unused densityMap arguments.", call. = FALSE)
     object <- .nativeSingleSample(object, sampleId)
     payload <- .densityMapData(object, altExp, assayName)

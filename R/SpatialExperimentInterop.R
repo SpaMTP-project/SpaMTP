@@ -118,7 +118,8 @@ cardinalToSpatialExperiment <- function(
     }
     x <- Cardinal::process(x, verbose = FALSE)
     spectra <- Cardinal::spectra(x)
-    if (!is.matrix(spectra) && !inherits(spectra, "Matrix")) {
+    if (!is.matrix(spectra) && !inherits(spectra, "Matrix") &&
+        !.isDelayed(spectra)) {
         if (!isTRUE(materialize)) {
             stop(
                 "The Cardinal intensity data are file-backed. Bin the data in Cardinal ",
@@ -313,7 +314,7 @@ spatialExperimentToCardinal <- function(x, assayName = "counts") {
             as.list(pixelExtras)
         )
     )
-    intensity <- as.matrix(SummarizedExperiment::assay(x, assayName))
+    intensity <- SummarizedExperiment::assay(x, assayName)
     dimnames(intensity) <- NULL
     Cardinal::MSImagingExperiment(
         spectraData = intensity,
@@ -371,10 +372,12 @@ methods::setAs(
 #' second Seurat assay.
 #'
 #' @param x A `SpatialExperiment` containing the primary MSI experiment.
-#' @param transcriptome A matrix or `SummarizedExperiment` with matching
-#'   columns.
-#' @param name Name used in `altExpNames(x)`.
+#' @param transcriptome A dense, sparse, or `DelayedArray` matrix, or a
+#'   `SummarizedExperiment` with matching columns.
+#' @param name Name used in `altExpNames(x)`. Cannot be `"main"` or `"primary"`.
 #' @param assayName Assay name used when `transcriptome` is a matrix.
+#' @param overwrite Logical; replace an existing alternative experiment with the
+#'   same `name` (default = `FALSE`).
 #' @param ... Reserved for class-specific methods.
 #'
 #' @return The updated `SpatialExperiment`.
@@ -387,7 +390,10 @@ methods::setAs(
 #' SingleCellExperiment::altExpNames(paired)
 methods::setGeneric(
     "addTranscriptome",
-    function(x, transcriptome, name = "transcriptome", assayName = "counts", ...) {
+    function(
+        x, transcriptome, name = "transcriptome", assayName = "counts",
+        overwrite = FALSE, ...
+    ) {
         methods::standardGeneric("addTranscriptome")
     }
 )
@@ -397,20 +403,42 @@ methods::setGeneric(
 methods::setMethod(
     "addTranscriptome",
     "SpatialExperiment",
-    function(x, transcriptome, name = "transcriptome", assayName = "counts", ...) {
+    function(
+        x, transcriptome, name = "transcriptome", assayName = "counts",
+        overwrite = FALSE, ...
+    ) {
         .checkDots(
             ...,
             fn = "addTranscriptome",
             formalNames = names(formals(addTranscriptome))
         )
-        if (is.matrix(transcriptome) || inherits(transcriptome, "Matrix")) {
+        .validateAssayName(name, "name")
+        if (name %in% c("main", "primary")) {
+            stop(
+                "`name` cannot use the reserved primary experiment alias `",
+                name, "`.",
+                call. = FALSE
+            )
+        }
+        if (!is.logical(overwrite) || length(overwrite) != 1L || is.na(overwrite)) {
+            stop("overwrite must be TRUE or FALSE.", call. = FALSE)
+        }
+        if (!isTRUE(overwrite) && name %in% SingleCellExperiment::altExpNames(x)) {
+            stop(
+                "Alternative experiment `", name,
+                "` already exists. Set `overwrite = TRUE` to replace it.",
+                call. = FALSE
+            )
+        }
+        if (is.matrix(transcriptome) || inherits(transcriptome, "Matrix") ||
+            .isDelayed(transcriptome)) {
             transcriptome <- SingleCellExperiment::SingleCellExperiment(
                 assays = stats::setNames(list(transcriptome), assayName)
             )
         }
         if (!methods::is(transcriptome, "SummarizedExperiment")) {
             stop(
-                "`transcriptome` must be a matrix or SummarizedExperiment.",
+                "`transcriptome` must be a matrix, DelayedArray, or SummarizedExperiment.",
                 call. = FALSE
             )
         }
@@ -561,10 +589,22 @@ methods::setGeneric(
     cutoff <- cutoff[[1L]]
     if (is.character(cutoff) && grepl("^q[0-9]+([.][0-9]+)?$", cutoff)) {
         probability <- as.numeric(sub("^q", "", cutoff)) / 100
+        if (!is.finite(probability) || probability < 0 || probability > 1) {
+            stop(
+                "Quantile cutoffs must lie between q0 and q100.",
+                call. = FALSE
+            )
+        }
         return(as.numeric(stats::quantile(values, probability, na.rm = TRUE)))
     }
     cutoff <- .parseNumeric(cutoff)
-    if (!is.finite(cutoff)) default else cutoff
+    if (!is.finite(cutoff)) {
+        stop(
+            "Cutoffs must be finite numbers, NA, or q0 through q100.",
+            call. = FALSE
+        )
+    }
+    cutoff
 }
 
 # Shared look of spatial maps: axes kept, grid removed, legend below the map.
@@ -608,6 +648,12 @@ methods::setGeneric(
             }
             lower <- .spatialCutoff(value, lower, min(value, na.rm = TRUE))
             upper <- .spatialCutoff(value, upper, max(value, na.rm = TRUE))
+            if (lower > upper) {
+                stop(
+                    "Minimum cutoff exceeds maximum cutoff.",
+                    call. = FALSE
+                )
+            }
             value <- pmax(lower, pmin(upper, as.numeric(value)))
             frame <- data.frame(coordinates, intensity = value)
             plot <- ggplot2::ggplot(frame, ggplot2::aes(

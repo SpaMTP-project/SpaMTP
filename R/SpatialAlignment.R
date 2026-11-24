@@ -738,7 +738,8 @@ applySpatialAlignment <- function(
 
 
 .sa_find_coordinates <- function(payload) {
-    if (is.data.frame(payload) || (is.matrix(payload) && !.sa_is_transform(payload))) {
+    if (.isTabular(payload) || (is.matrix(payload) && !.sa_is_transform(payload))) {
+        payload <- .asDataFrameInput(payload)
         return(payload)
     }
     if (!is.list(payload)) {
@@ -782,7 +783,7 @@ applySpatialAlignment <- function(
 
 
 .sa_matrix <- function(x) {
-    if (is.list(x) && !is.data.frame(x)) {
+    if (is.list(x) && !.isTabular(x)) {
         if (!is.null(x$matrix)) x <- x$matrix
         if (is.list(x) && length(x) && all(vapply(x, is.atomic, logical(1)))) {
             x <- do.call(rbind, x)
@@ -795,7 +796,8 @@ applySpatialAlignment <- function(
 
 
 .sa_is_transform <- function(x) {
-    if (is.data.frame(x)) {
+    if (.isTabular(x)) {
+        x <- .asDataFrameInput(x)
         return(FALSE)
     }
     if (is.list(x)) {

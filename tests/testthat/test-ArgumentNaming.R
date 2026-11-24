@@ -32,7 +32,7 @@ test_that("feature summaries combine paired modalities using their aligned value
     observed <- summarizeFeatures(object, features, groupBy = "region")
     for (feature in features) {
         source <- if (feature %in% rownames(object)) object else rna
-        values <- as.numeric(SummarizedExperiment::assay(source)[feature, ])
+        values <- as.numeric(SummarizedExperiment::assay(source, "logcounts")[feature, ])
         expected <- tapply(values, object$region, mean)
         actual <- observed[observed$feature == feature, ]
         expect_equal(actual$mean, as.numeric(expected[actual$group]))

@@ -10,6 +10,7 @@ addTranscriptome(
   transcriptome,
   name = "transcriptome",
   assayName = "counts",
+  overwrite = FALSE,
   ...
 )
 
@@ -18,18 +19,22 @@ addTranscriptome(
   transcriptome,
   name = "transcriptome",
   assayName = "counts",
+  overwrite = FALSE,
   ...
 )
 }
 \arguments{
 \item{x}{A \code{SpatialExperiment} containing the primary MSI experiment.}
 
-\item{transcriptome}{A matrix or \code{SummarizedExperiment} with matching
-columns.}
+\item{transcriptome}{A dense, sparse, or \code{DelayedArray} matrix, or a
+\code{SummarizedExperiment} with matching columns.}
 
-\item{name}{Name used in \code{altExpNames(x)}.}
+\item{name}{Name used in \code{altExpNames(x)}. Cannot be \code{"main"} or \code{"primary"}.}
 
 \item{assayName}{Assay name used when \code{transcriptome} is a matrix.}
+
+\item{overwrite}{Logical; replace an existing alternative experiment with the
+same \code{name} (default = \code{FALSE}).}
 
 \item{...}{Reserved for class-specific methods.}
 }

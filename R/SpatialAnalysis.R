@@ -1,7 +1,29 @@
 #' Find features correlated with a metabolite, gene, or pixel group
 #'
-#' Computes Pearson correlations across matched pixels. Genes are read from
-#' altExp without assigning artificial m/z values. Constant features return NA.
+#' Computes exploratory Pearson and optional covariate-residualized partial
+#' Pearson correlations across matched pixels. Genes are read from `altExp()`
+#' without assigning artificial m/z values. Constant features return `NA`.
+#'
+#' @details
+#' **Statistic:** Computes raw Pearson correlation (`correlation_raw`) across
+#' all matched observations for every finite, non-constant feature. When
+#' `covariates` are supplied, both target and candidate features are linearly
+#' residualized via QR decomposition of `stats::model.matrix(~ ., covariates)`
+#' and `correlation` reports the partial Pearson correlation of those residuals
+#' (`NA` when the residual sum of squares is `< 1e-12` of total). For `ident`
+#' queries, each group level is encoded as a binary `0/1` indicator, yielding
+#' point-biserial correlations.
+#'
+#' **Null hypothesis and multiple testing:** None. No hypothesis tests, P
+#' values, or confidence intervals are computed; results are ranked
+#' descriptively by `abs(correlation)`.
+#'
+#' **Assumptions and caveats:** Pearson correlation measures linear association
+#' and is sensitive to skewed raw intensities and extreme hotspots, so
+#' `smAssayName` and `stAssayName` default to `"logcounts"`. Pixel-level
+#' correlations can be inflated by spatial autocorrelation and shared tissue
+#' compartment structure; supply sample or region columns in `covariates` to
+#' inspect conditional within-compartment associations.
 #' @param data A SpatialExperiment or aligned MSImagingExperiment.
 #' @param mz Numeric m/z or exact primary feature name.
 #' @param gene Exact feature name in `stAltExp`.
@@ -11,9 +33,9 @@
 #'   primary experiment, or an `altExp` name). See [experimentAccess].
 #' @param stAltExp Transcriptomics alternative experiment name, or `NULL`
 #'   (default) for metabolites only. See [experimentAccess].
-#' @param smAssayName Assay containing metabolite values.
+#' @param smAssayName Assay containing metabolite values (default = `"logcounts"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
-#' @param stAssayName Assay containing transcriptomic values.
+#' @param stAssayName Assay containing transcriptomic values (default = `"logcounts"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param nfeatures Maximum results per reference; NULL returns all features.
 #' @param covariates Optional colData fields to regress from both features
@@ -28,7 +50,7 @@
 #' @export
 #' @examples
 #' x <- SpatialExperiment::SpatialExperiment(
-#'     assays = list(counts = rbind(a = 1:4, b = 4:1)),
+#'     assays = list(logcounts = rbind(a = 1:4, b = 4:1)),
 #'     rowData = S4Vectors::DataFrame(mz = c(100, 200)),
 #'     spatialCoords = cbind(x = 1:4, y = 0),
 #'     colData = S4Vectors::DataFrame(row.names = paste0("p", 1:4))
@@ -36,7 +58,7 @@
 #' findCorrelatedFeatures(x, mz = 100)
 findCorrelatedFeatures <- function(
     data, mz = NULL, gene = NULL, ident = NULL, smAltExp = NULL,
-    stAltExp = NULL, smAssayName = "counts", stAssayName = "counts", nfeatures = 10,
+    stAltExp = NULL, smAssayName = "logcounts", stAssayName = "logcounts", nfeatures = 10,
     covariates = NULL, features = NULL
 ) {
     data <- .nativeSpatialObject(data)
@@ -228,13 +250,38 @@ findCorrelatedFeatures <- function(
 
 #' Find spatially variable metabolites using Moran's I
 #'
-#' Calls ape::Moran.I with inverse squared Euclidean distance weights and zero
-#' diagonal, row-standardized by ape. Samples are analysed separately.
-#' Constant features return NA.
+#' Screens measured features within a single tissue section for global spatial
+#' autocorrelation using `ape::Moran.I()` with row-standardized inverse squared
+#' Euclidean distance weights. Samples are analysed separately and constant
+#' features return `NA`.
+#'
+#' @details
+#' **Statistic and null hypothesis:** For each finite, non-constant feature in
+#' the selected `sampleId`, computes global Moran's *I* (`MoransI_observed`)
+#' using inverse squared Euclidean distance weights (`w_ij = 1 / d_ij^2`, zero
+#' diagonal, row-standardized internally by `ape::Moran.I()`). Tests the
+#' two-sided null hypothesis of complete spatial randomness (zero linear
+#' spatial autocorrelation) via `ape::Moran.I()`'s normal approximation
+#' (`MoransI_p.value`).
+#'
+#' **Multiple testing:** Benjamini-Hochberg adjustment (`MoransI_p.adjust`) is
+#' applied across all tested features in the selected experiment and
+#' `sampleId`. Features are ranked by ascending `MoransI_p.value` and then
+#' descending `abs(MoransI_observed)`.
+#'
+#' **Assumptions and caveats:** Defaults to `"logcounts"` because the normal
+#' approximation in `ape::Moran.I()` is sensitive to heavy right-skew, extreme
+#' intensity hotspots, and zero-inflation on untransformed counts. Requires at
+#' least four pixels with distinct finite 2D coordinates in one tissue sample.
+#' When `maxSpots` subsamples a large section (default `5000`), effective
+#' spatial density changes and the sampled pixel IDs are recorded in
+#' `metadata(object)$moransi$pixels`. Results are exploratory single-section
+#' screens and do not establish biological-replicate reproducibility across
+#' specimens.
 #' @param object A SpatialExperiment or aligned MSImagingExperiment.
 #' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
 #'   for the primary experiment. See [experimentAccess].
-#' @param assayName Assay containing expression values.
+#' @param assayName Assay containing expression values (default = `"logcounts"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param nfeatures Maximum variable features selected.
 #' @param maxSpots Maximum pixels for the dense distance matrix; NULL uses all.
@@ -247,7 +294,7 @@ findCorrelatedFeatures <- function(
 #' @export
 #' @examples
 #' x <- SpatialExperiment::SpatialExperiment(
-#'     assays = list(counts = rbind(a = 1:6, b = c(1, 3, 5, 2, 4, 6))),
+#'     assays = list(logcounts = rbind(a = 1:6, b = c(1, 3, 5, 2, 4, 6))),
 #'     rowData = S4Vectors::DataFrame(mz = c(100, 200)),
 #'     spatialCoords = cbind(x = 1:6, y = 0),
 #'     colData = S4Vectors::DataFrame(row.names = paste0("p", 1:6))
@@ -257,7 +304,7 @@ findCorrelatedFeatures <- function(
 #'     getSpatiallyVariableMetabolites(x)
 #' }
 findSpatiallyVariableMetabolites <- function(
-    object, altExp = NULL, assayName = "counts", nfeatures = 2000,
+    object, altExp = NULL, assayName = "logcounts", nfeatures = 2000,
     maxSpots = 5000, seed = 1, verbose = TRUE, sampleId = NULL
 ) {
     if (!is.null(maxSpots) &&
@@ -324,10 +371,6 @@ findSpatiallyVariableMetabolites <- function(
         result <- ape::Moran.I(values, weights)
         c(observed = result$observed, p.value = result$p.value)
     }, c(observed = 0, p.value = 0))
-    featureData <- .featureMetadata(object, altExp)
-    featureData$MoransI_observed <- statistics["observed", ]
-    featureData$MoransI_p.value <- statistics["p.value", ]
-    featureData$MoransI_p.adjust <- stats::p.adjust(statistics["p.value", ], "BH")
     valid <- which(is.finite(statistics["observed", ]) &
         is.finite(statistics["p.value", ]))
     ordered <- valid[order(
@@ -336,9 +379,17 @@ findSpatiallyVariableMetabolites <- function(
     )]
     ranks <- rep(NA_integer_, nrow(expression))
     ranks[ordered] <- seq_along(ordered)
-    featureData$moransi.spatially.variable.rank <- ranks
-    featureData$moransi.spatially.variable <- !is.na(ranks) & ranks <= nfeatures
-    object <- .setFeatureMetadata(object, featureData, altExp)
+    object <- .updateRowData(
+        object,
+        list(
+            MoransI_observed = unname(statistics["observed", ]),
+            MoransI_p.value = unname(statistics["p.value", ]),
+            MoransI_p.adjust = stats::p.adjust(unname(statistics["p.value", ]), "BH"),
+            moransi.spatially.variable.rank = ranks,
+            moransi.spatially.variable = !is.na(ranks) & ranks <= nfeatures
+        ),
+        assay = altExp
+    )
     S4Vectors::metadata(object)$moransi <- list(
         backend = "ape::Moran.I", weights = "row-standardized inverse squared Euclidean distance",
         sample_id = sampleId, altExp = altExp %||% "main", layer = assayName,
