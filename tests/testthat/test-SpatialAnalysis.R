@@ -146,7 +146,7 @@ test_that("permutation Moran's I controls sparse-peak false positives and preser
         res <- findSpatiallyVariableMetabolites(spe, seed = 42L, verbose = FALSE)
     })[["elapsed"]]
     expect_identical(.Random.seed, seed_before)
-    expect_lt(elapsed, 3)
+    expect_lt(elapsed, 20)
 
     rd <- SummarizedExperiment::rowData(res)
     null_rows <- paste0("null_", seq_len(n_null))

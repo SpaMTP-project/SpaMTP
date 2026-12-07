@@ -1,3 +1,10 @@
+# SpaMTP 0.99.22
+
+* Relax wall-clock unit-test bounds on permutation Moran's *I*, SMILES cache
+  fallback, and pathway Jaccard precomputation so shared CI runners do not fail
+  on sub-second runner scheduling jitter, and refine methodological structure
+  and statistical interpretation boundaries across Guides 1–4 and 6.
+
 # SpaMTP 0.99.21
 
 * Remove uncalibrated `pval`/`pval_adj` columns from

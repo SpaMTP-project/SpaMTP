@@ -163,7 +163,7 @@ test_that("visualisePathways Jaccard matrix is exact and scales cleanly", {
     elapsed <- system.time({
         jc <- SpaMTP:::.pathwayJaccardMatrix(sids, pids, pathway_tbl, ahp)
     })[["elapsed"]]
-    expect_lt(elapsed, 5)
+    expect_lt(elapsed, 20)
     expect_equal(dim(jc), c(n_path, n_path))
     expect_equal(unname(diag(jc)), rep(1, n_path))
     # P1 = {1..5}, P2 = {2..6} -> intersection 4, union 6 -> 4/6

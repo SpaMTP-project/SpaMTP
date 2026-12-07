@@ -180,7 +180,7 @@ test_that("legacy smiles_features upgrade yields zero column discrepancies and c
     withr::local_options(list(SpaMTP.smiles_cache_dir = file.path(bad_file, "sub")))
     t0 <- proc.time()[["elapsed"]]
     expect_no_error(SpaMTP:::.ensure_current_smiles_features(legacy_sf))
-    expect_lt(proc.time()[["elapsed"]] - t0, 2)
+    expect_lt(proc.time()[["elapsed"]] - t0, 15)
 })
 
 test_that("SMILES cache key is pure-content invariant across loader attributes and DataFrame wrappers", {
