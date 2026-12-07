@@ -8,66 +8,105 @@ qc_db <- function() {
     )
 }
 
-test_that("decoy FDR counts real matches and rejects shifts inside tolerance", {
+test_that("decoy diagnostic counts real matches and rejects shifts inside tolerance", {
     index <- buildMZAnnotationIndex(qc_db(), adducts = c("M+H", "M+Na"))
     targets <- index$expected_mz[1:3]
-    fdr <- estimateAnnotationFDR(targets, index,
+    diag <- estimateDecoyRatio(targets, index,
         ppm = 5,
         cutoffs = c(0, 0.5)
     )
-    expect_s3_class(fdr, "spamtp_annotation_fdr")
-    expect_equal(fdr$curve$target_peaks[fdr$curve$cutoff == 0], 3)
-    expect_equal(fdr$curve$decoy_peaks, c(0, 0))
-    expect_equal(fdr$curve$fdr[1], 0)
-    expect_identical(colnames(fdr$best_scores)[1:2], c("mz", "target"))
-    expect_length(fdr$shifts_da, 4)
+    expect_s3_class(diag, "spamtp_decoy_ratio")
+    expect_s3_class(diag, "spamtp_annotation_fdr")
+    expect_warning(
+        alias_diag <- estimateAnnotationFDR(targets, index, ppm = 5, cutoffs = c(0, 0.5)),
+        "estimateDecoyRatio"
+    )
+    expect_equal(alias_diag, diag)
+    expect_equal(diag$curve$target_peaks[diag$curve$cutoff == 0], 3)
+    expect_equal(diag$curve$decoy_peaks, c(0, 0))
+    expect_true("decoy_ratio" %in% names(diag$curve))
+    expect_false("fdr" %in% names(diag$curve))
+    expect_equal(diag$curve$decoy_ratio[1], 0)
+    expect_identical(colnames(diag$best_scores)[1:2], c("mz", "target"))
+    expect_length(diag$shifts_da, 4)
     expect_error(
-        estimateAnnotationFDR(targets, index,
+        estimateDecoyRatio(targets, index,
             ppm = 5,
             shiftsDa = c(-0.001, 0.001)
         ),
         "twice the tolerance"
     )
-    expect_output(print(fdr), "mass-shift decoys")
+    expect_output(print(diag), "decoy-to-target ratio.*mass-shift decoys")
 })
 
 test_that("decoys find chance matches when shifted onto another compound", {
     index <- buildMZAnnotationIndex(qc_db(), adducts = "M+H")
     gaba <- min(index$expected_mz) # GABA [M+H]+
-    fdr <- estimateAnnotationFDR(gaba - 0.004, index,
+    diag <- estimateDecoyRatio(gaba - 0.004, index,
         ppm = 5,
         shiftsDa = c(-0.004, 0.004), cutoffs = 0
     )
-    expect_equal(fdr$curve$target_peaks, 0)
-    expect_equal(fdr$curve$decoy_peaks, 0.5)
-    expect_true(is.na(fdr$curve$fdr))
+    expect_equal(diag$curve$target_peaks, 0)
+    expect_equal(diag$curve$decoy_peaks, 0.5)
+    expect_true(is.na(diag$curve$decoy_ratio))
 })
 
 test_that("decoy shifts keep adduct spacings and score duplicated m/z", {
     index <- buildMZAnnotationIndex(qc_db(), adducts = c("M+H", "M+Na"))
     mh <- index$expected_mz[1]
-    fdr <- estimateAnnotationFDR(c(mh, mh), index, ppm = 5, cutoffs = 0)
-    expect_equal(fdr$best_scores$target[1], fdr$best_scores$target[2])
-    expect_gt(fdr$best_scores$target[1], 0)
+    diag <- estimateDecoyRatio(c(mh, mh), index, ppm = 5, cutoffs = 0)
+    expect_equal(diag$best_scores$target[1], diag$best_scores$target[2])
+    expect_gt(diag$best_scores$target[1], 0)
     # a constant shift moves both ions of a pair by the same mass
-    shift <- fdr$shifts_da[1]
+    shift <- diag$shifts_da[1]
     pair <- c(149.044450, 171.026394)
     expect_equal(diff(pair + shift), diff(pair))
 })
 
-test_that("score cutoff is the smallest one meeting the target FDR", {
-    fdr <- structure(
+test_that("score cutoff is the smallest one meeting the target decoy ratio", {
+    diagnostic <- structure(
         list(curve = data.frame(
             cutoff = c(0, 0.1, 0.5), target_peaks = c(100, 60, 10),
-            decoy_peaks = c(90, 20, 1), fdr = c(0.9, 1 / 3, 0.1)
+            decoy_peaks = c(90, 20, 1), decoy_ratio = c(0.9, 1 / 3, 0.1)
         )),
         class = "spamtp_annotation_fdr"
     )
-    expect_equal(annotationScoreCutoff(fdr, 0.5), 0.1)
-    expect_equal(annotationScoreCutoff(fdr, 0.1), 0.5)
-    expect_true(is.na(annotationScoreCutoff(fdr, 0.1, minPeaks = 20)))
-    expect_true(is.na(annotationScoreCutoff(fdr, 0.01)))
-    expect_error(annotationScoreCutoff(list()), "estimateAnnotationFDR")
+    expect_equal(annotationScoreCutoff(diagnostic, 0.5), 0.1)
+    expect_equal(annotationScoreCutoff(diagnostic, targetDecoyRatio = 0.2), 0.5)
+    expect_equal(annotationScoreCutoff(diagnostic, 0.1), 0.5)
+    expect_true(is.na(annotationScoreCutoff(diagnostic, 0.1, minPeaks = 20)))
+    expect_true(is.na(annotationScoreCutoff(diagnostic, 0.01)))
+    expect_error(annotationScoreCutoff(list()), "estimateDecoyRatio")
+    old_schema <- structure(
+        list(curve = data.frame(cutoff = c(0, 0.1), target_peaks = c(50, 20), fdr = c(0.5, 0.05))),
+        class = "spamtp_annotation_fdr"
+    )
+    expect_error(annotationScoreCutoff(old_schema), "outdated schema without 'decoy_ratio'")
+    expect_error(
+        annotationScoreCutoff(diagnostic, targetFdr = 0.1),
+        "Use `targetDecoyRatio` instead of `targetFdr`"
+    )
+    expect_error(
+        annotationScoreCutoff(fdr = diagnostic, targetDecoyRatio = 0.1),
+        "Use `diagnostic` instead of `fdr`"
+    )
+    expect_error(
+        annotationScoreCutoff(diagnostic, min_peaks = 5),
+        "Use `minPeaks` instead of `min_peaks`"
+    )
+    idx <- buildMZAnnotationIndex(qc_db(), adducts = "M+H")
+    expect_error(
+        estimateDecoyRatio(observed_mz = idx$expected_mz, index = idx),
+        "Use `observedMz` instead of `observed_mz`"
+    )
+    expect_error(
+        estimateDecoyRatio(idx$expected_mz, idx, shifts_da = c(-1, 1)),
+        "Use `shiftsDa` instead of `shifts_da`"
+    )
+    expect_error(
+        estimateDecoyRatio(idx$expected_mz, idx, ms1_spectrum = idx$expected_mz),
+        "Use `ms1Spectrum` instead of `ms1_spectrum`"
+    )
 })
 
 test_that("MALDI preset drops multiply charged and solvent adducts", {
@@ -118,7 +157,7 @@ test_that("13C isotope peaks are flagged by spacing and intensity ratio", {
 })
 
 test_that("isotope flags require co-localisation when profiles are given", {
-    set.seed(2)
+    withr::local_seed(2)
     base <- abs(stats::rnorm(40)) + 1
     profiles <- rbind(
         base, 0.14 * base + stats::rnorm(40, sd = 0.01),
@@ -131,7 +170,7 @@ test_that("isotope flags require co-localisation when profiles are given", {
 })
 
 adduct_fixture <- function() {
-    set.seed(3)
+    withr::local_seed(3)
     m <- SpaMTP:::.spamtp_mass_constants()
     mh <- 149.044450
     list(

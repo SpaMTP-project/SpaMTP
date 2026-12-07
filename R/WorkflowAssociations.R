@@ -47,9 +47,10 @@
         if (!length(anchors) || !length(targets)) next
         # The public interface accepts generic feature IDs in its historical mz/gene
         # arguments. A temporary paired view allows any two of three or more omics.
+        wf_assay <- result$settings$workflow_assay %||% "workflow"
         ea <- .experimentForAssay(object, result$settings$assay_names[[a]])
         paired <- SpatialExperiment::SpatialExperiment(
-            assays = list(workflow = SummarizedExperiment::assay(ea, "workflow")),
+            assays = list(workflow = SummarizedExperiment::assay(ea, wf_assay)),
             rowData = SummarizedExperiment::rowData(ea), colData = SummarizedExperiment::colData(object),
             spatialCoords = SpatialExperiment::spatialCoords(object)
         )
@@ -58,7 +59,7 @@
         query <- lapply(anchors, function(anchor) {
             t <- findCorrelatedFeatures(paired,
                 mz = anchor, stAltExp = "target",
-                smAssayName = "workflow", stAssayName = "workflow", nfeatures = NULL,
+                smAssayName = "workflow", stAssayName = wf_assay, nfeatures = NULL,
                 covariates = fields, features = list(metabolite = anchor, gene = targets)
             )
             t <- t[t$modality == "gene", , drop = FALSE]

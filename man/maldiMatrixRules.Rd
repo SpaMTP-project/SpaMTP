@@ -8,7 +8,8 @@ maldiMatrixRules(
   maldiMatrix,
   polarity = NULL,
   includeStandard = TRUE,
-  includeMatrixProducts = TRUE
+  includeMatrixProducts = TRUE,
+  includeComplex = FALSE
 )
 }
 \arguments{
@@ -23,6 +24,12 @@ choice.}
 
 \item{includeMatrixProducts}{Include validated matrix-adduct or reactive
 product rules.}
+
+\item{includeComplex}{Include multiply charged ions, multimers,
+metal-exchange ions, ammonium adducts, and electrospray solvent clusters in
+addition to the singly charged MALDI-plausible preset. Defaults to \code{FALSE}
+for named MALDI matrices (\code{"DHB"}, \code{"CHCA"}, \code{"9AA"}, \code{"DAN"}, \code{"FMP10"},
+etc.) and \code{TRUE} when \code{maldiMatrix} is \code{"none"}.}
 }
 \value{
 A validated adduct/reaction rule data frame accepted by

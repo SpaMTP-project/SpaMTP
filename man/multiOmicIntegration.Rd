@@ -13,6 +13,7 @@ multiOmicIntegration(
   returnIntermediate = FALSE,
   verbose = FALSE,
   modalities = c("main", "transcriptome"),
+  assayName = "logcounts",
   ...
 )
 
@@ -23,6 +24,7 @@ multiOmicIntegration(
   returnIntermediate = FALSE,
   verbose = FALSE,
   modalities = c("main", "transcriptome"),
+  assayName = "logcounts",
   ...
 )
 
@@ -33,6 +35,7 @@ multiOmicIntegration(
   returnIntermediate = FALSE,
   verbose = FALSE,
   modalities = c("main", "transcriptome"),
+  assayName = "logcounts",
   ...
 )
 }
@@ -53,6 +56,12 @@ dimensions to include for each modality (default = \code{list(1:30, 1:30)}).}
 \item{modalities}{Primary experiment (\code{"main"}) followed by alternative
 experiments to integrate. Derived pathway and merged experiments are not
 included automatically.}
+
+\item{assayName}{Expression assay name(s) used when a modality's requested
+PCA reduction must be computed (default = \code{"logcounts"}). Supply one name
+shared across modalities or one per modality. Never silently falls back to
+untransformed \code{"counts"}.
+See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{...}{Additional arguments passed to \code{\link[scrapper:runPca]{scrapper::runPca()}}, such as
 \code{scale}.}

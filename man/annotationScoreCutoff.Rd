@@ -4,33 +4,37 @@
 \alias{annotationScoreCutoff}
 \title{Choose a cutoff from the mass-shift diagnostic}
 \usage{
-annotationScoreCutoff(fdr, targetFdr = 0.1, minPeaks = 10)
+annotationScoreCutoff(diagnostic, targetDecoyRatio = 0.1, minPeaks = 10, ...)
 }
 \arguments{
-\item{fdr}{A \code{spamtp_annotation_fdr} object from \code{\link[=estimateAnnotationFDR]{estimateAnnotationFDR()}}.}
+\item{diagnostic}{A \code{spamtp_decoy_ratio} (or \code{spamtp_annotation_fdr}) object
+from \code{\link[=estimateDecoyRatio]{estimateDecoyRatio()}}.}
 
-\item{targetFdr}{Largest acceptable decoy-to-target match ratio.}
+\item{targetDecoyRatio}{Largest acceptable decoy-to-target match ratio.}
 
 \item{minPeaks}{Smallest number of annotated target peaks a cutoff must
 keep; estimates from a handful of peaks are too noisy to act on.}
+
+\item{...}{Unused; included to emit migration hints for deprecated argument
+names.}
 }
 \value{
 The smallest score cutoff whose decoy-to-target ratio does not exceed
-\code{targetFdr} while keeping at least \code{minPeaks} annotated peaks, or \code{NA}
-when no cutoff qualifies.
+\code{targetDecoyRatio} while keeping at least \code{minPeaks} annotated peaks, or
+\code{NA} when no cutoff qualifies.
 }
 \description{
 Finds a cutoff meeting a requested decoy-to-target match ratio. The
 result is a diagnostic threshold; it does not guarantee control of the
-false-discovery rate. See the assumptions in \code{\link[=estimateAnnotationFDR]{estimateAnnotationFDR()}}.
+false-discovery rate. See the assumptions in \code{\link[=estimateDecoyRatio]{estimateDecoyRatio()}}.
 }
 \examples{
-fdr <- structure(
+diagnostic <- structure(
     list(curve = data.frame(
         cutoff = c(0, 0.1, 0.5), target_peaks = c(100, 60, 10),
-        decoy_peaks = c(90, 20, 1), fdr = c(0.9, 1 / 3, 0.1)
+        decoy_peaks = c(90, 20, 1), decoy_ratio = c(0.9, 1 / 3, 0.1)
     )),
-    class = "spamtp_annotation_fdr"
+    class = c("spamtp_decoy_ratio", "spamtp_annotation_fdr")
 )
-annotationScoreCutoff(fdr, targetFdr = 0.2)
+annotationScoreCutoff(diagnostic, targetDecoyRatio = 0.2)
 }

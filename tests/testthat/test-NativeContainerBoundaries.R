@@ -106,6 +106,7 @@ test_that("aligned binning supports mz-only rowData and conserves summed intensi
 
 test_that("integration excludes derived assays and standardizes merged modalities", {
     object <- nativeFixture()
+    object <- normalizeSMData(object, "LogNormalize", altExp = "transcriptome", verbose = FALSE)
     object <- createMergedModalityAssay(object, c("main", "transcriptome"))
     merged <- as.matrix(.assayData(object, "merged", "scaled"))
     expect_equal(as.numeric(rowMeans(merged)), rep(0, nrow(merged)), tolerance = 1e-12)
@@ -159,7 +160,6 @@ test_that("Cardinal normalization never silently ignores an argument", {
 
 test_that("ROI app and standard subsetting use native metadata", {
     object <- nativeFixture()
-    expect_s3_class(selectROIs(object, launch = FALSE), "shiny.appobj")
     result <- subsetSPM(object, subset = region == "edge", features = c("a", "b"))
     expect_identical(colnames(result), colnames(object)[c(1, 3, 5)])
     expect_identical(rownames(result), c("a", "b"))
@@ -168,6 +168,17 @@ test_that("ROI app and standard subsetting use native metadata", {
         colnames(result)
     )
     expect_error(subsetSPM(object, cells = "absent"), "existing pixels")
+
+    skip_if_not_installed("shiny")
+    skip_if_not_installed("plotly")
+    expect_true(isTRUE(formals(selectROIs)$launch))
+    expect_s3_class(selectROIs(object, launch = FALSE), "shiny.appobj")
+    if (!interactive()) {
+        expect_error(
+            selectROIs(object),
+            "requires an interactive R session"
+        )
+    }
     multi <- nativeFixture(rep(c("s1", "s2"), 3))
     expect_error(selectROIs(multi, launch = FALSE), "sampleId")
     expect_s3_class(selectROIs(multi, sampleId = "s2", launch = FALSE), "shiny.appobj")
@@ -229,7 +240,7 @@ test_that("RaMP aggregation retains feature IDs and pixel ordering", {
         ),
         pathway = data.frame(pathwayRampId = c("P1", "P2"), pathwayName = c("one", "two"))
     )
-    result <- createPathwayObject(result, altExp = "ramp", database = pathwayDb)
+    result <- createPathwayObject(result, altExp = "ramp", assayName = "counts", database = pathwayDb)
     scores <- .assayData(result, "pathway", "pathwayScores")
     expect_equal(dim(scores), c(1L, 6L))
     expect_equal(as.numeric(scores), rep(0, 6))

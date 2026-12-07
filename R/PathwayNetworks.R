@@ -22,6 +22,13 @@
 #'   summed absolute NES.
 #' @param path Output directory for the generated HTML file. Defaults to the
 #'   session's temporary directory; supply a persistent directory to retain it.
+#' @param file Optional output HTML filename or path. When `NULL` (default), a
+#'   unique filename is generated inside `path` with [tempfile()] so calls made
+#'   within the same second do not overwrite each other. A bare filename is
+#'   placed inside `path`; a path with a directory component (including
+#'   `"./..."`) is written directly to that location.
+#' @param overwrite Logical; replace an existing `file` when `TRUE` (default =
+#'   `FALSE`).
 #' @param smAltExp Primary (`NULL` or `"main"`) or alternative experiment
 #'   containing MSI (default = `NULL`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
@@ -132,6 +139,7 @@ pathwayNetworkPlots <- function(
     deList,
     selectedPathways = NULL,
     path = tempdir(),
+    file = NULL,
     smAssayName = "counts",
     stAssayName = "counts",
     colourPalette = NULL,
@@ -157,7 +165,8 @@ pathwayNetworkPlots <- function(
     geneReference = NULL, geneIndex = NULL,
     geneReferenceVersion = "latest",
     geneReferenceLocalDir = NULL,
-    organism = "Homo sapiens", pathwayIndex = NULL
+    organism = "Homo sapiens", pathwayIndex = NULL,
+    overwrite = FALSE
 ) {
     database <- .pathway_database(database, pathwayIndex)
     object <- .nativeSingleSample(object)
@@ -195,9 +204,35 @@ pathwayNetworkPlots <- function(
             "' was not found in SpaMTP cell metadata."
         )
     }
-    if (!dir.exists(path)) stop("Output directory does not exist: ", path)
-    if (file.access(path, mode = 2) != 0) {
-        stop("Cannot write to output directory: ", path)
+    if (!is.logical(overwrite) || length(overwrite) != 1L || is.na(overwrite)) {
+        stop("overwrite must be TRUE or FALSE.", call. = FALSE)
+    }
+    resolved_target_file <- NULL
+    if (!is.null(file)) {
+        if (!is.character(file) || length(file) != 1L || is.na(file) || !nzchar(trimws(file))) {
+            stop("file must be NULL or one non-empty file path.", call. = FALSE)
+        }
+        has_dir <- grepl("[/\\\\]", file) || !identical(dirname(file), ".")
+        resolved_target_file <- if (has_dir) file else file.path(path, file)
+        output_dir <- dirname(resolved_target_file)
+        if (!dir.exists(output_dir)) {
+            stop("Output directory does not exist: ", output_dir, call. = FALSE)
+        }
+        if (file.access(output_dir, mode = 2) != 0) {
+            stop("Cannot write to output directory: ", output_dir, call. = FALSE)
+        }
+        if (file.exists(resolved_target_file) && !isTRUE(overwrite)) {
+            stop(
+                "Output file already exists: ", resolved_target_file,
+                ". Set `overwrite = TRUE` to replace it.",
+                call. = FALSE
+            )
+        }
+    } else {
+        if (!dir.exists(path)) stop("Output directory does not exist: ", path, call. = FALSE)
+        if (file.access(path, mode = 2) != 0) {
+            stop("Cannot write to output directory: ", path, call. = FALSE)
+        }
     }
     if (!is.numeric(maxNodes) || length(maxNodes) != 1L ||
         is.na(maxNodes) || maxNodes <= 0) {
@@ -273,31 +308,38 @@ pathwayNetworkPlots <- function(
     pathway_rows <- .pn_select_pathway_rows(
         as.data.frame(regpathway), selectedPathways, topNPathways
     )
-    requested_sources <- unique(vapply(pathway_rows$type, .pn_type_key, character(1)))
-    if (anyNA(requested_sources)) {
+    raw_types <- trimws(as.character(pathway_rows$type %||% ""))
+    raw_types[is.na(raw_types)] <- ""
+    mapped_sources <- vapply(raw_types, .pn_type_key, character(1), USE.NAMES = FALSE)
+    if (any(!nzchar(raw_types))) {
         requested_sources <- c("wiki", "reactome", "kegg", "hmdb")
+    } else {
+        requested_sources <- unique(mapped_sources[!is.na(mapped_sources)])
     }
-    topology_resource_names <- c(
-        wiki = "ramp_wikipathway",
-        reactome = "ramp_reactome",
-        kegg = "ramp_kegg",
-        hmdb = "ramp_hmdb"
-    )[requested_sources]
-    topology_resources <- .spamtp_db_bundle(
-        unname(topology_resource_names),
-        database = database,
-        version = databaseVersion,
-        source = databaseSource,
-        localDir = databaseLocalDir
-    )
     topology_sources <- list()
-    for (source_name in names(topology_resource_names)) {
-        topology_sources[[source_name]] <- topology_resources[[topology_resource_names[[source_name]]]]
+    catalog <- NULL
+    if (length(requested_sources)) {
+        topology_resource_names <- c(
+            wiki = "ramp_wikipathway",
+            reactome = "ramp_reactome",
+            kegg = "ramp_kegg",
+            hmdb = "ramp_hmdb"
+        )[requested_sources]
+        topology_resources <- .spamtp_db_bundle(
+            unname(topology_resource_names),
+            database = database,
+            version = databaseVersion,
+            source = databaseSource,
+            localDir = databaseLocalDir
+        )
+        for (source_name in names(topology_resource_names)) {
+            topology_sources[[source_name]] <- topology_resources[[topology_resource_names[[source_name]]]]
+        }
+        catalog <- .pn_topology_catalog(topology_sources)
     }
-    catalog <- .pn_topology_catalog(topology_sources)
     resolved <- .pn_resolve_topologies(pathway_rows, catalog, topology_sources)
     if (any(!resolved$found)) {
-        missing <- resolved$pathways$pathwayName[!resolved$found]
+        missing <- unname(resolved$labels[!resolved$found])
         verbose_message(
             paste0(
                 "No stored topology was found for: ",
@@ -308,11 +350,11 @@ pathwayNetworkPlots <- function(
     }
     topologies <- resolved$topologies[resolved$found]
     if (!length(topologies)) {
-        stop("None of the selected pathways has a stored topological structure.")
+        stop("None of the selected pathways has a stored topological structure.", call. = FALSE)
     }
-    pathway_names <- names(topologies)
+    pathway_keys <- names(topologies)
     pathway_rows <- pathway_rows[
-        tolower(pathway_rows$pathwayName) %in% tolower(pathway_names), ,
+        .pn_pathway_key(pathway_rows) %in% pathway_keys, ,
         drop = FALSE
     ]
 
@@ -329,16 +371,19 @@ pathwayNetworkPlots <- function(
         verbose_message(
             paste0(
                 "No valid edges were found for: ",
-                paste(names(prepared_edges)[!usable], collapse = "; ")
+                paste(unname(resolved$labels[names(prepared_edges)[!usable]]), collapse = "; ")
             ),
             verbose
         )
     }
     prepared_edges <- prepared_edges[usable]
-    pathway_names <- names(prepared_edges)
-    if (!length(pathway_names)) stop("Selected topologies contain no valid network edges.")
+    pathway_keys <- names(prepared_edges)
+    if (!length(pathway_keys)) {
+        stop("Selected topologies contain no valid network edges.", call. = FALSE)
+    }
+    pathway_labels <- unname(resolved$labels[pathway_keys])
     pathway_rows <- pathway_rows[
-        tolower(pathway_rows$pathwayName) %in% tolower(pathway_names), ,
+        .pn_pathway_key(pathway_rows) %in% pathway_keys, ,
         drop = FALSE
     ]
 
@@ -397,13 +442,13 @@ pathwayNetworkPlots <- function(
         c(x$src, x$dest)
     }), use.names = FALSE))
     annotated_metabolites <- stats::setNames(
-        vector("list", length(pathway_names)), pathway_names
+        vector("list", length(pathway_keys)), pathway_keys
     )
     annotation_scores <- numeric()
     if ("metabolites" %in% analyteTypes) {
         annotated_metabolites <- .pn_annotated_metabolites_by_pathway(
             metabolite_annotations,
-            pathway_names,
+            pathway_keys,
             pathway_rows,
             analytehaspathway,
             pathway
@@ -420,7 +465,7 @@ pathwayNetworkPlots <- function(
         numeric = TRUE
     )
     built <- .pn_build_network_collection(
-        pathway_rows, pathway_names, prepared_edges, clusters,
+        pathway_rows, pathway_keys, prepared_edges, clusters,
         gene_lookup, metabolite_lookup, node_names, maxNodes,
         metaboliteDetection = metaboliteDetection,
         annotatedMetabolites = annotated_metabolites,
@@ -478,14 +523,23 @@ pathwayNetworkPlots <- function(
     )
     selected_ids <- pathway_rows$pathwayRampId
     if (is.null(selected_ids)) {
-        selected_ids <- pathway_coverage$pathwayRampId[
-            tolower(pathway_coverage$pathwayName) %in% tolower(pathway_rows$pathwayName)
-        ]
+        norm_row_ids <- unique(.pn_normalise_source_id(pathway_rows$sourceId, pathway_rows$type))
+        norm_row_ids <- norm_row_ids[nzchar(norm_row_ids)]
+        if ("sourceId" %in% names(pathway_coverage) && length(norm_row_ids)) {
+            cov_type <- if ("type" %in% names(pathway_coverage)) pathway_coverage$type else NULL
+            cov_norm <- .pn_normalise_source_id(pathway_coverage$sourceId, cov_type)
+            selected_ids <- pathway_coverage$pathwayRampId[cov_norm %in% norm_row_ids]
+        }
+        if (!length(selected_ids)) {
+            selected_ids <- pathway_coverage$pathwayRampId[
+                tolower(pathway_coverage$pathwayName) %in% tolower(pathway_rows$pathwayName)
+            ]
+        }
     }
     pathway_coverage <- pathway_coverage[pathway_coverage$pathwayRampId %in% selected_ids, , drop = FALSE]
     payload <- list(
         title = paste("SpaMTP pathway networks -", ident),
-        pathways = pathway_names,
+        pathways = pathway_labels,
         clusters = clusters,
         networks = built$networks,
         spatial = spatial,
@@ -495,6 +549,7 @@ pathwayNetworkPlots <- function(
         layout_mode = layoutMode,
         metadata = list(
             max_nodes = maxNodes,
+            pathway_ids = pathway_keys,
             effect_label = if (any(vapply(differential, function(d) {
                 all(c("mean_auc", "mean_cohen") %in% names(d))
             }, logical(1)))) {
@@ -520,17 +575,22 @@ pathwayNetworkPlots <- function(
     html <- .pn_render_html(payload)
 
     file_stem <- gsub("[^A-Za-z0-9._-]+", "_", ident)
-    return_name <- paste0(
-        file_stem,
-        "_",
-        format(Sys.time(), "%Y_%m_%d_%H_%M_%S"),
-        ".html"
-    )
-    full_path <- file.path(path, return_name)
+    full_path <- if (!is.null(resolved_target_file)) {
+        if (file.exists(resolved_target_file) && !isTRUE(overwrite)) {
+            stop(
+                "Output file already exists: ", resolved_target_file,
+                ". Set `overwrite = TRUE` to replace it.",
+                call. = FALSE
+            )
+        }
+        resolved_target_file
+    } else {
+        tempfile(pattern = paste0(file_stem, "_"), tmpdir = path, fileext = ".html")
+    }
     writeLines(html, full_path, useBytes = TRUE)
     verbose_message(paste0("Pathway network written to ", full_path), verbose)
     attr(full_path, "network_summary") <- .pn_network_summary(
-        built$networks, clusters, pathway_names
+        built$networks, clusters, pathway_labels
     )
     attr(full_path, "pathway_coverage") <- pathway_coverage
     attr(full_path, "pathway_index") <- gene_view$pathway_index$provenance

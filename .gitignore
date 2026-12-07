@@ -15,6 +15,10 @@ vignettes/.knitr-cache/
 *.tar.gz
 *.BiocCheck/
 Rplots.pdf
+*.lock
+.local/
+tests/testthat/_problems/
+tests/testthat/_snaps/
 .RData
 .idea/
 .vscode/

@@ -17,10 +17,12 @@ annotateMZ(
   databaseVersion = "latest",
   databaseSource = c("auto", "spamtpdb"),
   databaseLocalDir = NULL,
+  offline = FALSE,
   inferStructure = c("auto", "never", "always"),
   structureBackend = c("auto", "native"),
   BPPARAM = BiocParallel::SerialParam(),
   minStructureScore = 0.05,
+  includeComplex = NULL,
   ...
 )
 }
@@ -29,9 +31,10 @@ annotateMZ(
 
 \item{db}{Metabolite database used when \code{index} is \code{NULL}.}
 
-\item{index}{Optional pre-built \code{spamtp_mz_index}. \code{adducts} can restrict
-the existing rules; unavailable rules or conflicting construction options
-require a new index. Omit \code{db}, \code{rules} and \code{BPPARAM} when reusing an index.}
+\item{index}{Optional pre-built \code{spamtp_mz_index} from
+\code{\link[=buildMZAnnotationIndex]{buildMZAnnotationIndex()}}. \code{adducts} can restrict the existing rules;
+unavailable rules or conflicting construction options require a new index.
+Omit \code{db}, \code{rules} and \code{BPPARAM} when reusing an index.}
 
 \item{polarity}{Ion mode. When \code{NULL}, infer it from \code{index} or the matrix
 profile, falling back to positive mode.}
@@ -55,8 +58,11 @@ rules automatically when \code{rules} is \code{NULL}.}
 
 \item{databaseLocalDir}{Optional staged SpaMTPdb resource directory.}
 
-\item{inferStructure, structureBackend, BPPARAM, minStructureScore}{Structure-aware
-rule-selection arguments passed to \code{\link[=buildMZAnnotationIndex]{buildMZAnnotationIndex()}}.}
+\item{offline}{Logical; if \code{TRUE}, use only staged local files or a verified
+local \code{BiocFileCache} when \code{db = NULL}.}
+
+\item{inferStructure, structureBackend, BPPARAM, minStructureScore, includeComplex}{Structure-aware rule-selection arguments passed to
+\code{\link[=buildMZAnnotationIndex]{buildMZAnnotationIndex()}}.}
 
 \item{...}{Additional arguments passed to \code{\link[=queryMZAnnotationIndex]{queryMZAnnotationIndex()}}.}
 }
@@ -64,8 +70,9 @@ rule-selection arguments passed to \code{\link[=buildMZAnnotationIndex]{buildMZA
 A ranked candidate data frame.
 }
 \description{
-Convenience wrapper that builds an index when one is not supplied. Reuse a
-pre-built index for repeated or large searches.
+Convenience wrapper that builds an index when one is not supplied. Built
+indices are cached for the current R session; supply a pre-built \code{index} from
+\code{\link[=buildMZAnnotationIndex]{buildMZAnnotationIndex()}} directly for explicit control across calls.
 }
 \examples{
 data(spamtp_example)

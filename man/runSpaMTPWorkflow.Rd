@@ -24,7 +24,11 @@ runSpaMTPWorkflow(
   title = "SpaMTP multi-omics report",
   regions = group,
   native = list(),
-  structure = list()
+  structure = list(),
+  workflowAssay = "workflow",
+  integratedName = "integrated",
+  preserveUnrelated = TRUE,
+  overwrite = FALSE
 )
 }
 \arguments{
@@ -85,12 +89,27 @@ kGrid, stabilityBlocks and umap. Graph PCA uses all retained observations
 and the same selected, scaled features as ordinary PCA. Clustering stability
 conditions on full-data embeddings; it is not independent-specimen
 validation.}
+
+\item{workflowAssay}{Name of the assay storing normalized workflow values in
+each selected modality (default \code{"workflow"}).}
+
+\item{integratedName}{Name of the \code{reducedDim()} entry storing the joint
+multi-omic embedding (default \code{"integrated"}).}
+
+\item{preserveUnrelated}{Logical; if \code{TRUE} (default), retain pre-existing
+\code{altExps()} and \code{reducedDims()} on the input object that are not replaced
+by workflow outputs.}
+
+\item{overwrite}{Logical; if \code{FALSE} (default), error instead of silently
+overwriting a pre-existing assay named \code{workflowAssay} or a pre-existing
+\code{reducedDim()} named \code{integratedName}.}
 }
 \value{
 A spamtp_workflow list containing object, QC, alignment/mapping
 audit,
 analysis, settings, stage log and session information. \code{outputDir} also
-receives a self-contained report.html, CSV tables and workflow.rds.
+receives a self-contained report.html and CSV tables (and \code{workflow.rds}
+when rendered with \code{saveObject = TRUE}).
 }
 \description{
 Acquires native inputs, audits QC, aligns and maps independent modalities,
@@ -112,14 +131,18 @@ values within biological replicate and group, not random pixel pools.
 }
 \examples{
 data(spamtp_example)
-spe <- spamtp_example$experiment
+spe <- spamtp_example$experiment[1:4, c(1:6, 13:18)]
 fit <- runSpaMTPWorkflow(spe,
     modalities = list(
         main = list(type = "metabolomics", layer = "logcounts"),
         transcriptome = list(type = "transcriptomics", layer = "logcounts")
     ),
-    npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
+    npcs = 2, maxFeatures = 4, associationFeatures = 0, clusters = NULL,
     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 )
 fit$stages
+}
+\seealso{
+\code{\link[=renderSpaMTPReport]{renderSpaMTPReport()}}, \code{\link[=plotSpaMTPWorkflow]{plotSpaMTPWorkflow()}},
+\code{\link[=analyzeSpaMTPRegions]{analyzeSpaMTPRegions()}}, \code{\link[=workflowMarkers]{workflowMarkers()}}, \code{\link[=workflowMetrics]{workflowMetrics()}}
 }

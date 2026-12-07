@@ -23,7 +23,9 @@ massIntensityPlot(
   labelAdj = -1,
   labelOffset = 0,
   labelCol = "#eb4034",
-  nlabelsToShow = NULL
+  nlabelsToShow = NULL,
+  ppm = 50,
+  ...
 )
 }
 \arguments{
@@ -64,6 +66,13 @@ mzLabels.}
 \item{labelCol}{Text colour.}
 
 \item{nlabelsToShow}{Maximum annotations displayed per feature.}
+
+\item{ppm}{Maximum relative mass error in parts per million for \code{mzLabels}
+lookups (default = \code{50}; use \code{Inf} for unbounded lookup). Passed to
+\code{\link[=findNearestMZ]{findNearestMZ()}}.}
+
+\item{...}{Optional plotting alias (\code{colours} for \code{cols}); unused or retired
+arguments raise an error with a rename hint.}
 }
 \value{
 A ggplot.
@@ -75,4 +84,7 @@ Feature masses come from rowData, so arbitrary feature IDs are supported.
 data(spamtp_example)
 spe <- spamtp_example$experiment
 massIntensityPlot(spe, groupBy = "region")
+}
+\seealso{
+\code{\link[=findNearestMZ]{findNearestMZ()}}, \code{\link[=mzViolinPlot]{mzViolinPlot()}}, \code{\link[=mzBoxPlot]{mzBoxPlot()}}, \code{\link[=mzRidgePlot]{mzRidgePlot()}}
 }

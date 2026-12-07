@@ -35,9 +35,9 @@ features indexed by gene identifiers or RaMP IDs.}
 (default = \code{NULL} for the primary experiment).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{assayName}{Expression assay. If omitted for a Bioconductor container,
-prefers logcounts, normcounts, then counts in the selected experiment.
-See \link{experimentAccess} for the experiment/matrix distinction.}
+\item{assayName}{Expression assay name within the selected experiment
+(default = \code{"logcounts"}). Raises an error if the requested assay is
+absent; see \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{outputExperiment}{Name for the pathway-level \code{altExp()} (default =
 \code{"pathway"}).
@@ -54,12 +54,11 @@ by \code{\link[=loadSpaMTPDatabase]{loadSpaMTPDatabase()}}.}
 
 \item{databaseLocalDir}{Optional staged SpaMTPdb resource directory.}
 
-\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for official
-SpaMTPdb resources and for custom bundles with \code{gene_reference} or
-\code{geneIndex}. \code{"hgnc"} requires harmonization; \code{"ramp"} explicitly retains
-RaMP-only mapping for historical reproduction or a curated non-human
-database. Custom bundles without a reference use RaMP-only mapping in auto
-mode and never trigger a reference download.}
+\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for human
+(\code{"Homo sapiens"}) official SpaMTPdb resources and custom bundles with
+\code{gene_reference} or \code{geneIndex}, and falls back to \code{"ramp"} for non-human
+organisms or metabolite-only queries. \code{"hgnc"} requires human HGNC
+harmonization; \code{"ramp"} explicitly retains RaMP-only mapping.}
 
 \item{geneReference}{HGNC reference data frame. \code{NULL} retrieves the pinned
 reference through \code{\link[SpaMTPdb:spaMTPdbGeneReference]{SpaMTPdb::spaMTPdbGeneReference()}}. Custom references

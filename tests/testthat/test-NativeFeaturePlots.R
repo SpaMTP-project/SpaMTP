@@ -11,10 +11,38 @@ test_that("m/z plots sum full windows and read the requested experiment", {
     SingleCellExperiment::altExp(object, "otherMSI") <- alternative
     values <- .mzPlotValues(object, 500, "otherMSI", "counts")
     expect_equal(as.numeric(values), as.numeric(SummarizedExperiment::assay(alternative)[1, ]))
-    expect_error(imageMZPlot(object, 100, assayName = "missing"), "was not found")
+    expect_error(imageMZPlot(object, 100, assayName = "missing"), "Available assays")
     expect_error(imageMZPlot(object, 100, blend = TRUE), "unsupported")
+    expect_s3_class(
+        imageMZPlot(object, 100, colours = c("white", "red"), pointSize = 1.5),
+        "ggplot"
+    )
+    expect_s3_class(
+        spatialMZPlot(object, 100, colours = c("white", "red"), size = 1.5),
+        "ggplot"
+    )
+    expect_s3_class(
+        plotSpatialLabels(object, "region", cols = c("red", "blue"), size = 2),
+        "ggplot"
+    )
+    expect_error(
+        plotSpatialLabels(structure(list(), class = "Seurat"), "region"),
+        "seuratToSpatialExperiment"
+    )
+    expect_error(findNearestMZ(object, "100.1"), "unquoted numeric")
+    expect_error(findNearestMZ(object, "typo"), "non-numeric string 'typo'")
+
+    spe_long <- object[1, ]
+    rownames(spe_long) <- "mz-798.541137695312"
+    SummarizedExperiment::rowData(spe_long)$mz <- 798.541137695312
+    expect_identical(imageMZPlot(spe_long, "mz-798.541137695312")$labels$title, "m/z 798.5411")
     expect_error(imageMZPlot(object, 100, plusminus = -1), "non-negative")
     expect_error(imageMZPlot(object, "unknown"), "Unknown")
+    # R2-29: Out-of-tolerance numeric m/z queries error cleanly instead of plotting nearest ion
+    expect_error(spatialMZPlot(object, mzs = 999), "within 50 ppm")
+    expect_error(imageMZPlot(object, mzs = 999), "within 50 ppm")
+    expect_s3_class(spatialMZPlot(object, mzs = 999, ppm = Inf), "ggplot")
+    expect_error(imageMZPlot(object, mzs = 100, ppm = -5), "non-negative")
 })
 
 test_that("annotation panels aggregate independently without double-counting peaks", {
@@ -33,6 +61,9 @@ test_that("annotation panels aggregate independently without double-counting pea
     expect_error(imageMZAnnotationPlot(object, "Gluc"), "No matching")
     expect_s3_class(imageMZAnnotationPlot(object, "Gluc", plotExact = FALSE), "ggplot")
     expect_s3_class(spatialMZAnnotationPlot(object, "Glucose"), "ggplot")
+    expect_false("ppm" %in% names(formals(imageMZAnnotationPlot)))
+    expect_false("ppm" %in% names(formals(spatialMZAnnotationPlot)))
+    expect_error(imageMZAnnotationPlot(object, "Glucose", ppm = 50), "unsupported")
     expect_identical(object, before)
 })
 
@@ -98,7 +129,7 @@ test_that("pathway-network payloads align native RNA and MSI with spatial pixels
     expect_error(.pn_layer_data(object, "transcriptome", "missing"), "was not found")
 })
 
-test_that("optical overlays use imgData scale and native interactive widgets", {
+test_that("optical overlays use imgData scale", {
     object <- nativeFixture()
     path <- tempfile(fileext = ".png")
     on.exit(unlink(path))
@@ -125,6 +156,25 @@ test_that("optical overlays use imgData scale and native interactive widgets", {
     expect_equal(plot$layers[[1]]$geom_params$ymax, 1)
     expect_equal(nrow(ggplot2::ggplot_build(plot)$data[[3]]), ncol(object))
     expect_error(spatialMZPlot(object, 100, images = "absent"), "not found")
+    if (!interactive()) {
+        expect_error(
+            addSMImage(path, object, launch = TRUE),
+            "interactive R session"
+        )
+    }
+})
+
+test_that("native interactive spatial widgets build plotly traces", {
+    skip_if_not_installed("plotly")
+    object <- nativeFixture()
+    path <- tempfile(fileext = ".png")
+    on.exit(unlink(path))
+    raster <- array(0, c(2, 3, 3))
+    raster[, , 1] <- matrix(c(1, 0, 0, 0, 0, 0), 2)
+    raster[2, 1, 2] <- 1
+    raster[1, 3, 3] <- 1
+    png::writePNG(raster, path)
+    object <- addSpatialImage(object, path, imageId = "optical", scaleFactor = 2)
     expect_s3_class(spatialMZPlot(object, 100, interactive = TRUE), "plotly")
     plots <- spatialMZPlot(object, c(100, 200), interactive = TRUE, combine = FALSE)
     expect_length(plots, 2)
@@ -146,6 +196,10 @@ test_that("optical overlays use imgData scale and native interactive widgets", {
 })
 
 test_that("interactive mass windows use masses and the requested altExp", {
+    expect_equal(.mzWindow(500, 20, "ppm"), c(499.99, 500.01))
+    expect_error(.mzWindow(500, -1, "mz"), "non-negative")
+    skip_if_not_installed("shiny")
+    skip_if_not_installed("plotly")
     object <- nativeFixture()
     alternative <- SingleCellExperiment::altExp(object, "transcriptome")
     SummarizedExperiment::rowData(alternative)$mz <- c(500, 501)
@@ -166,11 +220,11 @@ test_that("interactive mass windows use masses and the requested altExp", {
         session$setInputs(curve_center = 700, curve_width = 0)
         expect_length(selectedRows(), 0)
     })
-    expect_equal(.mzWindow(500, 20, "ppm"), c(499.99, 500.01))
-    expect_error(.mzWindow(500, -1, "mz"), "non-negative")
 })
 
 test_that("density HTML exports native masses, empty peaks and safe annotations", {
+    skip_if_not_installed("plotly")
+    skip_if_not_installed("htmlwidgets")
     object <- nativeFixture()
     SummarizedExperiment::rowData(object)$annotation <- c("</script>", "b", "c")
     directory <- tempfile()
@@ -195,6 +249,8 @@ test_that("density HTML exports native masses, empty peaks and safe annotations"
 test_that("mass spectra and pixel symbols do not infer masses or swap axes", {
     object <- nativeFixture()
     spectrum <- massIntensityPlot(object, groupBy = "region", mzLabels = 100)
+    expect_error(massIntensityPlot(object, mzLabels = 999), "within 50 ppm")
+    expect_s3_class(massIntensityPlot(object, mzLabels = 999, ppm = Inf), "ggplot")
     expect_setequal(spectrum$data$mass, c(100, 200, 300))
     expected <- Matrix::rowMeans(SummarizedExperiment::assay(object, "counts")[, c(1, 3, 5)])
     expect_equal(spectrum$data$intensity[spectrum$data$variable == "edge"], as.numeric(expected))

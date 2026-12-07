@@ -31,7 +31,9 @@ missing values are filled.}
 }
 \value{
 \code{db} (preserving \code{S4Vectors::DataFrame} when supplied) with
-structure-derived columns appended or completed.
+structure-derived columns appended or completed and the engine version
+recorded in attribute (and \code{S4Vectors::metadata()} for \code{DataFrame} output)
+\code{spamtp_smiles_engine_version}.
 }
 \description{
 Add SMILES-derived structural features to a metabolite database

@@ -96,7 +96,7 @@ test_that("the workflow feeds full-observation spatial representations into inte
         RNA = list(type = "transcriptomics", layer = "logcounts")
     ),
     npcs = 3, maxFeatures = 10,
-    clusters = 3, associationFeatures = 0, regions = "region",
+    clusters = 3, associationFeatures = 0, regions = NULL,
     structure = list(primary = "spatial", reference = "region", umap = FALSE, kGrid = c(2, 3), stabilityBlocks = 3)
     )
     expect_equal(nrow(r$analysis$main$spatial_pca$scores), 610)
@@ -279,7 +279,7 @@ test_that("the public network accepts audited compound identities and exports of
         ))
     )
     index <- buildPathwayIndex(db, geneMapping = "ramp", organism = "custom")
-    E <- matrix(1:18, 3, dimnames = list(ids, paste0("spot", 1:6)))
+    E <- matrix(log2(1 + 1:18), 3, dimnames = list(ids, paste0("spot", 1:6)))
     object <- SpatialExperiment::SpatialExperiment(
         assays = list(workflow = E),
         colData = S4Vectors::DataFrame(region = rep(c("A", "B"), each = 3)),

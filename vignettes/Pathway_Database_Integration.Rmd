@@ -25,44 +25,56 @@ options(width = 88)
 
 # Choose membership and network resources
 
-SpaMTP uses identifiers and pathway memberships from a versioned snapshot of
+`SpaMTP` uses identifiers and pathway memberships from a versioned snapshot of
 the RaMP database, and archived topology from
 [graphite](https://bioconductor.org/packages/graphite/). The Bioconductor data
-package SpaMTPdb distributes these snapshots with checksums. Memberships
+package `SpaMTPdb` distributes these snapshots with checksums. Memberships
 define enrichment and score calculations; network edges supply interaction
-context for displaying those results. This guide connects the analysis and
-plotting interfaces, explains how to explore the worked human RNA/MSI network,
-and inspects the KEGG Cell Cycle interaction records and their provenance.
+context for displaying those results. This guide demonstrates pathway
+enrichment and network visualisation using versioned RaMP memberships and
+archived interaction data, with examples from human glioma and the KEGG Cell
+Cycle pathway.
 
-| Resource | Contents and use |
-|:--|:--|
-| `source_df`, `analyte` | Resolve measured identifiers to RaMP entities |
-| `pathway`, `analytehaspathway` | Build pathway memberships and measured universes |
-| `chem_props` | Chemical properties for mass-based annotation |
-| `ramp_kegg` | Human Kyoto Encyclopedia of Genes and Genomes (KEGG) interactions |
-| `ramp_reactome` | Human Reactome interactions |
-| `ramp_wikipathway` | Human WikiPathways interactions |
-| `ramp_hmdb` | Human Small Molecule Pathway Database (SMPDB) interactions, under the historical SpaMTP resource name |
+The resources span three distinct evidence layers — **identity mapping**,
+**pathway membership** and **interaction topology** — with separate sources and
+coverage:
+
+| Resource | Layer | Contents and use |
+|:--|:--|:--|
+| `source_df`, `analyte` | Identity | Resolve measured gene and compound identifiers to `RAMP_*` entities |
+| `pathway`, `analytehaspathway` | Membership | Build pathway sets and measured universes for enrichment and scoring |
+| `chem_props` | Identity | Chemical structures and masses for MS1 candidate annotation |
+| `ramp_kegg` | Topology | Archived human KEGG reaction and protein-interaction edges |
+| `ramp_reactome` | Topology | Archived human Reactome interaction edges |
+| `ramp_wikipathway` | Topology | Archived human WikiPathways interaction edges |
+| `ramp_hmdb` | Topology | Archived human SMPDB interaction edges (under the historical `SpaMTP` resource name) |
 
 Load the collections needed for your analysis. The [joint-pathway guide](Gene_Identifier_Mapping.html#joint-ms-and-rna-pathways)
 uses memberships for measured genes and metabolites. The
 [annotation guide](Metabolite_Annotation_Pipeline.html#carry-the-annotation-threshold-into-real-pathway-analysis)
 shows how scored compound identities enter a network.
 
-## Snapshot versions and interpretation
+## Snapshot versions and pathway resolution
 
-RaMP 3.0.7 memberships and graphite archive-19 topology (2022-11-01) have separate
-provenance. Source-specific pathway IDs and memberships are retained during
-identifier reconciliation. Membership coverage counts the measured pathway
-members; topology coverage records the available interactions between nodes.
-`pathwayNetworkPlots()` accepts pathway names or source IDs, but its exported
-views are keyed by pathway name. Filter to one database when names recur
-across sources.
+**Resource provenance.** RaMP 3.0.7 memberships and `graphite` archive-19
+topology (2022-11-01) are maintained as separate resources. Pathway membership
+and interaction topology therefore have independent version histories and
+coverage: broad measured membership in a pathway does not imply complete
+interaction topology, nor vice versa.
+
+**Pathway resolution.** `pathwayNetworkPlots()` accepts pathway IDs
+(`pathwayRampId`), source IDs (`sourceId`) or pathway names (`pathwayName`).
+Pathway names are resolved within their declared database source to avoid
+matching similarly named pathways from unrelated resources. When an archived
+graph ID differs from `sourceId`, a unique pathway name within that source can
+be used as a fallback; see `help("pathwayNetworkPlots")` for canonical keying
+and export details.
 
 # Choose an analysis and its display
 
-Choose the display for your question. The linked examples share the same
-`pathwayIndex` for identifier mapping and memberships.
+The linked examples reuse a single `pathwayIndex` so gene/compound identity
+reconciliation and pathway memberships remain consistent across enrichment
+tests, pathway scores and network displays.
 
 | Question | Analysis and display | Worked example |
 |:--|:--|:--|
@@ -77,10 +89,11 @@ Choose the display for your question. The linked examples share the same
 
 ## Enrichment of measured glioma RNA markers
 
-The bundled human glioma example contains 240 aligned tissue locations and
-a 339-gene Xenium panel. This example selects positive markers for the
-archived `Oligo` group and tests their pathway memberships against the measured
-RNA panel. The [gene-mapping guide](Gene_Identifier_Mapping.html#demonstration-data-and-pinned-inputs)
+The bundled human glioma example pairs aligned tissue locations with a targeted
+Xenium RNA panel. To illustrate membership-based over-representation against an
+explicit measured background, we select the top 20 positive markers for the
+archived `Oligo` group and test them against the mapped Xenium gene panel. The
+[gene-mapping guide](Gene_Identifier_Mapping.html#demonstration-data-and-pinned-inputs)
 describes the tissue data and its source.
 
 Load RaMP 3.0.7 memberships and the HGNC reference, then resolve the measured
@@ -104,9 +117,15 @@ measured_genes <- gene_mapping$input[gene_mapping$status == "mapped"]
 table(gene_mapping$status)
 ```
 
-Normalize RNA counts, rank the positive `Oligo` markers by mean AUC, and
-select the first 20 mapped genes. `minPathSize = 5` selects pathways with at
-least five members in the mapped panel.
+Across `r ncol(spe)` aligned tissue locations and `r nrow(rna)` measured Xenium
+genes, `r length(measured_genes)` genes map cleanly to RaMP identities.
+Normalize RNA counts, rank positive `Oligo` markers by `mean_auc` (pairwise
+classification separation of `Oligo` from the other groups rather than an
+independent biological effect size), and select the top 20 mapped genes. Marker
+ranking uses the archived cell-group labels without spatial blocking
+(`spatialBlocks = 0`); the resulting enrichment (`minPathSize = 5` in the mapped
+panel) should therefore be interpreted as a marker-based demonstration rather
+than a spatially adjusted differential-expression pathway test.
 
 ```{r membership-enrichment, message=FALSE}
 spe <- normalizeSMData(spe, "LogNormalize", altExp = "transcriptome", verbose = FALSE)
@@ -124,7 +143,7 @@ head(foreground[, c("feature", "logFC", "mean_auc")])
 enrichment <- fishersPathwayAnalysis(
     analytes = list(genes = genes_of_interest),
     universe = list(genes = measured_genes),
-    pathwayIndex = pathway_index, minPathSize = 5,
+    geneIndex = gene_index, pathwayIndex = pathway_index, minPathSize = 5,
     pathwayAllInfo = TRUE, verbose = FALSE
 )
 ```
@@ -148,18 +167,19 @@ visualisePathways(spe, display,
 
 The [human RNA/MSI example](Gene_Identifier_Mapping.html#pathway-network)
 contains the complete code, live viewer and controls for Reactome
-**Transport of small molecules** (`R-HSA-382551`). It combines measured gene
-and compound effects from 240 paired tissue locations with archived interactions.
+**Transport of small molecules** (`R-HSA-382551`), overlaying regional gene and
+compound effects (`deList`) from `r ncol(spe)` paired tissue locations onto the
+archived `ramp_reactome` interaction graph (`version = "3.0.7"`). Only nodes
+matched to reconciled measured genes or compounds display experimental effect
+overlays; nodes without corresponding measurements are retained as reference
+components of the archived pathway topology, and their presence does not imply
+that they were detected in the tissue.
 
-`pathwayNetworkPlots()` writes standalone HTML; `embedPathwayNetwork()` embeds
-it with a **Download network HTML** button. The viewer works offline.
-The returned file's `network_summary` and `pathway_coverage` attributes give
-tabular summaries.
-
-## Interaction availability
-
-Use `verbose = TRUE` to inspect source IDs and available interactions.
-The network combines recorded edges with measured pathway members.
+`pathwayNetworkPlots()` writes standalone offline HTML (`verbose = TRUE`
+reports resolved source IDs and available interactions); `embedPathwayNetwork()`
+embeds the viewer with a **Download network HTML** button. The returned file's
+`network_summary` and `pathway_coverage` attributes tabulate measured versus
+reference nodes for each pathway.
 
 # Inspect a pathway and its interactions
 
@@ -185,9 +205,12 @@ undirected interactions appear as plain edges.
 
 ## Interaction coverage
 
-The table counts the archived interaction types, most frequent first. Counts
-describe database records for this pathway; an endpoint pair can occur under
-more than one interaction type.
+The table below counts the archived interaction types, most frequent first.
+These counts describe database interaction records rather than unique node pairs
+or independent biological events: a single pair of proteins may contribute
+multiple records when the source database assigns different interaction types or
+directions, and relative record frequencies (such as `Process(inhibition)`
+versus `Process(activation)`) do not measure net pathway directionality.
 
 ```{r interaction-types}
 sort(table(edges$source_reaction_type), decreasing = TRUE)
@@ -195,9 +218,10 @@ sort(table(edges$source_reaction_type), decreasing = TRUE)
 
 # Inspect resource provenance
 
-The `spamtp_database` attribute records the resource version, source URL and
-checksum. Save the collection with `saveRDS()` to keep these details with the
-reference tables.
+The `spamtp_database` attribute records the resource version and origin
+(`source_url`), together with the expected MD5 checksum for file-integrity
+verification. Save the collection with `saveRDS()` to keep these details with
+the reference tables.
 
 ```{r inspect-provenance}
 attr(db$ramp_kegg, "spamtp_database")[c(

@@ -61,6 +61,8 @@
 #'   or an in-memory `matrix`.
 #'
 #' @return The input container with a scaled assay in the selected experiment.
+#' @seealso [normalizeSMData()], [tmmNormalize()], [runMetabolicPCA()],
+#'   [createMergedModalityAssay()], [experimentAccess]
 #' @export
 #' @examples
 #' counts <- matrix(seq_len(20),

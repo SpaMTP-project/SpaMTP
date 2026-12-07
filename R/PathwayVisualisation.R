@@ -1,3 +1,257 @@
+.lipidVariantRegex <- paste0(
+    "\\b(LysoPC|LysoPE|LysoPS|LysoPI|LysoPA|LysoPG|HexCer|LacCer|",
+    "LPC|LPE|LPS|LPI|LPA|LPG|Cer|DAG|TAG|MAG|PC|PE|PS|PI|PA|PG|CL|SM|CE|FA)",
+    "\\(([0-9]|[dDtToOpP]-?[0-9])"
+)
+
+.collapseSynonymousPathways <- function(
+    pathwayDf,
+    coverage = attr(pathwayDf, "pathway_coverage", exact = TRUE),
+    enrichment = attr(pathwayDf, "enrichment", exact = TRUE),
+    analytehaspathway = NULL,
+    pathwayTable = NULL
+) {
+    n <- nrow(pathwayDf)
+    pathwayDf$duplicate_pathways <- rep(NA_character_, n)
+    if (n <= 1L) {
+        return(pathwayDf)
+    }
+    names_chr <- as.character(pathwayDf$pathway_name)
+    names_chr[is.na(names_chr)] <- ""
+    # Match explicit lipid-variant shorthand suffix tags (e.g., "CL(18:1/...)",
+    # "LysoPC(16:0)") so non-lipid titles with "[A-Z]{2}(" stay untouched and
+    # "LysoPC(...)" strips cleanly without leaving "Lyso".
+    suffix_pos <- regexpr(.lipidVariantRegex, names_chr)
+    has_suffix <- !is.na(suffix_pos) & suffix_pos > 1L
+    stems <- trimws(ifelse(
+        has_suffix,
+        substr(names_chr, 1L, suffix_pos - 1L),
+        names_chr
+    ))
+
+    # Build a canonical detected-member signature so distinct pathways are never
+    # collapsed together. Fall back to enrichment coverage attributes (default
+    # pathwayAllInfo = FALSE path) or database membership when list columns are
+    # absent.
+    id_cols <- intersect(c("metabolite_id_list", "gene_id_list"), names(pathwayDf))
+    name_cols <- intersect(c("metabolite_name_list", "gene_name_list"), names(pathwayDf))
+    member_cols <- if (length(id_cols)) id_cols else name_cols
+
+    if (is.null(coverage) && is.list(enrichment) && is.data.frame(enrichment$coverage)) {
+        coverage <- enrichment$coverage
+    }
+
+    member_sig <- rep("", n)
+    cov_used_size <- rep(NA_character_, n)
+    ahp_size <- rep(NA_character_, n)
+
+    if (length(member_cols)) {
+        norm_col <- function(col_vals) {
+            vals <- as.character(col_vals)
+            vals[is.na(vals)] <- ""
+            vapply(strsplit(vals, ";", fixed = TRUE), function(parts) {
+                parts <- trimws(parts)
+                parts <- parts[nzchar(parts)]
+                if (!length(parts)) "" else paste(sort(unique(parts)), collapse = "\r")
+            }, character(1), USE.NAMES = FALSE)
+        }
+        col_sigs <- lapply(member_cols, function(col) norm_col(pathwayDf[[col]]))
+        member_sig <- do.call(paste, c(col_sigs, sep = "\t"))
+    } else if (is.data.frame(coverage) && "foreground_members" %in% names(coverage)) {
+        cov_idx <- rep(NA_integer_, n)
+        if ("pathwayRampId" %in% names(pathwayDf) && "pathwayRampId" %in% names(coverage)) {
+            cov_idx <- match(
+                as.character(pathwayDf$pathwayRampId),
+                as.character(coverage$pathwayRampId)
+            )
+        }
+        unmatched <- is.na(cov_idx)
+        if (any(unmatched) && "pathway_id" %in% names(pathwayDf) && "sourceId" %in% names(coverage)) {
+            cov_idx[unmatched] <- match(
+                as.character(pathwayDf$pathway_id[unmatched]),
+                as.character(coverage$sourceId)
+            )
+        }
+        for (i in which(!is.na(cov_idx))) {
+            ci <- cov_idx[[i]]
+            fg <- sort(unique(as.character(unlist(coverage$foreground_members[[ci]]))))
+            fg <- fg[!is.na(fg) & nzchar(fg)]
+            if (length(fg)) {
+                used <- if ("used_members" %in% names(coverage)) {
+                    u <- sort(unique(as.character(unlist(coverage$used_members[[ci]]))))
+                    u[!is.na(u) & nzchar(u)]
+                } else {
+                    character()
+                }
+                member_sig[[i]] <- paste(
+                    paste(fg, collapse = "\r"),
+                    paste(used, collapse = "\r"),
+                    sep = "\t"
+                )
+            }
+            if ("used_size" %in% names(coverage)) {
+                cov_used_size[[i]] <- as.character(coverage$used_size[[ci]])
+            }
+        }
+    } else if (!is.null(analytehaspathway) &&
+        all(c("rampId", "pathwayRampId") %in% names(analytehaspathway))) {
+        db_map <- split(
+            as.character(analytehaspathway$rampId),
+            as.character(analytehaspathway$pathwayRampId)
+        )
+        pids <- if ("pathwayRampId" %in% names(pathwayDf)) {
+            as.character(pathwayDf$pathwayRampId)
+        } else {
+            rep(NA_character_, n)
+        }
+        miss_pid <- is.na(pids) | !nzchar(pids)
+        if (any(miss_pid) && !is.null(pathwayTable) &&
+            all(c("pathwayRampId", "sourceId") %in% names(pathwayTable)) &&
+            "pathway_id" %in% names(pathwayDf)) {
+            pids[miss_pid] <- as.character(pathwayTable$pathwayRampId[match(
+                as.character(pathwayDf$pathway_id[miss_pid]),
+                as.character(pathwayTable$sourceId)
+            )])
+        }
+        fg_ids <- if (is.list(enrichment) && !is.null(enrichment$foreground_ids)) {
+            as.character(enrichment$foreground_ids)
+        } else {
+            NULL
+        }
+        univ_ids <- if (is.list(enrichment) && !is.null(enrichment$universe_ids)) {
+            as.character(enrichment$universe_ids)
+        } else {
+            NULL
+        }
+        for (i in which(!is.na(pids) & nzchar(pids))) {
+            raw_set <- sort(unique(db_map[[pids[[i]]]]))
+            raw_set <- raw_set[!is.na(raw_set) & nzchar(raw_set)]
+            if (!length(raw_set)) next
+            ahp_size[[i]] <- as.character(length(raw_set))
+            if (!is.null(fg_ids)) {
+                tested_set <- if (!is.null(univ_ids)) intersect(raw_set, univ_ids) else raw_set
+                fg <- sort(intersect(tested_set, fg_ids))
+                if (length(fg)) {
+                    member_sig[[i]] <- paste(
+                        paste(fg, collapse = "\r"),
+                        paste(tested_set, collapse = "\r"),
+                        sep = "\t"
+                    )
+                }
+            } else {
+                member_sig[[i]] <- paste0("db::", paste(raw_set, collapse = "\r"))
+            }
+        }
+    }
+
+    has_members <- nzchar(gsub("[\t\r]", "", member_sig))
+
+    size_cols <- intersect(
+        c("total_in_pathways", "used_size", "pathway_size", "database_size", "measured_size"),
+        names(pathwayDf)
+    )
+    size_sig <- if (length(size_cols)) {
+        do.call(paste, c(lapply(size_cols, function(col) as.character(pathwayDf[[col]])), sep = ":"))
+    } else if (any(!is.na(cov_used_size))) {
+        ifelse(is.na(cov_used_size), "", cov_used_size)
+    } else if (any(!is.na(ahp_size))) {
+        ifelse(is.na(ahp_size), "", ahp_size)
+    } else {
+        rep("", n)
+    }
+
+    p_num <- .parseNumeric(pathwayDf$p_val)
+    p_sig <- ifelse(
+        is.finite(p_num),
+        formatC(signif(p_num, 12), digits = 12, format = "g"),
+        "NA"
+    )
+
+    group_key <- paste0("row::", seq_len(n))
+    collapsible <- has_suffix & nzchar(stems) & has_members
+    if (any(collapsible)) {
+        group_key[collapsible] <- paste(
+            "stem",
+            tolower(stems[collapsible]),
+            member_sig[collapsible],
+            as.character(pathwayDf$analytes_in_pathways[collapsible]),
+            size_sig[collapsible],
+            p_sig[collapsible],
+            sep = "\x1f"
+        )
+    }
+
+    groups <- split(seq_len(n), factor(group_key, levels = unique(group_key)))
+    rows_out <- lapply(groups, function(idx) {
+        if (length(idx) == 1L) {
+            return(pathwayDf[idx, , drop = FALSE])
+        }
+        finite_p <- which(is.finite(p_num[idx]))
+        best <- if (length(finite_p)) {
+            idx[[finite_p[[which.min(p_num[idx[finite_p]])]]]]
+        } else {
+            idx[[1L]]
+        }
+        rep_row <- pathwayDf[best, , drop = FALSE]
+        rep_row$pathway_name <- stems[[best]]
+        rep_row$duplicate_pathways <- paste(
+            as.character(pathwayDf$pathway_id[idx]),
+            collapse = ", "
+        )
+        rep_row
+    })
+    out <- do.call(rbind, rows_out)
+    rownames(out) <- NULL
+    out
+}
+
+.pathwayJaccardMatrix <- function(pathwayIds, pathwayRampIds, pathwayTable, analytehaspathway) {
+    n <- length(pathwayIds)
+    membership <- split(
+        as.character(analytehaspathway$rampId),
+        as.character(analytehaspathway$pathwayRampId)
+    )
+    resolved_ids <- if (!is.null(pathwayRampIds)) {
+        as.character(pathwayRampIds)
+    } else {
+        rep(NA_character_, n)
+    }
+    missing <- is.na(resolved_ids) | !nzchar(resolved_ids)
+    if (any(missing)) {
+        idx <- match(
+            as.character(pathwayIds[missing]),
+            as.character(pathwayTable$sourceId)
+        )
+        resolved_ids[missing] <- as.character(pathwayTable$pathwayRampId[idx])
+    }
+    sets <- lapply(resolved_ids, function(pid) {
+        if (is.na(pid) || is.null(membership[[pid]])) {
+            character()
+        } else {
+            unique(membership[[pid]])
+        }
+    })
+    all_members <- unique(unlist(sets, use.names = FALSE))
+    if (!length(all_members)) {
+        jaccard <- matrix(0, nrow = n, ncol = n, dimnames = list(pathwayIds, pathwayIds))
+        diag(jaccard) <- 1
+        return(jaccard)
+    }
+    counts <- lengths(sets)
+    inc <- Matrix::sparseMatrix(
+        i = rep.int(seq_len(n), counts),
+        j = match(unlist(sets, use.names = FALSE), all_members),
+        x = 1,
+        dims = c(n, length(all_members))
+    )
+    inter <- as.matrix(Matrix::tcrossprod(inc))
+    denom <- outer(counts, counts, "+") - inter
+    jaccard <- ifelse(denom > 0, inter / denom, 0)
+    diag(jaccard) <- 1
+    dimnames(jaccard) <- list(pathwayIds, pathwayIds)
+    jaccard
+}
+
 #' Display Pathway Enrichment
 #'
 #' Displays foreground and measured pathway-member counts from
@@ -11,7 +265,7 @@
 #'   (default = `NULL` for the primary experiment).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param assayName Expression assay name within the selected experiment
-#'   (default = `"counts"`), read with `SummarizedExperiment::assay()`.
+#'   (default = `"logcounts"`), read with `SummarizedExperiment::assay()`.
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param minN Positive integer specifying the minimum number of analytes required
 #'   to be present in a pathway (default = 3).
@@ -49,7 +303,7 @@ visualisePathways <- function(
     object,
     pathwayDf,
     altExp = NULL,
-    assayName = "counts",
+    assayName = "logcounts",
     minN = 3,
     pValThreshold = 0.1,
     method = "ward.D2",
@@ -96,7 +350,9 @@ visualisePathways <- function(
         minN < 1 || minN != floor(minN)) {
         stop("minN must be a positive integer.", call. = FALSE)
     }
-    pathwayDf <- pathwayDf[which(pathwayDf$analytes_in_pathways >= minN), ]
+    cov_attr <- attr(pathwayDf, "pathway_coverage", exact = TRUE)
+    enr_attr <- attr(pathwayDf, "enrichment", exact = TRUE)
+    pathwayDf <- pathwayDf[which(pathwayDf$analytes_in_pathways >= minN), , drop = FALSE]
     if (nrow(pathwayDf) == 0L) {
         return(no_pathways_plot(
             paste0(
@@ -107,54 +363,46 @@ visualisePathways <- function(
         ))
     }
 
-    pathwayDf$duplicate_pathways <- rep(NA_character_, nrow(pathwayDf))
+    databaseSource <- match.arg(databaseSource)
+    database_resources <- NULL
+    has_member_cols <- any(c(
+        "metabolite_id_list", "gene_id_list",
+        "metabolite_name_list", "gene_name_list"
+    ) %in% names(pathwayDf))
+    has_cov_info <- is.data.frame(cov_attr) ||
+        (is.list(enr_attr) && is.data.frame(enr_attr$coverage))
+    needs_db_for_collapse <- !has_member_cols && !has_cov_info &&
+        nrow(pathwayDf) > 1L &&
+        sum(regexpr(.lipidVariantRegex, as.character(pathwayDf$pathway_name)) > 1L, na.rm = TRUE) >= 2L
+    if (needs_db_for_collapse) {
+        database_resources <- tryCatch(
+            .spamtp_db_bundle(
+                c("analytehaspathway", "pathway"),
+                database = database,
+                version = databaseVersion,
+                source = databaseSource,
+                localDir = databaseLocalDir
+            ),
+            error = function(e) NULL
+        )
+    }
+
     verbose_message(
         messageText = "Reducing synonymous pathways",
         verbose = verbose
     )
-    index <- seq_len(nrow(pathwayDf))
-    merged_pathways <- data.frame()
-    pb <- .progressBar(length(index), verbose)
-    while (length(index) != 0) {
-        pattern <- stringr::str_extract(
-            pathwayDf$pathway_name[index[1]],
-            pattern = "[A-Z][A-Z]\\([a-z0-9]"
-        )
-        if (length(pattern) != 0 & !is.na(pattern)) {
-            pattern <- sub("\\(", "\\\\(", pattern)
-            name <- strsplit(pathwayDf$pathway_name[index[1]], pattern)[[1]][1]
-            full_name <- paste0(name, pattern)
-            frst_ind <- which(grepl(
-                pattern = full_name,
-                x = pathwayDf$pathway_name
-            ))
-            all_pathways <- pathwayDf[frst_ind, ]
-            second_ind <- which(duplicated(all_pathways$p_val))
-            index <- index[-which(index %in% frst_ind)]
-            if (length(second_ind) > 0) {
-                name <- stringr::str_trim(name, side = "right")
-
-                unique_pathways <- all_pathways[-second_ind, ]
-                # Collect the IDs of all pathways sharing each unique p_val
-                unique_pathways$duplicate_pathways <- vapply(unique_pathways$p_val, function(pVal) {
-                    duplicates <- which(all_pathways$p_val == pVal)
-                    paste(all_pathways$pathway_id[duplicates], collapse = ", ")
-                }, character(1), USE.NAMES = FALSE)
-
-                unique_pathways$pathway_name <- name
-                merged_pathways <- rbind(merged_pathways, unique_pathways)
-            } else {
-                merged_pathways <- rbind(merged_pathways, all_pathways)
-            }
-        } else {
-            merged_pathways <- rbind(merged_pathways, pathwayDf[index[1], ])
-            index <- index[-1]
-        }
-        .progressTick(pb, nrow(pathwayDf) - length(index))
-    }
-    .progressDone(pb)
-    merged_pathways <- merged_pathways %>%
-        dplyr::filter(.data$p_val <= pValThreshold)
+    merged_pathways <- .collapseSynonymousPathways(
+        pathwayDf,
+        coverage = cov_attr,
+        enrichment = enr_attr,
+        analytehaspathway = database_resources$analytehaspathway,
+        pathwayTable = database_resources$pathway
+    )
+    p_vals_num <- .parseNumeric(merged_pathways$p_val)
+    merged_pathways <- merged_pathways[
+        is.finite(p_vals_num) & p_vals_num <= as.numeric(pValThreshold), ,
+        drop = FALSE
+    ]
 
     if (nrow(merged_pathways) == 0L) {
         return(no_pathways_plot(
@@ -167,38 +415,29 @@ visualisePathways <- function(
     }
 
     if (nrow(merged_pathways) > 1L) {
-        database_resources <- .spamtp_db_bundle(
-            c("analytehaspathway", "pathway"),
-            database = database,
-            version = databaseVersion,
-            source = match.arg(databaseSource),
-            localDir = databaseLocalDir
-        )
+        if (is.null(database_resources)) {
+            database_resources <- .spamtp_db_bundle(
+                c("analytehaspathway", "pathway"),
+                database = database,
+                version = databaseVersion,
+                source = databaseSource,
+                localDir = databaseLocalDir
+            )
+        }
         analytehaspathway <- database_resources$analytehaspathway
         pathway <- database_resources$pathway
 
         # Adding the dendrogram
-        jaccard_matrix <- matrix(
-            nrow = nrow(merged_pathways),
-            ncol = nrow(merged_pathways),
-            dimnames = list(merged_pathways$pathway_id, merged_pathways$pathway_id)
+        jaccard_matrix <- .pathwayJaccardMatrix(
+            pathwayIds = merged_pathways$pathway_id,
+            pathwayRampIds = if ("pathwayRampId" %in% names(merged_pathways)) {
+                merged_pathways$pathwayRampId
+            } else {
+                NULL
+            },
+            pathwayTable = pathway,
+            analytehaspathway = analytehaspathway
         )
-
-        for (i in seq_len(max(0L, nrow(merged_pathways) - 1L))) {
-            pathway_id_i <- merged_pathways$pathway_id[i]
-            pathway_content_i <- unique(analytehaspathway$rampId[which(analytehaspathway$pathwayRampId == pathway$pathwayRampId[which(pathway$sourceId == pathway_id_i)])])
-            for (j in (i + 1):nrow(merged_pathways)) {
-                pathway_id_j <- merged_pathways$pathway_id[j]
-                pathway_content_j <- unique(analytehaspathway$rampId[which(analytehaspathway$pathwayRampId == pathway$pathwayRampId[which(pathway$sourceId == pathway_id_j)])])
-
-                jc_simi <- if (length(union(pathway_content_i, pathway_content_j))) {
-                    length(intersect(pathway_content_i, pathway_content_j)) / length(union(pathway_content_i, pathway_content_j))
-                } else 0
-                jaccard_matrix[i, j] <- jaccard_matrix[j, i] <- jc_simi
-            }
-        }
-        diag(jaccard_matrix) <- 1
-
 
         # Generate a dendrogram
         clustering <- hclust(as.dist(1 - jaccard_matrix), method = method, ...)
@@ -480,6 +719,7 @@ plotRegionalPathways <- function(
     if (!nrow(regpathway)) stop("No pathways to plot.", call. = FALSE)
     coverage_attr <- attr(regpathway, "pathway_coverage", exact = TRUE)
     regpathway <- .asDataFrameInput(regpathway)
+    regpathway$pathwayRampId <- as.character(regpathway$pathwayRampId)
     if (!is.null(selectedPathways)) {
         keep <- regpathway$pathwayRampId %in% selectedPathways |
             regpathway$pathwayName %in% selectedPathways
@@ -502,8 +742,32 @@ plotRegionalPathways <- function(
         "No selected pathways have estimable enrichment scores.",
         call. = FALSE
     )
-    membership <- list()
-    if (is.null(database) && !is.null(coverage_attr)) {
+    databaseSource <- match.arg(databaseSource)
+    resources <- tryCatch(
+        .spamtp_db_bundle(
+            c("analytehaspathway", "pathway"),
+            database = database,
+            version = databaseVersion,
+            source = databaseSource,
+            localDir = databaseLocalDir
+        ),
+        error = function(e) {
+            if (is.null(database) && !is.null(coverage_attr)) {
+                return(NULL)
+            }
+            stop(e)
+        }
+    )
+    membership <- if (!is.null(resources)) {
+        split(
+            as.character(resources$analytehaspathway$rampId),
+            as.character(resources$analytehaspathway$pathwayRampId)
+        )
+    } else {
+        list()
+    }
+    missing_ids <- setdiff(ids, names(membership))
+    if (length(missing_ids) && is.null(database) && !is.null(coverage_attr)) {
         cov_tables <- if (is.data.frame(coverage_attr)) {
             list(coverage_attr)
         } else if (is.list(coverage_attr)) {
@@ -513,7 +777,7 @@ plotRegionalPathways <- function(
         }
         for (tbl in cov_tables) {
             if (all(c("pathwayRampId", "database_members") %in% names(tbl))) {
-                hits <- which(tbl$pathwayRampId %in% ids)
+                hits <- which(as.character(tbl$pathwayRampId) %in% missing_ids)
                 for (h in hits) {
                     pid <- as.character(tbl$pathwayRampId[[h]])
                     membership[[pid]] <- unique(c(
@@ -523,16 +787,6 @@ plotRegionalPathways <- function(
                 }
             }
         }
-    }
-    if (!is.null(database) || !all(ids %in% names(membership))) {
-        resources <- .spamtp_db_bundle(c("analytehaspathway", "pathway"),
-            database = database, version = databaseVersion, source = match.arg(databaseSource),
-            localDir = databaseLocalDir
-        )
-        membership <- split(
-            resources$analytehaspathway$rampId,
-            resources$analytehaspathway$pathwayRampId
-        )
     }
     sets <- lapply(ids, function(id) unique(membership[[id]]))
     distance <- matrix(0, length(ids), length(ids), dimnames = list(ids, ids))

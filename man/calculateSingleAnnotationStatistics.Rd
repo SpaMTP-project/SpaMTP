@@ -8,9 +8,9 @@ calculateSingleAnnotationStatistics(
   mz,
   data,
   mzAltExp = NULL,
-  pathwayAltExp = "pathway",
+  pathwayAltExp = NULL,
   mzAssayName = "logcounts",
-  pathwayAssayName = "pathwayScores",
+  pathwayAssayName = NULL,
   corrThreshold = 0,
   corrWeight = 1,
   nWeight = 1,
@@ -18,7 +18,16 @@ calculateSingleAnnotationStatistics(
   databaseVersion = "latest",
   databaseSource = c("auto", "spamtpdb"),
   databaseLocalDir = NULL,
-  mzPpm = 5
+  mzPpm = 5,
+  pathwayScores = FALSE,
+  pathwayIndex = NULL,
+  geneMapping = c("auto", "hgnc", "ramp"),
+  geneReference = NULL,
+  geneIndex = NULL,
+  geneReferenceVersion = "latest",
+  geneReferenceLocalDir = NULL,
+  organism = "Homo sapiens",
+  duplicateGenes = c("error", "mean", "sum")
 )
 }
 \arguments{
@@ -30,16 +39,20 @@ calculateSingleAnnotationStatistics(
 (default = \code{NULL}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{pathwayAltExp}{Alternative experiment containing pathway-level scores
-(default = \code{"pathway"}).
+\item{pathwayAltExp}{Alternative experiment of RaMP analytes, or pathway
+scores when \code{pathwayScores = TRUE}. When \code{NULL} (default), resolves to
+\code{"pathway_features"} when \code{pathwayScores = FALSE} (or falls back to an
+existing \code{"pathway"} score experiment when \code{pathwayScores} was not
+explicitly supplied), and \code{"pathway"} when \code{pathwayScores = TRUE}.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{mzAssayName}{Expression assay in the MSI experiment (default =
 \code{"logcounts"}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
-\item{pathwayAssayName}{Expression assay in the pathway experiment
-(default = \code{"pathwayScores"}).
+\item{pathwayAssayName}{Expression assay in the pathway experiment. When
+\code{NULL} (default), uses \code{"pathwayScores"} when \code{pathwayScores = TRUE} and
+\code{"logcounts"} when \code{pathwayScores = FALSE}.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{corrThreshold}{Minimum signed pathway correlation.}
@@ -54,25 +67,73 @@ see loadSpaMTPDatabase.}
 
 \item{mzPpm}{Maximum ppm distance for a numeric m/z query (default 5).
 Equally close features require an exact character feature ID.}
+
+\item{pathwayScores}{Whether \code{pathwayAltExp} already contains pathway scores
+(default \code{FALSE}; auto-detected when \code{pathwayScores} is omitted and a
+pathway-score experiment is supplied or present).}
+
+\item{pathwayIndex}{A reusable index from buildPathwayIndex(). When
+supplied,
+its gene identities and memberships must match any explicit database or
+gene_index. Fingerprints prevent incompatible reuse.}
+
+\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for human
+(\code{"Homo sapiens"}) official SpaMTPdb resources and custom bundles with
+\code{gene_reference} or \code{geneIndex}, and falls back to \code{"ramp"} for non-human
+organisms or metabolite-only queries. \code{"hgnc"} requires human HGNC
+harmonization; \code{"ramp"} explicitly retains RaMP-only mapping.}
+
+\item{geneReference}{HGNC reference data frame. \code{NULL} retrieves the pinned
+reference through \code{\link[SpaMTPdb:spaMTPdbGeneReference]{SpaMTPdb::spaMTPdbGeneReference()}}. Custom references
+require unique \code{hgnc_id} and \code{symbol}; optional fields are \code{status},
+\code{entrez_id}, \code{ensembl_gene_id}, \code{uniprot_ids}, \code{prev_symbol}, \code{alias_symbol}.}
+
+\item{geneIndex}{Optional index built from the same source table by
+\code{\link[=buildGeneMappingIndex]{buildGeneMappingIndex()}}. Multiple RaMP records of a resolved HGNC gene
+have their pathway memberships united and count once. Conflicting RaMP
+records and ambiguous symbols are excluded and recorded in the audit.}
+
+\item{geneReferenceVersion}{Version in SpaMTPdb's separate HGNC registry.}
+
+\item{geneReferenceLocalDir}{Local HGNC resource directory.}
+
+\item{organism}{Must be \code{"Homo sapiens"}; this index is not a mouse-to-human
+orthology map. Use a separately curated species-specific database for other
+organisms.}
+
+\item{duplicateGenes}{How to aggregate expression rows of one gene.
+The default errors for differing rows and deduplicates identical rows.
+Explicit mean or sum requires choosing an appropriate expression scale;
+sum is generally inappropriate for log-transformed expression.}
 }
 \value{
 A data frame ordered by decreasing \code{z_score}, containing
-\code{metabolite}, \code{ramp_id}, \code{n_pos_path}, \code{max_cor}, \code{z_score}, and \code{rank}.
+\code{metabolite}, \code{ramp_id}, \code{n_pos_path}, \code{max_cor}, \code{z_score} (standardized
+composite score for \verb{>= 3} evaluable candidates, or unscaled mean-centred
+differences for 2-candidate features), and \code{rank}.
 }
 \description{
 Pearson correlations are calculated directly between a selected m/z assay
 and pathway expression in \code{altExp}, aligned by pixel IDs.
 }
 \details{
-For each candidate, \code{max_cor} is the signed correlation of the
-pathway with largest absolute correlation; ties use pathway ID order.
-\code{n_pos_path} counts finite correlations strictly greater than \code{corrThreshold}
-(zero therefore counts positive correlations, not every pathway).
-The composite ranking score is \code{corrWeight * scale(abs(max_cor)) + nWeight * scale(n_pos_path)}, standardised across the candidate identities
-of one mass feature. A constant component contributes zero. Constant
-expression and unmeasured pathways have undefined correlations. Scores and
-ranks require at least two evaluable candidates; otherwise \code{z_score} and
-\code{rank} are \code{NA}.
+For each candidate, \code{max_cor} is the maximum signed Pearson
+correlation across its measured pathways (so anti-correlated pathways are not
+rewarded). \code{n_pos_path} counts finite correlations strictly greater than
+\code{corrThreshold} (zero therefore counts positive correlations, not every
+pathway). With three or more evaluable candidates, the composite ranking
+score is \code{corrWeight * scale(max_cor) + nWeight * scale(n_pos_path)},
+standardised across the candidate identities of one mass feature. With
+exactly two evaluable candidates, sample standard-deviation rescaling is
+omitted (because any two distinct numbers rescale to \code{+-1/sqrt(2)}), so the
+\code{z_score} column holds unscaled weighted mean-centred differences
+\code{corrWeight * (max_cor - mean(max_cor)) + nWeight * (prop_pos - mean(prop_pos))}
+rather than unit-variance z-scores (preserving within-feature ordering and
+correlation-gap magnitude, though magnitudes are not directly comparable on
+an absolute scale to \verb{>= 3}-candidate features). Scores
+within \code{1e-12} are rounded to preserve exact ties. Constant expression and
+unmeasured pathways have undefined correlations. Scores and ranks require at
+least two evaluable candidates; otherwise \code{z_score} and \code{rank} are \code{NA}.
 
 Both \code{z_score} and \code{rank} are heuristic within-feature prioritization
 measures rather than calibrated hypothesis tests: no null distribution or

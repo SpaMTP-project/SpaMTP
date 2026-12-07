@@ -4,16 +4,29 @@
 \alias{getSpatiallyVariableMetabolites}
 \title{Get the top spatially variable metabolites}
 \usage{
-getSpatiallyVariableMetabolites(object, altExp = NULL, n = 10)
+getSpatiallyVariableMetabolites(
+  object,
+  altExp = NULL,
+  n = 10,
+  sampleId = NULL,
+  ...
+)
 }
 \arguments{
 \item{object}{A SpatialExperiment returned by
-findSpatiallyVariableMetabolites.}
+\code{\link[=findSpatiallyVariableMetabolites]{findSpatiallyVariableMetabolites()}}.}
 
 \item{altExp}{Alternative experiment containing results, or \code{NULL} (default)
 / \code{"main"} for the primary experiment. See \link{experimentAccess}.}
 
 \item{n}{Maximum number of feature names.}
+
+\item{sampleId}{Optional \code{sample_id} to retrieve from
+\code{metadata(target)$moransi_by_sample} of the selected experiment. When
+\code{NULL} (default), reads the latest-run columns in \code{rowData()} of \code{altExp}.}
+
+\item{...}{Unused; retired argument names raise an error with a migration
+hint (see \link{argumentNaming}).}
 }
 \value{
 Feature names in Moran's I rank order, excluding untested features.
@@ -24,8 +37,6 @@ Get the top spatially variable metabolites
 \examples{
 data(spamtp_example)
 spe <- spamtp_example$experiment
-if (requireNamespace("ape", quietly = TRUE)) {
-    spe <- findSpatiallyVariableMetabolites(spe, nfeatures = 3, verbose = FALSE)
-    getSpatiallyVariableMetabolites(spe, n = 3)
-}
+spe <- findSpatiallyVariableMetabolites(spe, nfeatures = 3, verbose = FALSE)
+getSpatiallyVariableMetabolites(spe, n = 3)
 }

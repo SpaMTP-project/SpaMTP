@@ -57,3 +57,6 @@ spe <- addSpatialImage(spe, image_file, imageId = "optical")
 SpatialExperiment::imgData(spe)
 unlink(image_file)
 }
+\seealso{
+\code{\link[=addSMImage]{addSMImage()}}, \code{\link[=spatialMZPlot]{spatialMZPlot()}}, \code{\link[=plotSpatialFeature]{plotSpatialFeature()}}
+}

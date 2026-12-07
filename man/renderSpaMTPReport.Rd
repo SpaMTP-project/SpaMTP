@@ -11,7 +11,8 @@ renderSpaMTPReport(
   interactive = TRUE,
   previewFeatures = 180,
   previewPoints = min(maxPoints, 2000),
-  tableRows = 1000
+  tableRows = 1000,
+  saveObject = FALSE
 )
 }
 \arguments{
@@ -20,7 +21,7 @@ renderSpaMTPReport(
 \item{outputDir}{New or empty output directory.}
 
 \item{maxPoints}{Maximum observations displayed per scatter plot. Analyses
-and exported tables are not subsampled.}
+are not subsampled.}
 
 \item{interactive}{Embed an offline region/DE explorer using local
 JavaScript.}
@@ -29,32 +30,44 @@ JavaScript.}
 
 \item{previewPoints}{Maximum spatial/distribution observations embedded.}
 
-\item{tableRows}{Maximum preloaded ranked rows per region or contrast.
-Full tables are exported independently of this preview limit.}
+\item{tableRows}{Maximum preloaded ranked rows per region or contrast and
+maximum rows written per exported CSV table (default = \code{1000} to keep
+report directories bounded; pass \code{tableRows = Inf} to export uncapped CSV
+tables).}
+
+\item{saveObject}{Logical; write \code{workflow.rds} into \code{outputDir} (default =
+\code{FALSE}, skipping the large serialized workflow copy because \code{result} is
+already in memory). Set \code{saveObject = TRUE} to bundle \code{workflow.rds} inside
+\code{outputDir}.}
 }
 \value{
 Absolute path to report.html, invisibly.
 }
 \description{
 The HTML embeds PNG figures and styles and needs no network, Pandoc or R
-session to view. Full tables, mapping weights, processing settings and the
-analysed object are also saved for reproducibility. Existing files are never
-overwritten. A report is published to \code{outputDir} only after rendering
-succeeds.
+session to view. Ranked CSV tables, mapping weights, processing settings and
+optionally the analysed object (\code{workflow.rds}) are saved for
+reproducibility. Existing files are never overwritten. A report is published
+to \code{outputDir} only after rendering succeeds.
 }
 \examples{
 data(spamtp_example)
-spe <- spamtp_example$experiment
+spe <- spamtp_example$experiment[1:4, c(1:6, 13:18)]
 fit <- runSpaMTPWorkflow(spe,
     modalities = list(
-        main = list(type = "metabolomics", layer = "logcounts"),
-        transcriptome = list(type = "transcriptomics", layer = "logcounts")
+        main = list(type = "metabolomics", layer = "logcounts")
     ),
-    npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
+    npcs = 2, maxFeatures = 4, associationFeatures = 0, clusters = NULL,
     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 )
 folder <- tempfile("report-")
-report <- renderSpaMTPReport(fit, folder, interactive = FALSE, maxPoints = 24)
+report <- renderSpaMTPReport(
+    fit, folder, interactive = FALSE, maxPoints = 12
+)
 basename(report)
 unlink(folder, recursive = TRUE)
+}
+\seealso{
+\code{\link[=runSpaMTPWorkflow]{runSpaMTPWorkflow()}}, \code{\link[=plotSpaMTPWorkflow]{plotSpaMTPWorkflow()}},
+\code{\link[=analyzeSpaMTPRegions]{analyzeSpaMTPRegions()}}
 }

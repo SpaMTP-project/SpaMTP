@@ -361,7 +361,7 @@ runDE <- function(
 #' Each `method` uses a distinct statistical model and inferential scope:
 #' \itemize{
 #'   \item \strong{`method = "markers"` (default; descriptive, no hypothesis
-#'   test):} Runs `scran::scoreMarkers()` on log-scale intensities
+#'   test):} Runs `scrapper::scoreMarkers()` on log-scale intensities
 #'   (`"logcounts"` by default; raw `"counts"` are rejected) to compute
 #'   pairwise one-vs-each-other-region effect sizes: `logFC` (difference
 #'   between `mean_region` and equally weighted `mean_reference`),
@@ -430,8 +430,9 @@ runDE <- function(
 #' @param seed Numeric value used to set the seed for reproducible randomisation
 #'   (default = 1234).
 #'
-#' @param method `markers` uses scran effect-size summaries without pixel P
-#' values; `replicate` fits configured contrasts on biological-replicate means.
+#' @param method `markers` uses `scrapper::scoreMarkers()` effect-size summaries
+#'   without pixel P values; `replicate` fits configured contrasts on
+#'   biological-replicate means.
 #'   The default is `"markers"`. The opt-in `technical` mode fits limma to
 #'   log2(1 + mean intensity per pixel) in random pools. These pools are
 #'   technical subdivisions and cannot establish biological replication.
@@ -503,21 +504,27 @@ findAllDEMs <- function(
         if (length(ident) != 1L || !ident %in% colnames(SummarizedExperiment::colData(data))) {
             stop("ident must name a colData column.", call. = FALSE)
         }
-        if (identical(assayName, "counts")) {
-            stop(
-                "Marker and replicate modes compute log-scale differences (logFC) ",
-                "and cannot be run directly on untransformed `counts`. Run ",
-                "normalizeSMData() first to create `logcounts`, or supply a ",
-                "log-transformed `assayName`.",
-                call. = FALSE
-            )
-        }
         expObj <- .experimentForAssay(data, altExp)
-        if (identical(assayName, "logcounts") &&
-            !"logcounts" %in% SummarizedExperiment::assayNames(expObj)) {
+        avail_assays <- SummarizedExperiment::assayNames(expObj)
+        if (identical(assayName, "logcounts") && !"logcounts" %in% avail_assays) {
             stop(
                 "Assay `logcounts` was not found. Run normalizeSMData() first ",
                 "or supply a log-transformed `assayName` explicitly.",
+                call. = FALSE
+            )
+        }
+        probe_mat <- if (is.character(assayName) && length(assayName) == 1L &&
+            assayName %in% avail_assays) {
+            SummarizedExperiment::assay(expObj, assayName)
+        } else {
+            NULL
+        }
+        if (identical(.classifyAssayScale(probe_mat, assayName), "linear")) {
+            stop(
+                "Marker and replicate modes compute log-scale differences (logFC) ",
+                "and cannot be run directly on untransformed linear assay `",
+                assayName, "`. Run normalizeSMData() first to create `logcounts`, ",
+                "or supply a log-transformed `assayName`.",
                 call. = FALSE
             )
         }
@@ -606,8 +613,9 @@ findAllDEMs <- function(
 #' @param logFCThreshold Numeric value that defines the logFC threshold to use
 #'   for filtering significant results (default = 0.5).
 #' @param orderBy Ranking column: `FDR`, `logFC`, `mean_auc` or `mean_cohen`.
-#'   Descriptive native marker results default to `mean_auc`; other inputs use
-#'   `FDR`. FDR ranking is unavailable for descriptive marker results.
+#'   Tables without an `FDR` / `p_val_adj` column (such as descriptive
+#'   `method = "markers"` outputs) automatically fall back to `mean_auc` (or
+#'   `logFC`) and skip `fdrThreshold` filtering.
 #' @param scale A character string indicating if the values should be centered
 #'   and scaled in either the row direction or the column direction, or none.
 #'   Corresponding values are "row", "column" and "none"
@@ -684,21 +692,58 @@ demsHeatmap <- function(
     annotationColors = NULL
 ) {
     .validateFeatureCount(n, "n")
-    degs <- edgerOutput$DEMs
-    markers <- inherits(edgerOutput, "spamtp_markers")
-    if (markers && missing(orderBy)) orderBy <- "mean_auc"
-    if (!orderBy %in% c("FDR", "logFC", "mean_auc", "mean_cohen")) {
-        stop("Unknown marker ranking column.", call. = FALSE)
-    }
-    if (orderBy == "FDR" && !"FDR" %in% names(degs)) {
+    if (!is.list(edgerOutput) || !.isTabular(edgerOutput$DEMs)) {
         stop(
-            "These descriptive markers have no FDR. Rank by mean_auc or mean_cohen.",
+            "`edgerOutput` must be a findAllDEMs() result containing a `DEMs` table.",
             call. = FALSE
         )
     }
-    if (!markers) degs <- degs[!is.na(degs$FDR) & degs$FDR < fdrThreshold, , drop = FALSE]
+    degs <- .asDataFrameInput(edgerOutput$DEMs)
+    n_input <- nrow(degs)
+    fdr_cols <- intersect(c("FDR", "p_val_adj", "adj.P.Val"), colnames(degs))
+    has_fdr <- length(fdr_cols) > 0L
+    if (has_fdr && !"FDR" %in% colnames(degs)) {
+        degs$FDR <- degs[[fdr_cols[[1L]]]]
+    }
+    markers <- inherits(edgerOutput, "spamtp_markers") ||
+        (!has_fdr && any(c("mean_auc", "mean_cohen") %in% colnames(degs)))
+    if (!orderBy %in% c("FDR", "logFC", "mean_auc", "mean_cohen")) {
+        stop(
+            "Unknown `orderBy` column `", orderBy,
+            "`. Choose one of: FDR, logFC, mean_auc, mean_cohen.",
+            call. = FALSE
+        )
+    }
+    if ((markers && missing(orderBy)) || (identical(orderBy, "FDR") && !has_fdr)) {
+        fallback_cols <- intersect(c("mean_auc", "mean_cohen", "logFC"), colnames(degs))
+        if (!length(fallback_cols)) {
+            stop(
+                "Table has no `FDR` column and no marker ranking column (`mean_auc`, `mean_cohen`, or `logFC`).",
+                call. = FALSE
+            )
+        }
+        orderBy <- fallback_cols[[1L]]
+    }
+    if (!orderBy %in% colnames(degs)) {
+        stop(
+            "Ranking column `", orderBy, "` is not present in `edgerOutput$DEMs` (columns: ",
+            paste(colnames(degs), collapse = ", "), ").",
+            call. = FALSE
+        )
+    }
+    apply_fdr <- has_fdr && !markers
+    if (apply_fdr) {
+        degs <- degs[!is.na(degs$FDR) & degs$FDR <= fdrThreshold, , drop = FALSE]
+    }
+    n_after_fdr <- nrow(degs)
     fcol <- if ("feature" %in% names(degs)) "feature" else "gene"
     gcol <- if ("group" %in% names(degs)) "group" else "cluster"
+    lfc_vals <- degs$logFC
+    n_after_lfc <- if (isTRUE(onlyPos)) {
+        sum(!is.na(lfc_vals) & lfc_vals > logFCThreshold)
+    } else {
+        sum(!is.na(lfc_vals) & abs(lfc_vals) > logFCThreshold)
+    }
     selected <- lapply(unique(degs[[gcol]]), function(g) {
         d <- degs[degs[[gcol]] == g, , drop = FALSE]
         positive <- d[d$logFC > logFCThreshold & !is.na(d$logFC), , drop = FALSE]
@@ -717,11 +762,31 @@ demsHeatmap <- function(
         )
         rbind(pos, neg)
     })
-    df <- do.call(rbind, selected)
-    if (!nrow(df)) stop(
-        "No features meet the heatmap selection criteria.",
-        call. = FALSE
-    )
+    df <- if (length(selected)) do.call(rbind, selected) else degs[0L, , drop = FALSE]
+    if (!nrow(df)) {
+        lfc_desc <- if (isTRUE(onlyPos)) {
+            paste0("logFC > ", logFCThreshold)
+        } else {
+            paste0("|logFC| > ", logFCThreshold)
+        }
+        if (apply_fdr) {
+            stop(
+                "No features meet the heatmap selection criteria (input: ",
+                n_input, " rows; after fdrThreshold <= ", fdrThreshold, ": ",
+                n_after_fdr, "; after ", lfc_desc, ": ", n_after_lfc,
+                "; onlyPos = ", onlyPos,
+                "). Relax logFCThreshold or fdrThreshold.",
+                call. = FALSE
+            )
+        }
+        stop(
+            "No features meet the heatmap selection criteria (input: ",
+            n_input, " marker rows; fdrThreshold skipped because table has no FDR column; after ",
+            lfc_desc, ": ", n_after_lfc, "; onlyPos = ", onlyPos,
+            "). Lower logFCThreshold (for example logFCThreshold = 0).",
+            call. = FALSE
+        )
+    }
     # Native marker / replicate results supply exactly the matrix used by the
     # analysis. Do not re-normalize already transformed values through edgeR CPM.
     expression <- edgerOutput$expression
@@ -734,8 +799,15 @@ demsHeatmap <- function(
         genes <- genes[variable]
     }
     if (!nrow(mtx)) stop("No variable heatmap rows remain.", call. = FALSE)
+    region_labels <- if (!is.null(edgerOutput$samples) &&
+        !is.null(edgerOutput$samples$ident) &&
+        length(edgerOutput$samples$ident) == ncol(mtx)) {
+        edgerOutput$samples$ident
+    } else {
+        colnames(mtx)
+    }
     col_annot <- data.frame(
-        region = edgerOutput$samples$ident,
+        region = region_labels,
         row.names = colnames(mtx)
     )
     labels <- genes

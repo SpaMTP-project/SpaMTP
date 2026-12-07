@@ -4,12 +4,14 @@
 \alias{cardinalToSpatialExperiment}
 \title{Convert an aligned Cardinal experiment to SpatialExperiment}
 \usage{
-cardinalToSpatialExperiment(x, assayName = "counts", materialize = TRUE)
+cardinalToSpatialExperiment(x, assayName = NULL, materialize = TRUE)
 }
 \arguments{
 \item{x}{A Cardinal \code{MSImagingExperiment} with a shared feature axis.}
 
-\item{assayName}{Name of the assay in the returned object.}
+\item{assayName}{Name of the assay in the returned object. When \code{NULL}
+(default), restores the source assay name recorded by \code{\link[=asCardinal]{asCardinal()}} /
+\code{\link[=spatialExperimentToCardinal]{spatialExperimentToCardinal()}}, or \code{"counts"} for fresh Cardinal objects.}
 
 \item{materialize}{Whether a non-matrix Cardinal assay may be materialised.}
 }
@@ -28,4 +30,8 @@ spe <- spamtp_example$experiment
 msi <- spatialExperimentToCardinal(spe)
 converted <- cardinalToSpatialExperiment(msi)
 dim(converted)
+}
+\seealso{
+\code{\link[=asSpatialExperiment]{asSpatialExperiment()}}, \code{\link[=spatialExperimentToCardinal]{spatialExperimentToCardinal()}},
+\code{\link[=asCardinal]{asCardinal()}}
 }

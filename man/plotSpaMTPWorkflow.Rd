@@ -29,13 +29,12 @@ the analyses the workflow ran.
 }
 \examples{
 data(spamtp_example)
-spe <- spamtp_example$experiment
+spe <- spamtp_example$experiment[1:4, c(1:6, 13:18)]
 fit <- runSpaMTPWorkflow(spe,
     modalities = list(
-        main = list(type = "metabolomics", layer = "logcounts"),
-        transcriptome = list(type = "transcriptomics", layer = "logcounts")
+        main = list(type = "metabolomics", layer = "logcounts")
     ),
-    npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
+    npcs = 2, maxFeatures = 4, associationFeatures = 0, clusters = NULL,
     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 )
 figures <- plotSpaMTPWorkflow(fit)
@@ -43,5 +42,5 @@ figures
 plotSpaMTPWorkflow(fit, figures[1])
 }
 \seealso{
-\code{\link[=renderSpaMTPReport]{renderSpaMTPReport()}}
+\code{\link[=runSpaMTPWorkflow]{runSpaMTPWorkflow()}}, \code{\link[=renderSpaMTPReport]{renderSpaMTPReport()}}
 }

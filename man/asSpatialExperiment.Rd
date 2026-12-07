@@ -42,3 +42,7 @@ spe <- spamtp_example$experiment
 msi <- spatialExperimentToCardinal(spe)
 asSpatialExperiment(msi)
 }
+\seealso{
+\code{\link[=asCardinal]{asCardinal()}}, \code{\link[=cardinalToSpatialExperiment]{cardinalToSpatialExperiment()}},
+\code{\link[=seuratToSpatialExperiment]{seuratToSpatialExperiment()}}, \link{experimentAccess}
+}

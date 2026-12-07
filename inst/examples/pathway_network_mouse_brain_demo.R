@@ -46,7 +46,7 @@ mouseBrainNetworks <- function(object, database, outputDir,
         normalizationType = "LogNormalize", verbose = FALSE
     )
     SummarizedExperiment::assay(object, "workflow") <-
-        SummarizedExperiment::assay(object, "logcounts") / log(2)
+        SummarizedExperiment::assay(object, "logcounts")
 
     # Mouse genes are retained in altExp(), but are not mapped to human HGNC.
     # This demonstration tests compound sets, not mouse gene pathways.
@@ -166,10 +166,11 @@ runMouseBrainNetworkDemo <- function(nativeDir = NULL, databaseDir = NULL,
 
 mouseBrainNetworkMain <- function(args = commandArgs(trailingOnly = TRUE)) {
     if (!length(args) %in% c(3L, 4L)) {
-        stop(paste(
-            "Usage: Rscript pathway_network_mouse_brain_demo.R",
-            "NATIVE_1.1.0_DIR DB_3.0.7_DIR NEW_OUTPUT_DIR [REGION_COLUMN]"
-        ))
+        stop(
+            "Usage: Rscript pathway_network_mouse_brain_demo.R ",
+            "NATIVE_1.1.0_DIR DB_3.0.7_DIR NEW_OUTPUT_DIR [REGION_COLUMN]",
+            call. = FALSE
+        )
     }
     ident <- if (length(args) == 4L) args[4] else "RegionLoupe"
     runMouseBrainNetworkDemo(args[1], args[2], args[3], ident)

@@ -496,3 +496,114 @@ test_that("registered reactive matrices report SMILES target compatibility", {
     expect_true(all(tahs$matrix_target_status == "compatible-target"))
     expect_true(all(conventional$matrix_target_status == "not_reactive"))
 })
+
+test_that("queryMZAnnotationIndex warns when reusing an index built with a stale SMILES engine", {
+    db <- data.frame(
+        formula = "C3H6O3",
+        exactmass = 90.031694,
+        name = "lactic acid",
+        iso_smiles = "CC(O)C(=O)O",
+        stringsAsFactors = FALSE
+    )
+    idx <- buildMZAnnotationIndex(db, polarity = "negative", adducts = "M-H")
+    expect_identical(idx$smiles_engine_version, "2.2.0")
+    expect_no_warning(queryMZAnnotationIndex(idx$expected_mz, idx, ppm = 5))
+
+    stale_idx <- idx
+    stale_idx$smiles_engine_version <- "2.1.0"
+    expect_warning(
+        queryMZAnnotationIndex(stale_idx$expected_mz, stale_idx, ppm = 5),
+        "older SMILES engine \\(2\\.1\\.0; current engine is 2\\.2\\.0\\).*buildMZAnnotationIndex"
+    )
+
+    unver_idx <- idx
+    unver_idx$smiles_engine_version <- NA_character_
+    expect_warning(
+        annotateMZ(unver_idx$expected_mz, index = unver_idx, ppm = 5),
+        "older SMILES engine \\(unversioned; current engine is 2\\.2\\.0\\)"
+    )
+})
+
+test_that("MALDI matrix presets default to singly charged MALDI-plausible ions and downweight low-mass multicharged rules", {
+    dhb_default <- maldiMatrixRules("DHB", polarity = "positive")
+    dhb_complex <- maldiMatrixRules("DHB", polarity = "positive", includeComplex = TRUE)
+    expect_true(all(dhb_default$charge == 1L))
+    expect_false(any(abs(dhb_default$charge) >= 2L))
+    expect_false(any(grepl("ACN|CH3OH|IsoProp|DMSO|NH4|^2M", dhb_default$name)))
+    expect_true(all(c("M+H", "M+Na", "M+K", "M+H-H2O", "M+(DHB-H2O)+H") %in% dhb_default$name))
+    expect_equal(nrow(dhb_complex), 31L)
+
+    aa_default <- maldiMatrixRules("9-AA")
+    aa_complex <- maldiMatrixRules("9-AA", includeComplex = TRUE)
+    expect_true(all(aa_default$charge == -1L))
+    expect_setequal(aa_default$name, c("M-H", "M+Cl", "M-H2O-H"))
+    expect_false(any(grepl("FA-H|Hac-H|TFA-H|M-2H|M-3H", aa_default$name)))
+    expect_equal(nrow(aa_complex), 15L)
+
+    # Representative MALDI features including mz = 130.05041 (pipecolic acid vs Riddelliine N-oxide 3+)
+    # plus PC(34:1), SM(34:1), cholesterol [M+H-H2O]+, and dopamine
+    panel <- data.frame(
+        formula = c("C6H11NO2", "C18H25NO6", "C42H82NO8P", "C39H79N2O6P", "C27H46O"),
+        exactmass = c(129.0789786, 365.1681875, 759.577806, 702.567575, 386.354866),
+        name = c("Pipecolic acid", "Riddelliine N-oxide", "PC(34:1)", "SM(d34:1)", "Cholesterol"),
+        iso_smiles = c(
+            "O=C(O)C1CCCCN1",
+            "CC=C1CC2CC(O)(C(=O)OCC3=CCN4([O-])CCC(OC1=O)[C@]34H)C2(C)O",
+            "CCCCCCCCCCCCCCCC(=O)OCC(COP(=O)([O-])OCC[N+](C)(C)C)OC(=O)CCCCCCCC=CCCCCCCCC",
+            "CCCCCCCCCCCCC/C=C/[C@H](O)[C@H](COP(=O)([O-])OCC[N+](C)(C)C)NC(=O)CCCCCCCCCCCCCCC",
+            "CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C"
+        ),
+        stringsAsFactors = FALSE
+    )
+    # Fix Riddelliine N-oxide neutral exactmass so [M+2H+Na]3+ lands near 130.05041
+    m_const <- SpaMTP:::.spamtp_mass_constants()
+    panel$exactmass[2] <- 130.05041 * 3 - (2 * m_const$proton + m_const$sodium_ion)
+
+    dhb_idx <- buildMZAnnotationIndex(panel, maldiMatrix = "DHB", collapseIsomers = FALSE)
+    expect_true(all(dhb_idx$rules$charge == 1L))
+
+    obs_mzs <- c(
+        130.086255, # Pipecolic acid [M+H]+
+        130.050410, # Putative [M+2H+Na]3+ mass
+        798.541006, # [PC(34:1)+K]+
+        741.530775, # [SM(d34:1)+K]+
+        369.351579  # [Cholesterol+H-H2O]+
+    )
+    dhb_hits <- queryMZAnnotationIndex(obs_mzs, dhb_idx, ppm = 5)
+    expect_false(any(abs(dhb_hits$charge) >= 2L))
+    expect_false(any(grepl("ACN|NH4", dhb_hits$adduct)))
+    expect_equal(nrow(dhb_hits[dhb_hits$observed_mz == 130.050410, ]), 0L)
+    expect_true("PC(34:1)" %in% dhb_hits$metabolite_names[dhb_hits$adduct == "M+K"])
+    expect_true("SM(d34:1)" %in% dhb_hits$metabolite_names[dhb_hits$adduct == "M+K"])
+    expect_true("Cholesterol" %in% dhb_hits$metabolite_names[dhb_hits$adduct == "M+H-H2O"])
+
+    # Even with includeComplex = TRUE, low-mass 3+ ions are strongly downweighted (< 0.01)
+    dhb_all_idx <- buildMZAnnotationIndex(
+        panel, maldiMatrix = "DHB", includeComplex = TRUE,
+        collapseIsomers = FALSE, minStructureScore = 0
+    )
+    all_hits_130 <- queryMZAnnotationIndex(130.050410, dhb_all_idx, ppm = 5)
+    expect_true(all(all_hits_130$score[abs(all_hits_130$charge) == 3L] < 0.01))
+})
+
+test_that("buildMZAnnotationIndex warns instead of silently swallowing SpaMTPdb smiles_features errors", {
+    db <- data.frame(
+        ramp_id = "RAMP_C_000001",
+        mol_formula = "C3H6O3",
+        monoisotop_mass = 90.031694,
+        iso_smiles = "CC(O)C(=O)O",
+        stringsAsFactors = FALSE
+    )
+    attr(db, "spamtp_database") <- list(source = "spamtpdb", version = "3.0.7")
+    local_mocked_bindings(
+        .spamtp_db_resource = function(resource, ...) {
+            stop("Timed out acquiring SpaMTPdb cache lock")
+        },
+        .package = "SpaMTP"
+    )
+    expect_warning(
+        idx <- buildMZAnnotationIndex(db, adducts = "M-H", polarity = "negative"),
+        "Could not load precomputed SpaMTPdb smiles_features.*Timed out acquiring SpaMTPdb cache lock"
+    )
+    expect_s3_class(idx, "spamtp_mz_index")
+})

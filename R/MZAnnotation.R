@@ -31,6 +31,43 @@ subsetMZFeatures <- function(data, features, altExp = NULL) {
 }
 
 
+.store_mz_annotation <- function(object, key, store, legacy = NULL) {
+    stores <- .storedData(object, "modality_annotations")
+    if (is.list(stores) && key %in% names(stores)) {
+        stores[[key]] <- NULL
+        object <- .setStoredData(
+            object,
+            "modality_annotations",
+            if (length(stores)) stores else NULL
+        )
+    }
+    if (!identical(key, "main")) {
+        alt <- SingleCellExperiment::altExp(object, key)
+        alt <- .setStoredData(alt, "mz_annotation", store)
+        alt <- .setStoredData(alt, "db_3", legacy)
+        SingleCellExperiment::altExp(object, key) <- alt
+        return(object)
+    }
+    previous <- .storedData(object, "mz_annotation")
+    alternatives <- if (inherits(object, "SingleCellExperiment")) {
+        SingleCellExperiment::altExpNames(object)
+    } else {
+        character()
+    }
+    previous_assay <- if (is.list(previous)) previous$metadata$assay else NULL
+    if (!is.null(previous) && length(previous_assay) == 1L &&
+        !identical(previous_assay, "main") && previous_assay %in% alternatives) {
+        prev_alt <- SingleCellExperiment::altExp(object, previous_assay)
+        if (is.null(.storedData(prev_alt, "mz_annotation"))) {
+            prev_alt <- .setStoredData(prev_alt, "mz_annotation", previous)
+            SingleCellExperiment::altExp(object, previous_assay) <- prev_alt
+        }
+    }
+    object <- .setStoredData(object, "mz_annotation", store)
+    object <- .setStoredData(object, "db_3", legacy)
+    object
+}
+
 #' Filters the annotation list to only include the first n number of annotations
 #' per m/z
 #'
@@ -52,6 +89,143 @@ labels_to_show <- function(annotationColumn, n = 3) {
 }
 
 
+.resolve_ms1_assay <- function(experiment, assayName = NULL, altExp = NULL) {
+    available <- SummarizedExperiment::assayNames(experiment)
+    if (!is.null(assayName)) {
+        .validateAssayName(assayName, "assayName")
+        probe_mat <- if (assayName %in% available) {
+            SummarizedExperiment::assay(experiment, assayName)
+        } else {
+            NULL
+        }
+        if (.classifyAssayScale(probe_mat, assayName) %in% c("log", "scaled")) {
+            stop(
+                "ms1Spectrum summary mode cannot use log-transformed or scaled assay `",
+                assayName, "` because isotope ratios require linear intensities. ",
+                "Supply a linear intensity assay (e.g. counts, area, intensity) or ",
+                "pass a data.frame to `ms1Spectrum`.",
+                call. = FALSE
+            )
+        }
+        if (!assayName %in% available) {
+            stop(
+                "Assay `", assayName, "` was not found in `", altExp %||% "main",
+                "`. Available assays: ", paste(available, collapse = ", "), ".",
+                call. = FALSE
+            )
+        }
+        return(assayName)
+    }
+    preferred <- c("counts", "area", "area_baseline_corrected", "area_raw", "intensity")
+    matched <- intersect(preferred, available)
+    if (!length(matched)) {
+        matched <- available[vapply(available, function(nm) {
+            identical(
+                .classifyAssayScale(SummarizedExperiment::assay(experiment, nm), nm),
+                "linear"
+            )
+        }, logical(1))]
+    }
+    if (!length(matched)) {
+        stop(
+            "ms1Spectrum summary mode requires a linear intensity assay (",
+            paste(preferred, collapse = ", "),
+            "). Available assays: ", paste(available, collapse = ", "),
+            ". Supply `assayName` explicitly or pass a data.frame to `ms1Spectrum`.",
+            call. = FALSE
+        )
+    }
+    matched[[1L]]
+}
+
+.resolve_ms1_spectrum_arg <- function(
+    experiment,
+    mzValues,
+    ms1Spectrum = NULL,
+    assayName = NULL,
+    altExp = NULL,
+    verbose = TRUE
+) {
+    if (is.null(ms1Spectrum)) {
+        return(list(spectrum = NULL, metadata = NULL))
+    }
+    if (is.character(ms1Spectrum) && length(ms1Spectrum) == 1L &&
+        is.null(dim(ms1Spectrum))) {
+        mode <- match.arg(
+            tolower(trimws(ms1Spectrum)),
+            c("none", "auto", "mean", "sum", "median")
+        )
+        if (identical(mode, "none")) {
+            return(list(spectrum = NULL, metadata = NULL))
+        }
+        agg <- if (identical(mode, "auto")) "mean" else mode
+        resolved_assay <- .resolve_ms1_assay(
+            experiment,
+            assayName = assayName,
+            altExp = altExp
+        )
+        mat <- SummarizedExperiment::assay(experiment, resolved_assay)
+        intensities <- switch(
+            agg,
+            mean = as.numeric(DelayedArray::rowMeans(mat, na.rm = TRUE)),
+            sum = as.numeric(DelayedArray::rowSums(mat, na.rm = TRUE)),
+            median = if (.isDelayed(mat)) {
+                unlist(
+                    DelayedArray::blockApply(
+                        mat,
+                        function(block) {
+                            MatrixGenerics::rowMedians(
+                                as.matrix(block),
+                                na.rm = TRUE
+                            )
+                        },
+                        grid = DelayedArray::rowAutoGrid(mat)
+                    ),
+                    use.names = FALSE
+                )
+            } else {
+                as.numeric(MatrixGenerics::rowMedians(
+                    if (inherits(mat, "sparseMatrix")) as.matrix(mat) else mat,
+                    na.rm = TRUE
+                ))
+            }
+        )
+        spectrum <- data.frame(
+            mz = as.numeric(mzValues),
+            intensity = intensities,
+            stringsAsFactors = FALSE
+        )
+        keep <- is.finite(spectrum$mz) & spectrum$mz > 0 &
+            is.finite(spectrum$intensity) & spectrum$intensity > 0
+        spectrum <- spectrum[keep, , drop = FALSE]
+        if (!nrow(spectrum)) {
+            warning(
+                "No positive finite peaks were found in assay `", resolved_assay,
+                "` for ms1Spectrum = '", ms1Spectrum,
+                "'; continuing without MS1 spectrum context.",
+                call. = FALSE
+            )
+            return(list(spectrum = NULL, metadata = NULL))
+        }
+        verbose_message(
+            paste0(
+                "Derived MS1 context spectrum (", agg, " of assay '",
+                resolved_assay, "', ", nrow(spectrum), " positive peaks) ... "
+            ),
+            verbose = verbose
+        )
+        return(list(
+            spectrum = spectrum,
+            metadata = list(
+                mode = agg,
+                assay = resolved_assay,
+                n_peaks = nrow(spectrum)
+            )
+        ))
+    }
+    list(spectrum = ms1Spectrum, metadata = list(mode = "user-supplied"))
+}
+
 #' Annotate m/z features in a SpatialExperiment
 #'
 #' This function assigns each valid m/z peak with one/multiple metabolite names
@@ -62,9 +236,14 @@ labels_to_show <- function(annotationColumn, n = 3) {
 #'
 #' @param data Bioconductor experiment containing m/z values for annotation.
 #' @param db Reference metabolite dataset in the form of a data.frame. When
-#'   `NULL`, the versioned SpaMTPdb `chem_props` table is used, unless a
-#'   pre-built `index` is supplied through `...`. Versioned resources are loaded
-#'   from SpaMTPdb and may be staged locally for offline use.
+#'   `NULL`, the versioned SpaMTPdb `chem_props` table is used unless a
+#'   pre-built `index` is supplied. Versioned resources are loaded from
+#'   SpaMTPdb and may be staged locally for offline use.
+#' @param index Optional pre-built `spamtp_mz_index` from
+#'   [buildMZAnnotationIndex()]. When `NULL` (default), SpaMTP builds an index
+#'   from `db` and caches it for the current R session. `adducts` can restrict
+#'   the index's rule space; omit `db`, `rules` and `BPPARAM` when reusing an
+#'   index.
 #' @param altExp Primary (`NULL` or `"main"`) or alternative experiment
 #'   containing the m/z counts being annotated. Defaults to `NULL`. See
 #'   [experimentAccess].
@@ -89,9 +268,9 @@ labels_to_show <- function(annotationColumn, n = 3) {
 #'   m/z values that received at least one annotation (default = FALSE,
 #'   preserving all measured features).
 #' @param saveIntermediate Boolean indicating whether to store the scored
-#'   annotation result and its pipeline/RaMP provenance in
-#'   `S4Vectors::metadata(data)$mz_annotation`. A compatibility copy
-#'   is retained under the `db_3` key (default = TRUE).
+#'   annotation result and its pipeline/RaMP provenance once in
+#'   `S4Vectors::metadata(data)$mz_annotation` (or in the selected alternative
+#'   experiment's metadata when `altExp` names an `altExp`) (default = TRUE).
 #' @param minScore Minimum annotation score retained in the stored candidate
 #'   table. The default `0` applies no post-query score filter (though default
 #'   index-time structural pruning via `minStructureScore = 0.05`,
@@ -108,10 +287,21 @@ labels_to_show <- function(annotationColumn, n = 3) {
 #' @param databaseSource Database source used when `db = NULL`; see
 #'   [loadSpaMTPDatabase()].
 #' @param databaseLocalDir Optional staged SpaMTPdb resource directory.
+#' @param offline Logical; if `TRUE`, use only staged local files or a verified
+#'   local `BiocFileCache` when `db = NULL` (default = `FALSE`).
+#' @param ms1Spectrum Optional contextual MS1 spectrum used for isotope and
+#'   adduct-network scoring. Supply `NULL` or `"none"` (default) to disable,
+#'   a summary shorthand (`"auto"`/`"mean"`, `"sum"`, or `"median"`) to derive
+#'   a per-feature spectrum directly from `data`, a numeric vector of m/z
+#'   values, or a data frame with `mz` and `intensity` columns.
+#' @param assayName Optional linear-intensity assay in the selected experiment
+#'   used when `ms1Spectrum` is `"auto"`, `"mean"`, `"sum"`, or `"median"`.
+#'   When `NULL` (default), selects the first available assay from
+#'   `c("counts", "area", "area_baseline_corrected", "area_raw", "intensity")`.
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param ... Additional indexed annotation/scoring arguments passed to
-#'   `annotateTable()`, such as `index`, `rules`, `ms1Spectrum`,
-#'   `inferStructure`, `structureBackend`, `BPPARAM`, or
-#'   `minStructureScore`.
+#'   `annotateTable()`, such as `rules`, `inferStructure`, `structureBackend`,
+#'   `BPPARAM`, `minStructureScore`, or `includeComplex`.
 #'
 #' @returns A Bioconductor experiment with m/z values annotated. These
 #'   annotations are stored in the selected experiment's rowData().
@@ -132,6 +322,7 @@ labels_to_show <- function(annotationColumn, n = 3) {
 annotateSM <- function(
     data,
     db = NULL,
+    index = NULL,
     altExp = NULL,
     rawMzColumn = "raw_mz",
     ppm = 5,
@@ -146,6 +337,9 @@ annotateSM <- function(
     databaseVersion = "latest",
     databaseSource = c("auto", "spamtpdb"),
     databaseLocalDir = NULL,
+    offline = FALSE,
+    ms1Spectrum = NULL,
+    assayName = NULL,
     ...
 ) {
     experiment <- .experimentForAssay(data, altExp)
@@ -155,8 +349,10 @@ annotateSM <- function(
             call. = FALSE)
     }
 
-    annotation_args <- list(...)
-    supplied_index <- annotation_args$index
+    supplied_index <- index
+    if (!is.null(supplied_index) && !inherits(supplied_index, "spamtp_mz_index")) {
+        stop("index must be created by buildMZAnnotationIndex().", call. = FALSE)
+    }
     polarity <- if (is.null(polarity) &&
         inherits(supplied_index, "spamtp_mz_index")) {
         supplied_index$polarity
@@ -176,7 +372,8 @@ annotateSM <- function(
             "chem_props",
             version = databaseVersion,
             source = match.arg(databaseSource),
-            localDir = databaseLocalDir
+            localDir = databaseLocalDir,
+            offline = offline
         )
         verbose_message(
             messageText = paste0(
@@ -197,10 +394,22 @@ annotateSM <- function(
         initialize = TRUE
     )
     mzValues <- featureMetadata[[rawMzColumn]]
+    resolved_mz_source <- rawMzColumn
     if (is.null(mzValues)) {
         if (!missing(rawMzColumn)) {
             stop("Feature metadata column '", rawMzColumn, "' is absent from experiment '", altExp %||% "main", "'.",
                 call. = FALSE)
+        }
+        fd_df <- as.data.frame(featureMetadata)
+        resolved_mz_source <- "rownames"
+        for (cand_col in c("mz", "raw_mz")) {
+            if (cand_col %in% colnames(fd_df)) {
+                cand_vals <- .parseNumeric(fd_df[[cand_col]])
+                if (length(cand_vals) && all(is.finite(cand_vals))) {
+                    resolved_mz_source <- cand_col
+                    break
+                }
+            }
         }
         mzValues <- .massValues(featureMetadata, rownames(experiment))
     }
@@ -212,6 +421,14 @@ annotateSM <- function(
         )
     }
     mz_df <- data.frame(row_id = seq_along(mzValues), mz = mzValues)
+    ms1_resolved <- .resolve_ms1_spectrum_arg(
+        experiment = experiment,
+        mzValues = mzValues,
+        ms1Spectrum = ms1Spectrum,
+        assayName = assayName,
+        altExp = altExp,
+        verbose = verbose
+    )
 
     db_3 <- annotateTable(
         mzDf = mz_df,
@@ -220,10 +437,16 @@ annotateSM <- function(
         adducts = adducts,
         polarity = polarity,
         verbose = verbose,
+        index = supplied_index,
+        ms1Spectrum = ms1_resolved$spectrum,
         minScore = minScore,
         maldiMatrix = maldiMatrix,
+        offline = offline,
         ...
     )
+    active_adducts <- attr(db_3, "active_adducts", exact = TRUE)
+    attr(db_3, "active_adducts") <- NULL
+    attr(db_3, "active_maldi_matrix") <- NULL
     # Keep identity separate from the display name, which users may rename.
     db_3$feature <- rownames(experiment)[db_3$id]
     db_3$feature_id <- featureMetadata$.spamtp_feature_id[db_3$id]
@@ -231,34 +454,23 @@ annotateSM <- function(
     if (saveIntermediate) {
         alternatives <- if (inherits(data, "SingleCellExperiment")) SingleCellExperiment::altExpNames(data) else character()
         key <- if (!is.null(altExp) && length(altExp) && altExp %in% alternatives) altExp else "main"
-        stores <- .storedData(data, "modality_annotations") %||% list()
-        previous <- .storedData(data, "mz_annotation")
-        previous_legacy <- .storedData(data, "db_3")
-        if (!is.null(previous) || !is.null(previous_legacy)) {
-            previous_assay <- previous$metadata$assay %||% "main"
-            previous_key <- if (previous_assay %in% alternatives) previous_assay else "main"
-            stores[[previous_key]] <- list(mz_annotation = previous, db_3 = previous_legacy)
-        }
-        data <- .setStoredData(data, "mz_annotation", .annotation_store(
+        store <- .annotation_store(
             db_3,
             metadata = list(
                 assay = key,
-                raw_mz_column = rawMzColumn,
+                raw_mz_column = resolved_mz_source,
                 polarity = polarity,
                 maldi_matrix = resolved_matrix,
                 ppm = ppm,
                 min_score = minScore,
+                ms1_spectrum = ms1_resolved$metadata,
                 ramp_version = .annotation_ramp_version(supplied_index %||% db),
-                adducts = if (is.null(adducts)) {
-                    if (inherits(supplied_index, "spamtp_mz_index")) {
-                        "complete pre-built index rule space"
-                    } else if (is.null(maldiMatrix)) {
-                        "all validated general rules"
-                    } else {
-                        "automatically selected from MALDI matrix profile"
-                    }
+                adducts = if (!is.null(active_adducts)) {
+                    sort(unique(as.character(active_adducts)))
+                } else if (!is.null(adducts)) {
+                    sort(unique(.normalise_adduct_name(adducts)))
                 } else {
-                    adducts
+                    character()
                 },
                 database = if (default_ramp) {
                     .spamtp_db_label(db)
@@ -268,15 +480,8 @@ annotateSM <- function(
                     "user-supplied database"
                 }
             )
-        ))
-        # Keep the historical location for packages and serialized objects that
-        # still inspect it directly. New pathway code reads mz_annotation first.
-        data <- .setStoredData(data, "db_3", db_3)
-        stores[[key]] <- list(
-            mz_annotation = .storedData(data, "mz_annotation"),
-            db_3 = db_3
         )
-        data <- .setStoredData(data, "modality_annotations", stores)
+        data <- .store_mz_annotation(data, key, store)
     }
 
     if (!(is.null(filepath))) {
@@ -293,22 +498,60 @@ annotateSM <- function(
         verbose = verbose
     )
 
-    result_df <- db_3 %>%
-        dplyr::group_by(.data$feature_id) %>%
-        dplyr::summarise(
-            all_IsomerNames = paste(.data$metabolite_names, collapse = "; "),
-            all_Isomers = paste(.data$metabolite_ids, collapse = "; "),
-            all_Isomers_IDs = paste(.data$isomer_ids, collapse = "; "),
-            all_Adducts = paste(unique(.data$adduct), collapse = "; "),
-            all_Formulas = paste(unique(.data$formula), collapse = "; "),
-            all_Errors = paste(round(.data$ppm_error, 4), collapse = "; "),
-            all_Scores = paste(round(.data$score, 4), collapse = "; "),
-            all_Ramp_IDs = paste(
-                unique(.data$ramp_ids[!is.na(.data$ramp_ids)]),
-                collapse = "; "
-            )
+    summary_cols <- c(
+        "all_IsomerNames", "all_Isomers", "all_Isomers_IDs",
+        "all_Adducts", "all_Formulas", "all_Errors",
+        "all_Scores", "all_Ramp_IDs"
+    )
+    if (!nrow(db_3)) {
+        result_df <- stats::setNames(
+            as.data.frame(
+                replicate(length(summary_cols) + 1L, character(), simplify = FALSE),
+                stringsAsFactors = FALSE
+            ),
+            c("feature_id", summary_cols)
         )
-    result_df <- data.frame(result_df)
+    } else {
+        grp_rows <- split(seq_len(nrow(db_3)), db_3$feature_id)
+        collapse_col <- function(vals) {
+            vapply(
+                grp_rows,
+                function(idx) paste(vals[idx], collapse = "; "),
+                character(1),
+                USE.NAMES = FALSE
+            )
+        }
+        collapse_ucol <- function(vals) {
+            vapply(
+                grp_rows,
+                function(idx) paste(unique(vals[idx]), collapse = "; "),
+                character(1),
+                USE.NAMES = FALSE
+            )
+        }
+        err_round <- as.character(round(db_3$ppm_error, 4))
+        scr_round <- as.character(round(db_3$score, 4))
+        result_df <- data.frame(
+            feature_id = names(grp_rows),
+            all_IsomerNames = collapse_col(db_3$metabolite_names),
+            all_Isomers = collapse_col(db_3$metabolite_ids),
+            all_Isomers_IDs = collapse_col(db_3$isomer_ids),
+            all_Adducts = collapse_ucol(db_3$adduct),
+            all_Formulas = collapse_ucol(db_3$formula),
+            all_Errors = collapse_col(err_round),
+            all_Scores = collapse_col(scr_round),
+            all_Ramp_IDs = vapply(
+                grp_rows,
+                function(idx) {
+                    r <- db_3$ramp_ids[idx]
+                    paste(unique(r[!is.na(r)]), collapse = "; ")
+                },
+                character(1),
+                USE.NAMES = FALSE
+            ),
+            stringsAsFactors = FALSE
+        )
+    }
     matched <- match(featureMetadata$.spamtp_feature_id, result_df$feature_id)
     updates <- list(mz_names = rownames(experiment))
     if (preserve_ids) {
@@ -349,10 +592,12 @@ annotateTable <- function(
     databaseVersion = "latest",
     databaseSource = c("auto", "spamtpdb"),
     databaseLocalDir = NULL,
+    offline = FALSE,
     inferStructure = c("auto", "never", "always"),
     structureBackend = c("auto", "native"),
     BPPARAM = BiocParallel::SerialParam(),
-    minStructureScore = 0.05
+    minStructureScore = 0.05,
+    includeComplex = NULL
 ) {
     if (!.isTabular(mzDf) || !all(c("row_id", "mz") %in% names(mzDf))) {
         stop("mzDf must be a data.frame or S4Vectors::DataFrame containing row_id and mz columns.")
@@ -377,20 +622,19 @@ annotateTable <- function(
                 "chem_props",
                 version = databaseVersion,
                 source = match.arg(databaseSource),
-                localDir = databaseLocalDir
+                localDir = databaseLocalDir,
+                offline = offline
             )
         }
-        verbose_message(
-            messageText = "Building sorted adduct candidate index ... ",
-            verbose = verbose
-        )
-        index <- buildMZAnnotationIndex(
+        index <- .get_or_build_mz_index(
             db = db, polarity = polarity, adducts = adducts, rules = rules,
             maldiMatrix = maldiMatrix, inferStructure = inferStructure,
             structureBackend = structureBackend,
             BPPARAM = BPPARAM,
-            minStructureScore = minStructureScore
-        )
+            minStructureScore = minStructureScore,
+            includeComplex = includeComplex,
+            verbose = verbose
+        )$index
     } else if (!inherits(index, "spamtp_mz_index")) {
         stop("index must be created by buildMZAnnotationIndex().")
     } else if (!identical(index$polarity, polarity)) {
@@ -403,8 +647,10 @@ annotateTable <- function(
             inferStructure = if (!missing(inferStructure)) match.arg(inferStructure),
             structureBackend = if (!missing(structureBackend)) match.arg(structureBackend),
             minStructureScore = if (!missing(minStructureScore)) minStructureScore,
+            includeComplex = if (!missing(includeComplex)) includeComplex,
             suppliedBpparam = !missing(BPPARAM))
     }
+    active_adducts <- sort(unique(as.character(index$rules$name)))
 
     verbose_message(
         messageText = paste0(
@@ -453,7 +699,10 @@ annotateTable <- function(
         )
     }
     if (!nrow(candidates)) {
-        return(empty_result())
+        out_empty <- empty_result()
+        attr(out_empty, "active_adducts") <- active_adducts
+        attr(out_empty, "active_maldi_matrix") <- index$maldi_matrix
+        return(out_empty)
     }
 
     row_map <- data.frame(id = mzDf$row_id, observed_mz = mzDf$mz)
@@ -464,31 +713,47 @@ annotateTable <- function(
     )
     matched <- matched[order(matched$id, matched$.candidate_order), , drop = FALSE]
 
-    standardise_ids <- function(value) {
-        if (length(value) != 1 || is.na(value) || !nzchar(value)) {
-            return("")
-        }
-        ids <- trimws(strsplit(value, ";", fixed = TRUE)[[1]])
-        ids <- ids[nzchar(ids)]
-        ids <- vapply(ids, function(id) {
-            if (grepl("^hmdb:", id, ignore.case = TRUE)) {
-                paste0("hmdb:", sub("^[^:]+:", "", id))
-            } else if (grepl("^CHEBI:", id, ignore.case = TRUE)) {
-                paste0("chebi:", sub("^[^:]+:", "", id))
-            } else if (grepl("^LIPIDMAPS:", id, ignore.case = TRUE)) {
-                paste0("LIPIDMAPS:", sub("^[^:]+:", "", id))
-            } else if (grepl("^HMDB", id, ignore.case = TRUE)) {
-                paste0("hmdb:", id)
-            } else if (grepl("^LM", id)) {
-                paste0("LIPIDMAPS:", id)
-            } else {
-                id
-            }
+    standardise_id_vec <- function(values) {
+        n_v <- length(values)
+        if (!n_v) return(character())
+        out_v <- character(n_v)
+        ok <- !is.na(values) & nzchar(values)
+        if (!any(ok)) return(out_v)
+        parts <- strsplit(values[ok], ";", fixed = TRUE)
+        lens <- lengths(parts)
+        raw_toks <- trimws(unlist(parts, use.names = FALSE))
+        u_toks <- unique(raw_toks[nzchar(raw_toks)])
+        if (!length(u_toks)) return(out_v)
+        norm_u <- u_toks
+        m_hmdb_p <- grepl("^hmdb:", norm_u, ignore.case = TRUE)
+        norm_u[m_hmdb_p] <- paste0("hmdb:", sub("^[^:]+:", "", norm_u[m_hmdb_p]))
+        rem <- !m_hmdb_p
+        m_chebi <- rem & grepl("^CHEBI:", norm_u, ignore.case = TRUE)
+        norm_u[m_chebi] <- paste0("chebi:", sub("^[^:]+:", "", norm_u[m_chebi]))
+        rem <- rem & !m_chebi
+        m_lm_p <- rem & grepl("^LIPIDMAPS:", norm_u, ignore.case = TRUE)
+        norm_u[m_lm_p] <- paste0("LIPIDMAPS:", sub("^[^:]+:", "", norm_u[m_lm_p]))
+        rem <- rem & !m_lm_p
+        m_hmdb <- rem & grepl("^HMDB", norm_u, ignore.case = TRUE)
+        norm_u[m_hmdb] <- paste0("hmdb:", norm_u[m_hmdb])
+        rem <- rem & !m_hmdb
+        m_lm <- rem & grepl("^LM", norm_u)
+        norm_u[m_lm] <- paste0("LIPIDMAPS:", norm_u[m_lm])
+        tok_idx <- match(raw_toks, u_toks)
+        mapped_flat <- ifelse(is.na(tok_idx), "", norm_u[tok_idx])
+        offsets <- c(0L, cumsum(lens))
+        out_v[ok] <- vapply(seq_along(parts), function(k) {
+            if (lens[[k]] == 0L) return("")
+            seg <- mapped_flat[seq.int(offsets[[k]] + 1L, offsets[[k + 1L]])]
+            seg <- seg[nzchar(seg)]
+            paste(unique(seg), collapse = "; ")
         }, character(1))
-        paste(unique(ids), collapse = "; ")
+        out_v
     }
 
-    data.frame(
+    unique_mids <- unique(matched$metabolite_ids)
+    mapped_mids <- standardise_id_vec(unique_mids)
+    out_df <- data.frame(
         id = matched$id,
         match = TRUE,
         observed_mz = matched$observed_mz,
@@ -527,17 +792,16 @@ annotateTable <- function(
         formula_status = matched$formula_status,
         neutral_mass = matched$neutral_mass,
         metabolite_ids = matched$metabolite_ids,
-        isomer_ids = vapply(
-            matched$metabolite_ids,
-            standardise_ids,
-            character(1)
-        ),
+        isomer_ids = mapped_mids[match(matched$metabolite_ids, unique_mids)],
         inchikeys = matched$inchikeys,
         metabolite_names = matched$metabolite_names,
         ramp_ids = matched$ramp_ids,
         row.names = NULL,
         stringsAsFactors = FALSE
     )
+    attr(out_df, "active_adducts") <- active_adducts
+    attr(out_df, "active_maldi_matrix") <- index$maldi_matrix
+    out_df
 }
 
 
@@ -1310,32 +1574,19 @@ addFMP10Annotations <- function(
     db_3$feature_id <- featureMetadata$.spamtp_feature_id[matches$feature_row]
     db_3$observed_mz <- masses[matches$feature_row]
 
-    # Preserve the historical table, but also map source identifiers onto the
-    # current RaMP compound graph and store scored, versioned candidates for all
-    # new pathway/network functions.
+    # Store scored RaMP-mapped candidates once per modality without duplicating
+    # across modality_annotations. Retain the compact raw FMP10 panel match in
+    # db_3 for callers inspecting panel-specific columns.
     alternatives <- if (inherits(obj, "SingleCellExperiment")) {
         SingleCellExperiment::altExpNames(obj)
     } else character()
     key <- if (!is.null(altExp) && length(altExp) && altExp %in% alternatives) altExp else "main"
-    stores <- .storedData(obj, "modality_annotations") %||% list()
-    previous <- .storedData(obj, "mz_annotation")
-    previous_legacy <- .storedData(obj, "db_3")
-    previous_assay <- previous$metadata$assay %||% "main"
-    previous_key <- if (previous_assay %in% alternatives) {
-        previous_assay
-    } else "main"
-    if (!is.null(previous) || !is.null(previous_legacy)) {
-        stores[[previous_key]] <- list(
-            mz_annotation = previous, db_3 = previous_legacy
-        )
-    }
-    obj <- .setStoredData(obj, "db_3", db_3)
     current_annotations <- .fmp10_current_annotations(
         db_3,
         massThreshold = massThreshold,
         chemicalProperties = chem_props
     )
-    obj <- .setStoredData(obj, "mz_annotation", .annotation_store(
+    store <- .annotation_store(
         current_annotations,
         metadata = list(
             engine = "curated-fmp10-v2",
@@ -1347,11 +1598,8 @@ addFMP10Annotations <- function(
             ),
             mapped_candidates = sum(nzchar(current_annotations$ramp_ids))
         )
-    ))
-    stores[[key]] <- list(
-        mz_annotation = .storedData(obj, "mz_annotation"), db_3 = db_3
     )
-    obj <- .setStoredData(obj, "modality_annotations", stores)
+    obj <- .store_mz_annotation(obj, key, store, legacy = db_3)
 
     annotation_summary <- current_annotations %>%
         dplyr::group_by(.data$feature_id) %>%
@@ -1528,9 +1776,10 @@ addFMP10Annotations <- function(
 #'
 #' @param mzs Vector containing m/z values for annotation.
 #' @param db Reference metabolite dataset in the form of a data.frame. SpaMTP
-#'   loads versioned reference resources through SpaMTPdb when `db = NULL`.
-#'   Supply a data.frame for a custom reference, or a pre-built `index`
-#'   through `...`.
+#'   loads versioned reference resources through SpaMTPdb when `db = NULL` and
+#'   `index = NULL`.
+#' @param index Optional pre-built `spamtp_mz_index` from
+#'   [buildMZAnnotationIndex()].
 #' @param ppm Mass tolerance in ppm (default 5). Set to zero
 #'   for exact numerical matches.
 #' @param adducts Optional adduct names/notations; see `adductRules()`. If
@@ -1546,8 +1795,10 @@ addFMP10Annotations <- function(
 #' @param databaseSource Database source used when `db = NULL`; see
 #'   [loadSpaMTPDatabase()].
 #' @param databaseLocalDir Optional staged SpaMTPdb resource directory.
+#' @param offline Logical; if `TRUE`, use only staged local files or a verified
+#'   local `BiocFileCache` when `db = NULL` (default = `FALSE`).
 #' @param ... Additional indexed annotation/scoring arguments passed to
-#'   `annotateTable()`, such as `index`, `rules`, or `ms1Spectrum`.
+#'   `annotateTable()`, such as `rules`, `ms1Spectrum`, or `includeComplex`.
 #'
 #' @returns A data.frame containing all successfully annotated m/z values, with
 #'   their corresponding annotation.
@@ -1560,12 +1811,13 @@ addFMP10Annotations <- function(
 #'     adducts = "M+H", ppm = 5, verbose = FALSE
 #' )
 annotateBigData <- function(
-    mzs, db = NULL, ppm = 5, adducts = NULL,
+    mzs, db = NULL, index = NULL, ppm = 5, adducts = NULL,
     polarity = NULL,
     verbose = TRUE, maldiMatrix = NULL,
     databaseVersion = "latest",
     databaseSource = c("auto", "spamtpdb"),
-    databaseLocalDir = NULL, ...
+    databaseLocalDir = NULL,
+    offline = FALSE, ...
 ) {
     mz_df <- data.frame(mz = unique(mzs))
     mz_df$row_id <- seq_along(mz_df[["mz"]])
@@ -1573,11 +1825,11 @@ annotateBigData <- function(
 
     annotations <- annotateTable(
         mz_df,
-        db = db, ppm = ppm, adducts = adducts,
+        db = db, index = index, ppm = ppm, adducts = adducts,
         polarity = polarity, verbose = verbose,
         maldiMatrix = maldiMatrix, databaseVersion = databaseVersion,
         databaseSource = match.arg(databaseSource),
-        databaseLocalDir = databaseLocalDir, ...
+        databaseLocalDir = databaseLocalDir, offline = offline, ...
     )
 
     result_df <- annotations %>%

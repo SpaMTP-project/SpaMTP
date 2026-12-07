@@ -22,7 +22,10 @@ spatialMZPlot(
   imageAlpha = 1,
   stroke = 0.25,
   interactive = FALSE,
-  information = NULL
+  information = NULL,
+  ppm = 50,
+  cols = c("lightgrey", "firebrick1"),
+  ...
 )
 }
 \arguments{
@@ -63,6 +66,15 @@ quantile strings such as "q10". NA uses the observed range.}
 \item{interactive}{Return Plotly widgets rather than static plots.}
 
 \item{information}{Deprecated Seurat hover data; non-NULL is unsupported.}
+
+\item{ppm}{Maximum relative mass error in parts per million for numeric
+\code{mzs} lookups when \code{plusminus} is \code{NULL} (default = \code{50}; use \code{Inf} for
+unbounded lookup). Passed to \code{\link[=findNearestMZ]{findNearestMZ()}}.}
+
+\item{cols}{Gradient colours (default \code{c("lightgrey", "firebrick1")}).}
+
+\item{...}{Optional plotting aliases (\code{colours} for \code{cols}, \code{pointSize} or
+\code{size} for \code{ptSizeFactor}).}
 }
 \value{
 A ggplot or Plotly widget; a list when combine=FALSE.
@@ -76,4 +88,8 @@ all samples are plotted without an image.
 data(spamtp_example)
 spe <- spamtp_example$experiment
 spatialMZPlot(spe, c("ion1", "ion3"))
+}
+\seealso{
+\code{\link[=imageMZPlot]{imageMZPlot()}}, \code{\link[=plotSpatialFeature]{plotSpatialFeature()}},
+\code{\link[=spatialMZAnnotationPlot]{spatialMZAnnotationPlot()}}, \code{\link[=addSpatialImage]{addSpatialImage()}}
 }

@@ -59,6 +59,8 @@
     representations <- list()
     graph_names <- list()
     graph <- NULL
+    wf_assay <- result$settings$workflow_assay %||% "workflow"
+    integrated_name <- result$settings$integrated_name %||% "integrated"
     for (name in names(result$analysis)) {
         p <- result$analysis[[name]]$pca
         if (!identical(p$status, "completed")) next
@@ -71,7 +73,8 @@
             small <- .wf_modality_spatial(
                 object,
                 result$settings$assay_names[[name]],
-                p$features
+                p$features,
+                assayName = wf_assay
             )
             small <- scaleSMData(small, assayName = "workflow")
             small <- runSpatialGraphPCA(small,
@@ -102,20 +105,29 @@
     }
     if (!is.null(result$joint)) {
         representations[["Joint / PCA"]] <- list(
-            embedding = result$joint$embedding, modality = "Joint", method = "PCA", reduction = "integrated"
+            embedding = result$joint$embedding, modality = "Joint", method = "PCA", reduction = integrated_name
         )
     }
     if (length(graph_names) >= 2L && length(graph_names) == length(result$analysis)) {
-        previous <- SingleCellExperiment::reducedDim(object, "integrated")
+        had_integrated <- "integrated" %in% SingleCellExperiment::reducedDimNames(object)
+        previous <- if (had_integrated) {
+            SingleCellExperiment::reducedDim(object, "integrated")
+        } else {
+            NULL
+        }
         object <- multiOmicIntegration(object,
             modalities = unname(result$settings$assay_names),
             reductionList = unname(graph_names), dimsList = lapply(graph_names, function(n) {
                 seq_len(ncol(SingleCellExperiment::reducedDim(object, n)))
-            }), returnIntermediate = TRUE
+            }), returnIntermediate = FALSE
         )
         z <- SingleCellExperiment::reducedDim(object, "integrated")
         SingleCellExperiment::reducedDim(object, "workflow_joint_spatial") <- z
-        SingleCellExperiment::reducedDim(object, "integrated") <- previous
+        if (had_integrated) {
+            SingleCellExperiment::reducedDim(object, "integrated") <- previous
+        } else {
+            SingleCellExperiment::reducedDim(object, "integrated") <- NULL
+        }
         representations[["Joint / Graph PCA"]] <- list(
             embedding = z, modality = "Joint",
             method = "Graph PCA", reduction = "workflow_joint_spatial"
@@ -221,7 +233,7 @@
         result$joint$embedding <- representations[[primary]]$embedding
         result$joint$display <- representations[[primary]]$display
         result$joint$method <- "multiOmicIntegration of full-observation, feature-matched graph PCA embeddings; equal modality weights"
-        SingleCellExperiment::reducedDim(object, "integrated") <- result$joint$embedding
+        SingleCellExperiment::reducedDim(object, integrated_name) <- result$joint$embedding
     }
     result$object <- object
     result$structure <- list(

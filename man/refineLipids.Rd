@@ -6,40 +6,52 @@
 \usage{
 refineLipids(
   data,
-  annotationColumn = "annotations",
-  database = "HMDB",
-  lipidInfo = "simple",
-  verbose = TRUE
+  annotationColumn = "all_IsomerNames",
+  grammar = NULL,
+  lipidInfo = c("simple", "all"),
+  overwrite = FALSE,
+  verbose = TRUE,
+  ...
 )
 }
 \arguments{
-\item{data}{data.frame containing a column with lipid annotations}
+\item{data}{A \code{data.frame}, \code{data.table}, or \code{S4Vectors::DataFrame}
+containing a column with lipid annotations.}
 
 \item{annotationColumn}{Character string matching the column name containing
-the lipid annotations in the provided df (default = "annotations").}
+the lipid annotations in \code{data} (default = \code{"all_IsomerNames"}).}
 
-\item{database}{Character string defining the database matching the lipid
-annotations. Possible entries include
-c('Shorthand2020','Goslin','FattyAcids','LipidMaps','SwissLipids','HMDB')
-(default = "HMDB").}
+\item{grammar}{Optional character string restricting parsing to a single
+\code{rgoslin} grammar (see \code{\link[rgoslin:listAvailableGrammars]{rgoslin::listAvailableGrammars()}}). The default
+\code{NULL} tries all available grammars automatically.}
 
-\item{lipidInfo}{Character string defining what level of information to return for each lipid. Options are either "all" or "simple". "Simple" returns a smaller, simplified list of annotations for each lipid. Please visit https://bioconductor.org/packages/release/bioc/vignettes/rgoslin/inst/doc/introduction.html to see all possible outputs (default = "simple")).}
+\item{lipidInfo}{Character string defining what level of information to
+return for each lipid: \code{"simple"} (default) returns \code{Lipid.Maps.Category},
+\code{Lipid.Maps.Main.Class}, \code{Species.Name}, and \code{Species.Name.Simple};
+\code{"all"} returns all columns produced by \code{\link[rgoslin:parseLipidNames]{rgoslin::parseLipidNames()}} plus
+\code{Species.Name.Simple}.}
 
-\item{verbose}{Logical; show a progress bar (default = TRUE).}
+\item{overwrite}{Logical; replace existing output columns in \code{data} if they
+are already present (default = \code{FALSE}).}
+
+\item{verbose}{Logical; allow parser diagnostic messages (default = \code{TRUE}).}
+
+\item{...}{Unused; included to emit migration hints for deprecated argument
+names.}
 }
 \value{
-Data.frame containing additional columns with simplified lipid names
+A \code{data.frame} (or \code{S4Vectors::DataFrame} if \code{data} was one) with
+additional columns containing simplified lipid nomenclature.
 }
 \description{
-Based on rgoslin, this function has the ability to simplify lipid annotations
-into more general terms, groups and classes.
-This function can input a data frame containing a column storing the
-annotation and refine only the entries which are annotated as known lipid
-structures.
+Based on \code{rgoslin}, this function simplifies lipid annotations into more
+general terms, groups, and classes. It parses unique non-empty lipid names
+once, skips missing or \code{"No Annotation"} entries, and preserves
+\code{S4Vectors::DataFrame} inputs.
 }
 \examples{
-lipids <- data.frame(annotations = c("PC 16:0/18:1", "PE 18:0/20:4"))
+lipids <- data.frame(all_IsomerNames = c("PC 16:0/18:1", "PE 18:0/20:4"))
 if (requireNamespace("rgoslin", quietly = TRUE)) {
-    refineLipids(lipids, database = "Shorthand2020", verbose = FALSE)
+    refineLipids(lipids, verbose = FALSE)
 }
 }

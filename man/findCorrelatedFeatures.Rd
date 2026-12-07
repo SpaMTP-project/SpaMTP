@@ -15,7 +15,8 @@ findCorrelatedFeatures(
   stAssayName = "logcounts",
   nfeatures = 10,
   covariates = NULL,
-  features = NULL
+  features = NULL,
+  ...
 )
 }
 \arguments{
@@ -50,6 +51,9 @@ or spatial significance test.}
 
 \item{features}{Optional named list of exact target IDs, with entries
 \code{metabolite} and/or \code{gene}. Selection does not change the reference vector.}
+
+\item{...}{Unused; retired argument names raise an error with a migration
+hint (see \link{argumentNaming}).}
 }
 \value{
 A data frame with features, correlation, modality, mz, rank and,

@@ -35,7 +35,7 @@ test_that("native annotation ranking preserves the heuristic score and drops fak
     correlation <- stats::cor(1:6, c(2, 1, 5, 3, 6, 4))
     maximum <- c(1, correlation, -1)
     number <- c(2L, 1L, 0L)
-    expected <- as.numeric(scale(abs(maximum))) + as.numeric(scale(number))
+    expected <- round(as.numeric(scale(maximum)) + as.numeric(scale(number)), 12)
     result <- result[match(paste0("RAMP_C_", 1:3), result$ramp_id), ]
     expect_equal(result$max_cor, maximum)
     expect_equal(result$n_pos_path, number)
@@ -58,7 +58,10 @@ test_that("native annotation ranking preserves the heuristic score and drops fak
         mzAssayName = "counts", pathwayAltExp = "scores", pathwayAssayName = "negative",
         database = fixture$database
     )
-    expect_equal(negative$max_cor[match(result$ramp_id, negative$ramp_id)], -maximum)
+    expect_equal(
+        negative$max_cor[match(result$ramp_id, negative$ramp_id)],
+        c(-correlation, -correlation, 1)
+    )
     expect_identical(object, before)
     expect_error(calculateSingleAnnotationStatistics("a", object,
         pathwayAltExp = "scores",
@@ -297,4 +300,126 @@ test_that("single-feature annotation statistics bound numeric mass lookup", {
     SummarizedExperiment::rowData(fixture$object)$mz[2] <- 100
     expect_error(calculateSingleAnnotationStatistics(100, fixture$object,
         pathwayAltExp = "scores", database = fixture$database), "equally close")
+})
+
+test_that("calculateAnnotationStatistics default pathwayAltExp works across default chains", {
+    fixture <- annotationStatisticsFixture()
+    object <- fixture$object
+    rna <- rbind(First = 1:6, Second = c(2, 1, 5, 3, 6, 4), Third = 6:1)
+    colnames(rna) <- colnames(object)
+    SingleCellExperiment::altExp(object, "transcriptome") <-
+        SingleCellExperiment::SingleCellExperiment(
+            assays = list(counts = rna, logcounts = log1p(rna))
+        )
+    db <- fixture$database
+    db$source_df <- rbind(
+        db$source_df,
+        data.frame(
+            rampId = paste0("RAMP_G_", 1:3),
+            sourceId = paste0("gene_symbol:", c("First", "Second", "Third")),
+            commonName = c("First", "Second", "Third")
+        )
+    )
+    db$analytehaspathway <- rbind(
+        db$analytehaspathway,
+        data.frame(
+            rampId = c("RAMP_G_1", "RAMP_G_2", "RAMP_G_3"),
+            pathwayRampId = c("pA", "pB", "pC")
+        )
+    )
+    db$chem_props <- data.frame(
+        ramp_id = paste0("RAMP_C_", 1:3),
+        chem_source_id = paste0("id", 1:3),
+        common_name = c("First", "Second", "Third")
+    )
+
+    # Clear actionable error before createPathwayAssay() / createPathwayObject()
+    expect_error(
+        calculateAnnotationStatistics(object, database = db, geneMapping = "ramp", organism = "custom"),
+        "pathway_features.*createPathwayAssay"
+    )
+    expect_error(
+        calculateAnnotationStatistics(object, pathwayScores = TRUE, database = db),
+        "pathway.*createPathwayObject"
+    )
+
+    # Default chain 1: createPathwayAssay() -> calculateAnnotationStatistics() (pathwayScores = FALSE)
+    with_assay <- createPathwayAssay(
+        object, analyteType = "genes", altExp = "transcriptome",
+        assayName = "logcounts", database = db,
+        geneMapping = "ramp", organism = "custom", verbose = FALSE
+    )
+    expect_true("pathway_features" %in% SingleCellExperiment::altExpNames(with_assay))
+    res_from_features <- calculateAnnotationStatistics(
+        with_assay, database = db, geneMapping = "ramp", organism = "custom"
+    )
+    expect_identical(res_from_features$ramp_id[1], "RAMP_C_1")
+
+    # Default chain 2: createPathwayAssay() -> createPathwayObject() -> calculateAnnotationStatistics(pathwayScores = TRUE)
+    with_scores <- createPathwayObject(
+        with_assay, altExp = "pathway_features", assayName = "logcounts",
+        database = db, geneMapping = "ramp", organism = "custom"
+    )
+    expect_true("pathway" %in% SingleCellExperiment::altExpNames(with_scores))
+    res_from_scores <- calculateAnnotationStatistics(
+        with_scores, pathwayScores = TRUE, database = db
+    )
+    expect_equal(res_from_scores, res_from_features)
+
+    # calculateSingleAnnotationStatistics also resolves pathway_features and pathway automatically
+    expect_error(
+        calculateSingleAnnotationStatistics("a", object, database = db, geneMapping = "ramp", organism = "custom"),
+        "pathway_features.*createPathwayAssay"
+    )
+    single_from_features <- calculateSingleAnnotationStatistics(
+        "a", with_assay, database = db, geneMapping = "ramp", organism = "custom"
+    )
+    single_from_scores <- calculateSingleAnnotationStatistics(
+        "a", with_scores, database = db
+    )
+    expect_equal(single_from_features, single_from_scores)
+    expect_identical(single_from_features$ramp_id[1], "RAMP_C_1")
+})
+
+test_that("signed correlation prevents anti-correlation reward and two-candidate noise ties stay tied", {
+    fixture <- annotationStatisticsFixture()
+    object <- fixture$object
+    # Candidate 1 has modest positive correlation (+0.4), Candidate 3 has strong anti-correlation (-1.0)
+    # Set corrThreshold = 0.5 so n_pos_path = 0 for both; signed max_cor must rank Candidate 1 above Candidate 3!
+    SummarizedExperiment::rowData(object)$all_Ramp_IDs[1] <- "RAMP_C_2; RAMP_C_3"
+    two_cand <- calculateSingleAnnotationStatistics("a", object,
+        mzAssayName = "counts", pathwayAltExp = "scores",
+        corrThreshold = 0.9, database = fixture$database
+    )
+    expect_identical(two_cand$ramp_id, c("RAMP_C_2", "RAMP_C_3"))
+    expect_gt(two_cand$max_cor[1], 0)
+    expect_lt(two_cand$max_cor[2], 0)
+    expect_gt(two_cand$z_score[1], two_cand$z_score[2])
+    # Two-candidate score does NOT rescale to +-1/sqrt(2)
+    expect_false(isTRUE(all.equal(abs(two_cand$z_score[1]), 1 / sqrt(2))))
+
+    # Perturbing one pathway by 1e-15 floating-point noise must NOT break a tie
+    pathways_noise <- SummarizedExperiment::assay(SingleCellExperiment::altExp(object, "scores"), "pathwayScores")
+    pathways_noise <- rbind(pathways_noise, pB_clone = pathways_noise["pB", ] + c(1e-15, -1e-15, 0, 1e-15, -1e-15, 0))
+    SingleCellExperiment::altExp(object, "scores") <- SingleCellExperiment::SingleCellExperiment(
+        assays = list(pathwayScores = pathways_noise)
+    )
+    db_tie <- fixture$database
+    db_tie$analytehaspathway <- data.frame(
+        rampId = c("RAMP_C_2", "RAMP_C_3"),
+        pathwayRampId = c("pB", "pB_clone")
+    )
+    tied_single <- calculateSingleAnnotationStatistics("a", object,
+        mzAssayName = "counts", pathwayAltExp = "scores", database = db_tie
+    )
+    expect_equal(tied_single$z_score, c(0, 0))
+    expect_identical(tied_single$rank, c(1L, 1L))
+
+    tied_top <- calculateAnnotationStatistics(object,
+        mzAssayName = "counts", pathwayAltExp = "scores",
+        pathwayScores = TRUE, database = db_tie
+    )
+    expect_identical(tied_top$ramp_id[1], "RAMP_C_2; RAMP_C_3")
+    expect_identical(tied_top$metabolite[1], "Second; Third")
+    expect_identical(tied_top$rank[1], 1L)
 })

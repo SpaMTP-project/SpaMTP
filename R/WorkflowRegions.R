@@ -68,11 +68,12 @@
     object,
     assay,
     features,
-    columns = seq_len(ncol(object))
+    columns = seq_len(ncol(object)),
+    assayName = "workflow"
 ) {
     e <- .experimentForAssay(object, assay)
     SpatialExperiment::SpatialExperiment(
-        assays = list(workflow = .assayData(object, assay, "workflow")[features, columns, drop = FALSE]),
+        assays = list(workflow = .assayData(object, assay, assayName)[features, columns, drop = FALSE]),
         rowData = SummarizedExperiment::rowData(e)[features, , drop = FALSE],
         colData = SummarizedExperiment::colData(object)[columns, , drop = FALSE],
         spatialCoords = SpatialExperiment::spatialCoords(object)[columns, , drop = FALSE],
@@ -144,7 +145,8 @@
                 result$object,
                 result$settings$assay_names[[name]],
                 features,
-                cols
+                cols,
+                assayName = result$settings$workflow_assay %||% "workflow"
             )
             info <- list(
                 status = "completed", pixels = colnames(small), features = features,
@@ -224,7 +226,7 @@
 #'   max_features (50), neighbors (4), lambda (0.5). These additional bounded
 #'   screens default FALSE; the workflow structure module runs full-observation
 #'   Graph PCA separately and uses it in the comparative analysis.
-#' @param markers Compute native scran marker scores through findAllDEMs.
+#' @param markers Compute native `scrapper` marker scores through findAllDEMs.
 #' @param spatialBlocks Number of coordinate-only blocks per sample for marker
 #' sensitivity; zero disables block omission. These are not biological
 #'   replicates.
@@ -235,21 +237,20 @@
 #'   pixels or random pools. Moran's I statistics are exploratory and use BH
 #'   within the selected feature family per modality and sample; this screening
 #'   is not a genome-wide or biological-replicate test. Marker reference means
-#'   equally weight other eligible regions, following scran pairwise summaries.
+#'   equally weight other eligible regions, following `scrapper` pairwise summaries.
 #' @export
 #' @examples
 #' data(spamtp_example)
-#' spe <- spamtp_example$experiment
+#' spe <- spamtp_example$experiment[1:4, c(1:6, 13:18)]
 #' fit <- runSpaMTPWorkflow(spe,
 #'     modalities = list(
-#'         main = list(type = "metabolomics", layer = "logcounts"),
-#'         transcriptome = list(type = "transcriptomics", layer = "logcounts")
+#'         main = list(type = "metabolomics", layer = "logcounts")
 #'     ),
-#'     npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
+#'     npcs = 2, maxFeatures = 4, associationFeatures = 0, clusters = NULL,
 #'     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 #' )
 #' fit <- analyzeSpaMTPRegions(fit, regions = "region", spatialBlocks = 0)
-#' fit$region_analysis$summary
+#' fit$region_analysis$modalities$main$groups
 analyzeSpaMTPRegions <- function(
     result, regions = NULL, minRegionSize = 3, native = list(),
     markers = TRUE, spatialBlocks = 6
@@ -257,6 +258,7 @@ analyzeSpaMTPRegions <- function(
     if (!inherits(result, "spamtp_workflow")) stop("result must be a spamtp_workflow.", call. = FALSE)
     .wf_number(minRegionSize, "minRegionSize", 1, TRUE)
     withr::local_seed(result$settings$seed)
+    wf_assay <- result$settings$workflow_assay %||% "workflow"
     regions <- regions %||% result$settings$group
     if (is.null(regions) && "workflow_cluster" %in% colnames(SummarizedExperiment::colData(result$object))) {
         regions <- "workflow_cluster"
@@ -270,7 +272,7 @@ analyzeSpaMTPRegions <- function(
             E <- .assayData(
                 result$object,
                 result$settings$assay_names[[name]],
-                "workflow"
+                wf_assay
             )
             summaries[[name]] <- .wf_region_summary(
                 E,
@@ -280,7 +282,7 @@ analyzeSpaMTPRegions <- function(
             if (isTRUE(markers)) {
                 m <- findAllDEMs(result$object,
                     ident = regions,
-                    altExp = result$settings$assay_names[[name]], assayName = "workflow", method = "markers",
+                    altExp = result$settings$assay_names[[name]], assayName = wf_assay, method = "markers",
                     minRegionSize = minRegionSize, spatialBlocks = spatialBlocks, seed = result$settings$seed
                 )
                 summaries[[name]]$markers <- m

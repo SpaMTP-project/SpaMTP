@@ -24,7 +24,9 @@ spatialMZAnnotationPlot(
   interactive = FALSE,
   information = NULL,
   columnName = "all_IsomerNames",
-  plotExact = TRUE
+  plotExact = TRUE,
+  cols = c("lightgrey", "firebrick1"),
+  ...
 )
 }
 \arguments{
@@ -32,7 +34,10 @@ spatialMZAnnotationPlot(
 
 \item{metabolites}{Metabolite names to search in feature annotations.}
 
-\item{plusminus}{Optional non-negative absolute m/z tolerance.}
+\item{plusminus}{Optional non-negative absolute mass window in Da (\code{m/z}
+units). When supplied, every measured peak within \verb{+/- plusminus} Da of any
+peak annotated to a given metabolite is summed once for that metabolite
+panel (without de-duplicating across separate metabolite panels).}
 
 \item{images}{Optional image IDs in imgData.}
 
@@ -70,15 +75,25 @@ quantile strings such as "q10". NA uses the observed range.}
 
 \item{plotExact}{Match complete semicolon-delimited names
 (case-insensitive).}
+
+\item{cols}{Gradient colours.}
+
+\item{...}{Optional aliases (\code{colours} for \code{cols}, \code{pointSize} for \code{size}).
+Former Seurat segmentation, molecule and blending arguments are
+unsupported and cause an error.}
 }
 \value{
 A ggplot or Plotly widget; a list when combine=FALSE.
 }
 \description{
-Matching peaks are summed using the same rules as imageMZAnnotationPlot.
+Matching peaks are summed using the same rules as \code{\link[=imageMZAnnotationPlot]{imageMZAnnotationPlot()}}.
 }
 \examples{
 data(spamtp_example)
 spe <- spamtp_example$experiment
 spatialMZAnnotationPlot(spe, "Glucose")
+}
+\seealso{
+\code{\link[=imageMZAnnotationPlot]{imageMZAnnotationPlot()}}, \code{\link[=spatialMZPlot]{spatialMZPlot()}}, \code{\link[=annotateSM]{annotateSM()}},
+\code{\link[=searchAnnotations]{searchAnnotations()}}
 }

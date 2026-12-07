@@ -7,7 +7,7 @@
 calculateAnnotationStatistics(
   data,
   mzAltExp = NULL,
-  pathwayAltExp = "pathway",
+  pathwayAltExp = NULL,
   mzAssayName = "logcounts",
   pathwayAssayName = NULL,
   returnTop = TRUE,
@@ -37,7 +37,10 @@ calculateAnnotationStatistics(
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{pathwayAltExp}{Alternative experiment of RaMP analytes, or pathway
-scores when pathwayScores=TRUE (default = \code{"pathway"}).
+scores when \code{pathwayScores = TRUE}. When \code{NULL} (default), resolves to
+\code{"pathway"} when \code{pathwayScores = TRUE} (created by
+\code{\link[=createPathwayObject]{createPathwayObject()}}) and \code{"pathway_features"} when
+\code{pathwayScores = FALSE} (created by \code{\link[=createPathwayAssay]{createPathwayAssay()}}).
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{mzAssayName}{Expression assay in the MSI experiment (default =
@@ -70,12 +73,11 @@ supplied,
 its gene identities and memberships must match any explicit database or
 gene_index. Fingerprints prevent incompatible reuse.}
 
-\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for official
-SpaMTPdb resources and for custom bundles with \code{gene_reference} or
-\code{geneIndex}. \code{"hgnc"} requires harmonization; \code{"ramp"} explicitly retains
-RaMP-only mapping for historical reproduction or a curated non-human
-database. Custom bundles without a reference use RaMP-only mapping in auto
-mode and never trigger a reference download.}
+\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for human
+(\code{"Homo sapiens"}) official SpaMTPdb resources and custom bundles with
+\code{gene_reference} or \code{geneIndex}, and falls back to \code{"ramp"} for non-human
+organisms or metabolite-only queries. \code{"hgnc"} requires human HGNC
+harmonization; \code{"ramp"} explicitly retains RaMP-only mapping.}
 
 \item{geneReference}{HGNC reference data frame. \code{NULL} retrieves the pinned
 reference through \code{\link[SpaMTPdb:spaMTPdbGeneReference]{SpaMTPdb::spaMTPdbGeneReference()}}. Custom references

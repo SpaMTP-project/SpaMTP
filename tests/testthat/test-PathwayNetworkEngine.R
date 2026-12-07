@@ -354,3 +354,200 @@ test_that("matrix extraction aligns requested cells without transposing", {
     expect_equal(result[[1]], c(11, 5))
     expect_null(result[[2]])
 })
+
+test_that("pathway network resolves KEGG IDs across prefixes and separates colliding names", {
+    topology <- function(id, title, src, dest) {
+        list(
+            id = id,
+            title = title,
+            protEdges = data.frame(
+                src = src, dest = dest, directed = 1L, reaction_type = 1L,
+                stringsAsFactors = FALSE
+            )
+        )
+    }
+    sources <- list(
+        kegg = list(
+            "Glycolysis" = topology("map00010", "Glycolysis", "RAMP_G_1", "RAMP_G_2"),
+            "Tryptophan metabolism" = topology("map00380", "Tryptophan metabolism", "RAMP_G_1", "RAMP_G_2")
+        ),
+        wiki = list(
+            "Tryptophan metabolism" = topology("WP465", "Tryptophan metabolism", "RAMP_G_2", "RAMP_G_3")
+        )
+    )
+    catalog <- SpaMTP:::.pn_topology_catalog(sources, useCache = FALSE)
+
+    expect_identical(SpaMTP:::.pn_normalise_source_id("hsa:00010", "KEGG"), "kegg:00010")
+    expect_identical(SpaMTP:::.pn_normalise_source_id("mmu:00010", "kegg"), "kegg:00010")
+    expect_identical(SpaMTP:::.pn_normalise_source_id("hsa00010", "kegg"), "kegg:00010")
+    expect_identical(SpaMTP:::.pn_normalise_source_id("map00010", "kegg"), "kegg:00010")
+    expect_identical(SpaMTP:::.pn_normalise_source_id("eco00010"), "kegg:00010")
+    expect_identical(SpaMTP:::.pn_normalise_source_id("eco:00010", "kegg"), "kegg:00010")
+    # R2-7: 5-digit SMPDB IDs must normalise to hmdb, NEVER kegg
+    expect_identical(SpaMTP:::.pn_normalise_source_id("SMP00010"), "hmdb:smp00010")
+    expect_identical(SpaMTP:::.pn_normalise_source_id("SMP00010", "SMPDB"), "hmdb:smp00010")
+    expect_identical(SpaMTP:::.pn_normalise_source_id("smpdb:SMP00010"), "hmdb:smp00010")
+    expect_false(identical(SpaMTP:::.pn_normalise_source_id("chebi:00010"), "kegg:00010"))
+    expect_false(identical(SpaMTP:::.pn_normalise_source_id("xyz0010"), "kegg:00010"))
+
+    # (a) hsa:00010 resolves map00010 by normalised ID even with a different display name
+    kegg_rows <- data.frame(
+        pathwayRampId = "RAMP_P_GLY",
+        pathwayName = "Glycolysis / Gluconeogenesis (renamed)",
+        sourceId = "hsa:00010",
+        type = "kegg",
+        Cluster_id = "C1",
+        NES = 2.0,
+        leadingEdge = I(list("RAMP_G_1")),
+        stringsAsFactors = FALSE
+    )
+    res_kegg <- SpaMTP:::.pn_resolve_topologies(kegg_rows, catalog, sources)
+    expect_true(res_kegg$found)
+    expect_identical(names(res_kegg$topologies), "RAMP_P_GLY")
+    expect_identical(res_kegg$topologies[["RAMP_P_GLY"]]$id, "map00010")
+
+    # (b) Same display name across KEGG and WikiPathways must NOT merge
+    colliding_rows <- data.frame(
+        pathwayRampId = c("RAMP_P_KEGG_TRP", "RAMP_P_WIKI_TRP"),
+        pathwayName = c("Tryptophan metabolism", "Tryptophan metabolism"),
+        sourceId = c("hsa:00380", "WP465"),
+        type = c("kegg", "WikiPathways"),
+        Cluster_id = c("C1", "C1"),
+        NES = c(1.8, 1.5),
+        leadingEdge = I(list("RAMP_G_1", "RAMP_G_3")),
+        stringsAsFactors = FALSE
+    )
+    selected <- SpaMTP:::.pn_select_pathway_rows(colliding_rows, topNPathways = 1L)
+    expect_identical(selected$pathwayRampId, "RAMP_P_KEGG_TRP")
+
+    selected_both <- SpaMTP:::.pn_select_pathway_rows(colliding_rows, topNPathways = 2L)
+    expect_equal(nrow(selected_both), 2L)
+
+    res_both <- SpaMTP:::.pn_resolve_topologies(selected_both, catalog, sources)
+    expect_true(all(res_both$found))
+    expect_identical(names(res_both$topologies), c("RAMP_P_KEGG_TRP", "RAMP_P_WIKI_TRP"))
+    expect_identical(res_both$topologies[["RAMP_P_KEGG_TRP"]]$id, "map00380")
+    expect_identical(res_both$topologies[["RAMP_P_WIKI_TRP"]]$id, "WP465")
+    expect_equal(length(unique(unname(res_both$labels))), 2L)
+
+    # Ambiguous name within a source is never guessed when ID doesn't match
+    ambig_sources <- list(
+        wiki = list(
+            topology("WP10", "Shared name", "RAMP_G_1", "RAMP_G_2"),
+            topology("WP11", "Shared name", "RAMP_G_2", "RAMP_G_3")
+        )
+    )
+    ambig_catalog <- SpaMTP:::.pn_topology_catalog(ambig_sources, useCache = FALSE)
+    ambig_row <- data.frame(
+        pathwayRampId = "RAMP_P_X",
+        pathwayName = "Shared name",
+        sourceId = "WP999",
+        type = "wiki",
+        stringsAsFactors = FALSE
+    )
+    res_ambig <- SpaMTP:::.pn_resolve_topologies(ambig_row, ambig_catalog, ambig_sources)
+    expect_false(res_ambig$found)
+
+    # R2-7: Sources without a topology collection (e.g. pfocr, lipidmaps) never
+    # fall back to matching display names in KEGG/WikiPathways
+    pfocr_row <- data.frame(
+        pathwayRampId = "RAMP_P_PFOCR_GLY",
+        pathwayName = "Glycolysis",
+        sourceId = "PMC12345__F1",
+        type = "pfocr",
+        stringsAsFactors = FALSE
+    )
+    res_pfocr <- SpaMTP:::.pn_resolve_topologies(pfocr_row, catalog, sources)
+    expect_false(res_pfocr$found)
+    expect_null(res_pfocr$topologies[[1L]])
+
+    # R2-7: Ambiguous display name in selectedPathways warns and recommends IDs
+    expect_warning(
+        sel_warn <- SpaMTP:::.pn_select_pathway_rows(
+            colliding_rows,
+            selectedPathways = "Tryptophan metabolism"
+        ),
+        "multiple distinct pathways"
+    )
+    expect_equal(nrow(sel_warn), 2L)
+    expect_no_warning(
+        sel_exact <- SpaMTP:::.pn_select_pathway_rows(
+            colliding_rows,
+            selectedPathways = "WP465"
+        )
+    )
+    expect_identical(sel_exact$pathwayRampId, "RAMP_P_WIKI_TRP")
+})
+
+test_that("pathwayNetworkPlots generates non-colliding filenames and honors file", {
+    data(spamtp_example)
+    spe <- spamtp_example$experiment
+    db <- spamtp_example$database
+    db$ramp_db_metadata <- list(ramp_version = "example")
+    db$pathway$sourceId <- paste0("WP", seq_len(nrow(db$pathway)))
+    db$pathway$type <- "WikiPathways"
+    db$ramp_wikipathway <- list(list(
+        id = "WP1", title = db$pathway$pathwayName[[1L]],
+        protEdges = data.frame(
+            src = "RAMP_G_1", dest = "RAMP_G_2",
+            directed = 1L, reaction_type = 1L
+        )
+    ))
+    regional <- data.frame(
+        pathwayRampId = db$pathway$pathwayRampId[[1L]],
+        pathwayName = db$pathway$pathwayName[[1L]],
+        sourceId = "WP1", type = "WikiPathways", Cluster_id = "left",
+        NES = 1.5, padj = 0.03,
+        leadingEdge = I(list(c("RAMP_G_1", "RAMP_G_2"))),
+        stringsAsFactors = FALSE
+    )
+    de <- data.frame(
+        feature = c("GENE1", "GENE2"), group = "left",
+        avg_log2FC = c(1, 0.5), p_val_adj = c(0.01, 0.02)
+    )
+    out_dir <- withr::local_tempdir()
+    p1 <- pathwayNetworkPlots(spe, "region", regional, list(genes = de),
+        analyteTypes = "genes", database = db, path = out_dir, verbose = FALSE
+    )
+    p2 <- pathwayNetworkPlots(spe, "region", regional, list(genes = de),
+        analyteTypes = "genes", database = db, path = out_dir, verbose = FALSE
+    )
+    expect_true(file.exists(p1))
+    expect_true(file.exists(p2))
+    expect_false(identical(as.character(p1), as.character(p2)))
+
+    custom <- pathwayNetworkPlots(spe, "region", regional, list(genes = de),
+        analyteTypes = "genes", database = db, path = out_dir,
+        file = "custom_view.html", verbose = FALSE
+    )
+    expect_identical(as.character(custom), file.path(out_dir, "custom_view.html"))
+    expect_true(file.exists(custom))
+
+    # R2-28: overwrite = FALSE protects existing files unless overwrite = TRUE
+    expect_error(
+        pathwayNetworkPlots(spe, "region", regional, list(genes = de),
+            analyteTypes = "genes", database = db, path = out_dir,
+            file = "custom_view.html", verbose = FALSE
+        ),
+        "already exists"
+    )
+    expect_no_error(
+        pathwayNetworkPlots(spe, "region", regional, list(genes = de),
+            analyteTypes = "genes", database = db, path = out_dir,
+            file = "custom_view.html", overwrite = TRUE, verbose = FALSE
+        )
+    )
+
+    # R2-28: file = "./rel.html" writes relative to working dir, NOT inside `path`
+    rel_wd <- withr::local_tempdir()
+    other_path <- withr::local_tempdir()
+    withr::with_dir(rel_wd, {
+        rel_out <- pathwayNetworkPlots(spe, "region", regional, list(genes = de),
+            analyteTypes = "genes", database = db, path = other_path,
+            file = "./rel_view.html", verbose = FALSE
+        )
+        expect_identical(as.character(rel_out), "./rel_view.html")
+        expect_true(file.exists(file.path(rel_wd, "rel_view.html")))
+        expect_false(file.exists(file.path(other_path, "rel_view.html")))
+    })
+})

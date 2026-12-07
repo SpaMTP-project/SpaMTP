@@ -24,11 +24,12 @@
         !assayName %in% SummarizedExperiment::assayNames(experiment)) {
         stop("Expression assay `", assayName, "` was not found in `",
             altExp %||% "main",
-            "`. Available: ",
+            "`. Available assays: ",
             paste(
                 SummarizedExperiment::assayNames(experiment),
                 collapse = ", "
             ),
+            ".",
             call. = FALSE
         )
     }
@@ -48,8 +49,12 @@
 .mzPlotValues <- function(
     object, mzs, altExp, assayName, plusminus = NULL,
     metabolites = NULL, column = "all_IsomerNames",
-    exact = TRUE
+    exact = TRUE, ppm = 50
 ) {
+    if (is.null(metabolites) &&
+        (!is.numeric(ppm) || length(ppm) != 1L || is.na(ppm) || ppm < 0)) {
+        stop("`ppm` must be a single non-negative number (or Inf).", call. = FALSE)
+    }
     expression <- .nativeExpression(object, altExp, assayName)
     if (!nrow(expression)) stop("No features to plot.", call. = FALSE)
     features <- rownames(expression)
@@ -77,13 +82,23 @@
             }
             target <- .parseNumeric(target)
             if (!is.finite(target)) stop("Unknown m/z feature.", call. = FALSE)
-            which.min(abs(masses - target))
+            if (is.null(plusminus)) {
+                matched <- findNearestMZ(object, target, altExp = altExp, ppm = ppm)
+                return(match(matched, features))
+            }
+            nearest <- which.min(abs(masses - target))
+            tol <- plusminus + 8 * .Machine$double.eps * max(1, abs(target))
+            ppm_tol <- if (is.finite(ppm)) abs(target) * ppm * 1e-6 else Inf
+            if (abs(masses[[nearest]] - target) > max(tol, ppm_tol)) {
+                findNearestMZ(object, target, altExp = altExp, ppm = ppm)
+            }
+            nearest
         })
         masses_selected <- masses[unlist(indices)]
         labels <- ifelse(is.finite(masses_selected),
             paste0(
                 "m/z ",
-                format(masses_selected, digits = 7, trim = TRUE)
+                format(round(masses_selected, 4), trim = TRUE, scientific = FALSE)
             ), features[unlist(indices)]
         )
     } else {
@@ -297,7 +312,11 @@
                 ggplot2::scale_alpha_identity() +
                 ggplot2::scale_fill_gradientn(
                     colours = colors, limits = limits,
-                    oob = scales::squish, name = rownames(values)[i]
+                    oob = scales::squish, name = rownames(values)[i],
+                    guide = ggplot2::guide_colourbar(
+                        barwidth = grid::unit(3.4, "cm"),
+                        barheight = grid::unit(0.3, "cm")
+                    )
                 ) +
                 ggplot2::scale_y_reverse() + ggplot2::labs(title = label)
             plot <- plot + if (axes) ggplot2::theme_minimal() else ggplot2::theme_void()

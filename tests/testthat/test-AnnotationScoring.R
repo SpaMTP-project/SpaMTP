@@ -190,10 +190,10 @@ test_that("adduct aliases are deduplicated and FDR supports numeric spectra", {
     expect_length(index$expected_mz, 1L)
     mz <- index$expected_mz
     expect_equal(nrow(queryMZAnnotationIndex(mz, index)), 1L)
-    expect_error(estimateAnnotationFDR(mz, index, ppm = 0), "Supply non-zero shiftsDa")
-    expect_s3_class(estimateAnnotationFDR(mz, index, ppm = 0, shiftsDa = c(-1, 1)), "spamtp_annotation_fdr")
-    a <- estimateAnnotationFDR(mz, index, ms1Spectrum = c(mz + 1, mz))
-    b <- estimateAnnotationFDR(mz, index, ms1Spectrum = data.frame(mz = c(mz + 1, mz), intensity = 1))
+    expect_error(estimateDecoyRatio(mz, index, ppm = 0), "Supply non-zero shiftsDa")
+    expect_s3_class(estimateDecoyRatio(mz, index, ppm = 0, shiftsDa = c(-1, 1)), "spamtp_decoy_ratio")
+    a <- estimateDecoyRatio(mz, index, ms1Spectrum = c(mz + 1, mz))
+    b <- estimateDecoyRatio(mz, index, ms1Spectrum = data.frame(mz = c(mz + 1, mz), intensity = 1))
     expect_equal(a, b)
 })
 
@@ -222,4 +222,26 @@ test_that("explicit structure parsing choices do not fetch precomputed tables", 
     expect_equal(calls, 0L)
     expect_equal(refreshed$compounds$primary_amine_sites, 0)
     expect_equal(refreshed$compounds$fmp10_reactive_sites, 0)
+})
+
+test_that("annotateSM stores the candidate table once in metadata without duplicating it", {
+    index <- buildMZAnnotationIndex(sample_db(), adducts = "M+H")
+    obj <- sample_spe(index$expected_mz)
+    SingleCellExperiment::altExp(obj, "ms2") <- SingleCellExperiment::SingleCellExperiment(
+        assays = list(counts = SummarizedExperiment::assay(obj)),
+        rowData = SummarizedExperiment::rowData(obj)
+    )
+    annotated <- annotateSM(obj, index = index, ppm = 0, verbose = FALSE)
+    meta <- S4Vectors::metadata(annotated)
+    expect_true(is.list(meta$mz_annotation) && is.data.frame(meta$mz_annotation$results))
+    expect_null(meta$db_3)
+    expect_null(meta$modality_annotations)
+    expect_equal(nrow(annotationCandidates(annotated)), 1L)
+
+    annotated2 <- annotateSM(annotated, altExp = "ms2", index = index, ppm = 0, verbose = FALSE)
+    expect_null(S4Vectors::metadata(annotated2)$db_3)
+    expect_null(S4Vectors::metadata(annotated2)$modality_annotations)
+    expect_true(is.list(S4Vectors::metadata(SingleCellExperiment::altExp(annotated2, "ms2"))$mz_annotation))
+    expect_equal(nrow(annotationCandidates(annotated2)), 1L)
+    expect_equal(nrow(annotationCandidates(SingleCellExperiment::altExp(annotated2, "ms2"))), 1L)
 })

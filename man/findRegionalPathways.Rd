@@ -36,6 +36,8 @@ findRegionalPathways(
   nPermSimple = 1000,
   regions = NULL,
   seed = 1234,
+  metaboliteAmbiguity = c("exclude", "expand"),
+  duplicateMetabolites = c("max_abs", "mean"),
   BPPARAM = BiocParallel::SerialParam(progressbar = verbose)
 )
 }
@@ -48,9 +50,10 @@ should be annotated via SpaMTP::annotateSM function.}
 metadata.}
 
 \item{deList}{A list consisting of differential expression data.frames for
-each input modality. Within each data.frame column names MUST include
-'group' (or 'cluster'), 'feature' (or 'gene'), ('avg_log2FC' or 'logFC')
-and ('p_val_adj' or 'FDR').}
+each input modality. Within each data.frame column names must include
+\code{'group'} (or \code{'cluster'}), \code{'feature'} (or \code{'gene'}), and \code{'avg_log2FC'}
+(or \code{'logFC'}). \code{'p_val_adj'} (or \code{'FDR'}) is optional unless
+\code{pvalCutoffMets < 1} or \code{pvalCutoffGenes < 1}.}
 
 \item{analyteTypes}{Vector of character strings defining which analyte types
 to use. Options can be c("genes"), c("metabolites") or both (default =
@@ -109,12 +112,11 @@ by \code{\link[=loadSpaMTPDatabase]{loadSpaMTPDatabase()}}.}
 
 \item{databaseLocalDir}{Optional staged SpaMTPdb resource directory.}
 
-\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for official
-SpaMTPdb resources and for custom bundles with \code{gene_reference} or
-\code{geneIndex}. \code{"hgnc"} requires harmonization; \code{"ramp"} explicitly retains
-RaMP-only mapping for historical reproduction or a curated non-human
-database. Custom bundles without a reference use RaMP-only mapping in auto
-mode and never trigger a reference download.}
+\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for human
+(\code{"Homo sapiens"}) official SpaMTPdb resources and custom bundles with
+\code{gene_reference} or \code{geneIndex}, and falls back to \code{"ramp"} for non-human
+organisms or metabolite-only queries. \code{"hgnc"} requires human HGNC
+harmonization; \code{"ramp"} explicitly retains RaMP-only mapping.}
 
 \item{geneReference}{HGNC reference data frame. \code{NULL} retrieves the pinned
 reference through \code{\link[SpaMTPdb:spaMTPdbGeneReference]{SpaMTPdb::spaMTPdbGeneReference()}}. Custom references
@@ -156,6 +158,17 @@ ranks interface; NULL tests all regions.}
 
 \item{seed}{Random seed for fgsea's permutations. It is applied with
 \code{\link[withr:local_seed]{withr::local_seed()}}, so the caller's random number stream is unchanged.}
+
+\item{metaboliteAmbiguity}{Policy for m/z features matching multiple
+candidate RaMP compounds in \code{deList}: \code{"exclude"} (default) drops
+multi-compound m/z features before ranking so ambiguous peaks do not copy
+identical statistics onto isomers; \code{"expand"} retains all candidate
+mappings with a warning.}
+
+\item{duplicateMetabolites}{Deterministic rule for aggregating multiple
+unambiguous features (for example adducts) mapping to the same \code{ramp_id}
+within a region in \code{deList}: \code{"max_abs"} (default, selecting the largest
+magnitude \code{avg_log2FC} and averaging exact magnitude ties) or \code{"mean"}.}
 
 \item{BPPARAM}{BiocParallel execution parameters. The default uses one
 worker and shows progress only when \code{verbose = TRUE}. An explicit

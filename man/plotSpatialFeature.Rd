@@ -4,12 +4,13 @@
 \alias{plotSpatialFeature}
 \alias{plotSpatialFeature,SpatialExperiment-method}
 \alias{plotSpatialFeature,MSImagingExperiment-method}
+\alias{plotSpatialFeature,ANY-method}
 \title{Plot spatial features from a Bioconductor container}
 \usage{
 plotSpatialFeature(
   x,
   features,
-  assayName = "counts",
+  assayName = NULL,
   labels = NULL,
   pointSize = 1.6,
   alpha = 1,
@@ -17,14 +18,17 @@ plotSpatialFeature(
   maxCutoff = NA,
   combine = TRUE,
   ncol = NULL,
-  legendTitle = assayName,
+  legendTitle = NULL,
+  altExp = NULL,
+  ppm = 50,
+  colours = NULL,
   ...
 )
 
 \S4method{plotSpatialFeature}{SpatialExperiment}(
   x,
   features,
-  assayName = "counts",
+  assayName = NULL,
   labels = NULL,
   pointSize = 1.6,
   alpha = 1,
@@ -32,14 +36,17 @@ plotSpatialFeature(
   maxCutoff = NA,
   combine = TRUE,
   ncol = NULL,
-  legendTitle = assayName,
+  legendTitle = NULL,
+  altExp = NULL,
+  ppm = 50,
+  colours = NULL,
   ...
 )
 
 \S4method{plotSpatialFeature}{MSImagingExperiment}(
   x,
   features,
-  assayName = "counts",
+  assayName = NULL,
   labels = NULL,
   pointSize = 1.6,
   alpha = 1,
@@ -47,18 +54,47 @@ plotSpatialFeature(
   maxCutoff = NA,
   combine = TRUE,
   ncol = NULL,
-  legendTitle = assayName,
+  legendTitle = NULL,
+  altExp = NULL,
+  ppm = 50,
+  colours = NULL,
+  ...
+)
+
+\S4method{plotSpatialFeature}{ANY}(
+  x,
+  features,
+  assayName = NULL,
+  labels = NULL,
+  pointSize = 1.6,
+  alpha = 1,
+  minCutoff = NA,
+  maxCutoff = NA,
+  combine = TRUE,
+  ncol = NULL,
+  legendTitle = NULL,
+  altExp = NULL,
+  ppm = 50,
+  colours = NULL,
   ...
 )
 }
 \arguments{
-\item{x}{A spatial experiment.}
+\item{x}{A \code{SpatialExperiment} or aligned Cardinal \code{MSImagingExperiment}.}
 
-\item{features}{Feature names to plot.}
+\item{features}{Character feature names, numeric \code{colData(x)} column names,
+or numeric \code{m/z} values (resolved via \code{\link[=findNearestMZ]{findNearestMZ()}} within \code{ppm}).}
 
-\item{assayName}{Assay containing the feature values.}
+\item{assayName}{Assay containing the feature values. When \code{NULL} (default),
+selects \code{"counts"} if present, otherwise the first available assay from
+\code{c("intensity", "logcounts", "normcounts", "area", "area_baseline_corrected", "area_raw")} (or the first assay of the selected
+experiment). An explicit assay name must exist. See \link{experimentAccess} for
+the experiment/matrix distinction.}
 
-\item{labels}{Optional panel titles corresponding to \code{features}.}
+\item{labels}{Optional panel titles corresponding to \code{features}. When \code{NULL},
+numeric \code{m/z} features and \verb{mz-*} feature IDs display rounded to four
+decimal places (e.g. \code{"m/z 798.5411"}), and RaMP pathway-assay IDs use
+their \code{rowData} display name when available.}
 
 \item{pointSize}{Point size.}
 
@@ -71,26 +107,46 @@ plotSpatialFeature(
 
 \item{ncol}{Number of columns in a combined plot.}
 
-\item{legendTitle}{Title of the colour bar (default \code{assayName}).}
+\item{legendTitle}{Title of the colour bar (defaults to the resolved
+\code{assayName}).}
 
-\item{...}{Reserved for class-specific methods.}
+\item{altExp}{Optional alternative experiment name, or \code{NULL} (default) to
+search the primary experiment followed by paired \code{altExps()}. Pass \code{"main"}
+to restrict lookup to the primary experiment; see \link{experimentAccess}.}
+
+\item{ppm}{Maximum relative mass error in parts per million for numeric
+\code{features} lookups (default = \code{50}; use \code{Inf} for unbounded lookup). Passed
+to \code{\link[=findNearestMZ]{findNearestMZ()}}.}
+
+\item{colours}{Optional continuous colour vector for the colour bar (\code{NULL}
+uses \code{viridis}).}
+
+\item{...}{Optional plotting aliases (\code{cols} for \code{colours}, \code{size} for
+\code{pointSize}) and method arguments.}
 }
 \value{
 A \code{ggplot}, a combined plot, or a list of plots.
 }
 \description{
-This S4 plotting entry point reads feature values from an assay and pixel
-positions from \code{SpatialExperiment::spatialCoords()}. Features are looked up
-in the primary experiment first and then in the paired alternative
+This S4 plotting entry point reads feature values from an assay (or numeric
+\code{colData(x)} columns) and pixel positions from
+\code{SpatialExperiment::spatialCoords()}. When \code{altExp = NULL}, features are
+looked up in the primary experiment first and then in paired alternative
 experiments (\code{SingleCellExperiment::altExps()}) that contain \code{assayName}, so
-mass features and paired transcripts can be shown side by side. Each panel
-has its own colour scale; the y axis is reversed to follow image
+mass features and paired transcripts can be shown side by side. Numeric \code{m/z}
+values in \code{features} are resolved via \code{\link[=findNearestMZ]{findNearestMZ()}} within \code{ppm}. Each
+panel has its own colour scale; the y axis is reversed to follow image
 orientation.
 }
 \examples{
 spe <- SpatialExperiment::SpatialExperiment(
     assays = list(counts = rbind(`mz-100` = 1:6, `mz-200` = 6:1)),
+    rowData = S4Vectors::DataFrame(mz = c(100, 200)),
     spatialCoords = cbind(x = rep(1:3, 2), y = rep(1:2, each = 3))
 )
-plotSpatialFeature(spe, c("mz-100", "mz-200"), labels = c("m/z 100", "m/z 200"))
+plotSpatialFeature(spe, c(100, 200))
+}
+\seealso{
+\code{\link[=plotSpatialLabels]{plotSpatialLabels()}}, \code{\link[=imageMZPlot]{imageMZPlot()}}, \code{\link[=spatialMZPlot]{spatialMZPlot()}},
+\code{\link[=findNearestMZ]{findNearestMZ()}}
 }

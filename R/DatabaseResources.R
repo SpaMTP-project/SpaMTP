@@ -25,17 +25,118 @@
 )
 
 .spamtp_db_normalise_resources <- function(resources) {
+    valid <- names(.spamtp_db_legacy_names)
+    if (is.null(resources) || !length(resources)) {
+        stop(
+            "resources must name at least one valid SpaMTP database resource. ",
+            "Valid resources: ", paste(valid, collapse = ", "), ".",
+            call. = FALSE
+        )
+    }
     resources <- tolower(trimws(as.character(resources)))
-    resources <- unique(resources[nzchar(resources)])
-    unknown <- setdiff(resources, names(.spamtp_db_legacy_names))
+    resources <- unique(resources[!is.na(resources) & nzchar(resources)])
+    if (!length(resources)) {
+        stop(
+            "resources must name at least one valid SpaMTP database resource. ",
+            "Valid resources: ", paste(valid, collapse = ", "), ".",
+            call. = FALSE
+        )
+    }
+    unknown <- setdiff(resources, valid)
     if (length(unknown)) {
         stop(
             "Unknown SpaMTP database resource(s): ",
-            paste(unknown, collapse = ", "), ".",
+            paste(unknown, collapse = ", "),
+            ". Valid resources: ",
+            paste(valid, collapse = ", "), ".",
             call. = FALSE
         )
     }
     resources
+}
+
+.spamtp_configured_option_dir <- function(option_name) {
+    val <- getOption(option_name)
+    if (is.null(val)) return(NULL)
+    if (!is.character(val) || length(val) != 1L || is.na(val)) {
+        stop(
+            "Option '", option_name,
+            "' must be NULL or one character string.",
+            call. = FALSE
+        )
+    }
+    if (!nzchar(val)) return(NULL)
+    if (!nzchar(trimws(val))) {
+        stop(
+            "Option '", option_name,
+            "' must not be whitespace-only.",
+            call. = FALSE
+        )
+    }
+    val
+}
+
+.spamtp_wrap_db_error <- function(err, resource, version, effective_local, offline) {
+    msg <- conditionMessage(err)
+    opt_c <- getOption("SpaMTPdb.cache_dir")
+    env_c <- trimws(Sys.getenv("SPAMTPDB_CACHE_DIR", ""))
+    cache_dir_display <- if (is.character(opt_c) && length(opt_c) == 1L &&
+        !is.na(opt_c) && nzchar(trimws(opt_c))) {
+        opt_c
+    } else if (nzchar(env_c)) {
+        env_c
+    } else {
+        tools::R_user_dir("SpaMTPdb", which = "cache")
+    }
+
+    if (isTRUE(offline) &&
+        grepl(
+            "not present in the configured local directory or verified cache",
+            msg,
+            fixed = TRUE
+        )) {
+        local_desc <- if (!is.null(effective_local)) {
+            paste(c("localDir '", effective_local, "' or "), collapse = "")
+        } else {
+            ""
+        }
+        stop(
+            "SpaMTPdb resource '", resource, "' (version ", version,
+            ") was not found in ", local_desc,
+            "cache directory '", cache_dir_display,
+            "' with offline = TRUE. ",
+            "Prefetch resources on a networked machine with ",
+            "SpaMTPdb::prefetchSpaMTPdb() (or loadSpaMTPDatabase()), ",
+            "or point localDir / databaseLocalDir to staged .rds files.",
+            call. = FALSE
+        )
+    }
+
+    if (grepl(
+        "Failed to download|Could not resolve host|Connection refused|Failed to connect|Timeout was reached|Network is unreachable|SSL connect error|AnnotationHub could not provide|bfcdownload|BiocFileCache",
+        msg,
+        ignore.case = TRUE
+    )) {
+        clean_reason <- gsub("[[:space:]]+", " ", trimws(msg))
+        if (nchar(clean_reason) > 240L) {
+            clean_reason <- paste(
+                c(substr(clean_reason, 1L, 237L), "..."),
+                collapse = ""
+            )
+        }
+        stop(
+            "Could not retrieve SpaMTPdb resource '", resource,
+            "' (version ", version, "; cache directory '", cache_dir_display,
+            "'): ", clean_reason,
+            " For offline or compute-node execution, prefetch resources while online ",
+            "(e.g. SpaMTPdb::prefetchSpaMTPdb() or loadSpaMTPDatabase()), ",
+            "stage .rds files via localDir / databaseLocalDir, ",
+            "set offline = TRUE when already cached, or supply a custom db/index.",
+            call. = FALSE
+        )
+    }
+
+    stop(msg, call. = FALSE)
 }
 
 .spamtp_db_cache_key <- function(resource, version, source, localDir, verify) {
@@ -90,14 +191,45 @@
     if (!is.logical(verify) || length(verify) != 1L || is.na(verify)) {
         stop("verify must be TRUE or FALSE.", call. = FALSE)
     }
-    if (is.null(localDir)) {
-        configured <- getOption("SpaMTPdb.resource_dir", "")
-        if (!nzchar(configured)) configured <- Sys.getenv("SPAMTPDB_RESOURCE_DIR", "")
-        if (nzchar(configured)) localDir <- configured
+    if (!is.null(version) &&
+        (!is.character(version) || length(version) != 1L ||
+            is.na(version) || !nzchar(trimws(version)))) {
+        stop(
+            "version must be a single non-empty character string or 'latest'.",
+            call. = FALSE
+        )
     }
-    key <- .spamtp_db_cache_key(resource, version, source, localDir, verify)
-    if (!isTRUE(refresh) && exists(key, envir = .spamtp_db_cache, inherits = FALSE)) {
-        return(get(key, envir = .spamtp_db_cache, inherits = FALSE))
+    if (!is.null(localDir) &&
+        (!is.character(localDir) || length(localDir) != 1L ||
+            is.na(localDir) || !nzchar(trimws(localDir)))) {
+        stop("localDir must be NULL or one non-empty directory path.", call. = FALSE)
+    }
+    .spamtp_configured_option_dir("SpaMTPdb.cache_dir")
+    effective_local <- localDir
+    if (is.null(effective_local)) {
+        configured <- .spamtp_configured_option_dir("SpaMTPdb.resource_dir")
+        if (!is.null(configured)) {
+            if (!dir.exists(configured)) {
+                stop(
+                    "Configured SpaMTPdb.resource_dir does not exist: ",
+                    configured,
+                    call. = FALSE
+                )
+            }
+            effective_local <- configured
+        } else {
+            env_dir <- trimws(Sys.getenv("SPAMTPDB_RESOURCE_DIR", ""))
+            if (nzchar(env_dir)) {
+                if (!dir.exists(env_dir)) {
+                    stop(
+                        "Configured SPAMTPDB_RESOURCE_DIR does not exist: ",
+                        env_dir,
+                        call. = FALSE
+                    )
+                }
+                effective_local <- env_dir
+            }
+        }
     }
 
     if (!requireNamespace("SpaMTPdb", quietly = TRUE)) {
@@ -108,17 +240,45 @@
         )
     }
 
-    value <- SpaMTPdb::spaMTPdbResource(
-        resource = resource,
-        version = version,
-        local_dir = localDir,
-        hub = hub,
-        offline = offline,
-        verify = verify
+    resolved_version <- if (is.null(version) || identical(version, "latest")) {
+        avail_versions <- tryCatch(
+            SpaMTPdb::spaMTPdbVersion(),
+            error = function(e) character()
+        )
+        if (length(avail_versions)) as.character(avail_versions[[1L]]) else "latest"
+    } else {
+        as.character(version[[1L]])
+    }
+
+    key <- .spamtp_db_cache_key(
+        resource, resolved_version, source, effective_local, verify
+    )
+    if (!isTRUE(refresh) && exists(key, envir = .spamtp_db_cache, inherits = FALSE)) {
+        return(get(key, envir = .spamtp_db_cache, inherits = FALSE))
+    }
+
+    value <- tryCatch(
+        SpaMTPdb::spaMTPdbResource(
+            resource = resource,
+            version = resolved_version,
+            localDir = localDir,
+            hub = hub,
+            offline = offline,
+            verify = verify
+        ),
+        error = function(e) {
+            .spamtp_wrap_db_error(
+                e,
+                resource = resource,
+                version = resolved_version,
+                effective_local = effective_local,
+                offline = offline
+            )
+        }
     )
     resource_metadata <- SpaMTPdb::spaMTPdbResource(
         resource = resource,
-        version = version,
+        version = resolved_version,
         metadata = TRUE
     )
 
@@ -132,7 +292,7 @@
             resource_metadata$location_prefix[[1L]],
             resource_metadata$rdata_path[[1L]]
         ),
-        local_dir = localDir,
+        local_dir = effective_local,
         offline = offline,
         verify_local = verify
     )
@@ -268,7 +428,7 @@ loadSpaMTPDatabase <- function(
 #' @param version Optional SpaMTPdb resource version. `NULL` lists every
 #'   available external version.
 #'
-#' @return A data frame describing resources in SpaMTPdb.
+#' @return A `S4Vectors::DataFrame` describing resources in SpaMTPdb.
 #' @export
 #'
 #' @examples
@@ -365,10 +525,16 @@ spaMTPDatabaseInfo <- function(version = NULL) {
 #'
 #' @param resource Resource name in `SpaMTPData::spaMTPDataResources()`.
 #' @param version Resource release version or `"latest"`.
-#' @param localDir Optional staged resource directory passed as `local_dir`.
+#' @param localDir Optional staged resource directory.
 #' @param hub Optional pre-created `ExperimentHub` object.
 #' @param metadata Return only the registry row without loading the resource.
 #' @param offline Use local files or verified cache only.
+#' @param fallbackUrl Logical; allow fallback download from the published
+#'   archive URL when ExperimentHub retrieval is unavailable (default = `TRUE`).
+#' @param cacheDir Optional download cache directory path (`NULL` uses the
+#'   default `SpaMTPData` user cache directory).
+#' @param timeout Download timeout in seconds (default = `1800`).
+#' @param retries Maximum download attempts (default = `3L`).
 #' @param verify Verify local files against published sizes and MD5 checksums.
 #' @param ... Additional arguments passed to `SpaMTPData::spaMTPData()`.
 #'
@@ -386,9 +552,78 @@ loadSpaMTPData <- function(
     hub = NULL,
     metadata = FALSE,
     offline = FALSE,
+    fallbackUrl = TRUE,
+    cacheDir = NULL,
+    timeout = 1800,
+    retries = 3L,
     verify = TRUE,
     ...
 ) {
+    if (missing(resource) || !is.character(resource) || length(resource) != 1L ||
+        is.na(resource) || !nzchar(trimws(resource))) {
+        stop(
+            "resource must be one non-empty resource name; see SpaMTPData::spaMTPDataResources().",
+            call. = FALSE
+        )
+    }
+    dots <- list(...)
+    if ("local_dir" %in% names(dots)) {
+        if (missing(localDir)) {
+            localDir <- dots$local_dir
+        } else if (!identical(localDir, dots$local_dir)) {
+            stop(
+                "Conflicting 'localDir' and legacy 'local_dir' arguments supplied to loadSpaMTPData(); use 'localDir' only.",
+                call. = FALSE
+            )
+        }
+        dots$local_dir <- NULL
+    }
+    if ("cache_dir" %in% names(dots)) {
+        if (missing(cacheDir)) {
+            cacheDir <- dots$cache_dir
+        } else if (!identical(cacheDir, dots$cache_dir)) {
+            stop(
+                "Conflicting 'cacheDir' and legacy 'cache_dir' arguments supplied to loadSpaMTPData(); use 'cacheDir' only.",
+                call. = FALSE
+            )
+        }
+        dots$cache_dir <- NULL
+    }
+    if ("fallback_url" %in% names(dots)) {
+        if (missing(fallbackUrl)) {
+            fallbackUrl <- dots$fallback_url
+        } else if (!identical(fallbackUrl, dots$fallback_url)) {
+            stop(
+                "Conflicting 'fallbackUrl' and legacy 'fallback_url' arguments supplied to loadSpaMTPData(); use 'fallbackUrl' only.",
+                call. = FALSE
+            )
+        }
+        dots$fallback_url <- NULL
+    }
+
+    if (!is.logical(verify) || length(verify) != 1L || is.na(verify)) {
+        stop("verify must be TRUE or FALSE.", call. = FALSE)
+    }
+    if (!is.logical(fallbackUrl) || length(fallbackUrl) != 1L || is.na(fallbackUrl)) {
+        stop("fallbackUrl must be TRUE or FALSE.", call. = FALSE)
+    }
+    if (!is.null(localDir) &&
+        (!is.character(localDir) || length(localDir) != 1L ||
+            is.na(localDir) || !nzchar(trimws(localDir)))) {
+        stop("localDir must be NULL or one non-empty directory path.", call. = FALSE)
+    }
+    if (!is.null(cacheDir) &&
+        (!is.character(cacheDir) || length(cacheDir) != 1L ||
+            is.na(cacheDir) || !nzchar(trimws(cacheDir)))) {
+        stop("cacheDir must be NULL or one non-empty directory path.", call. = FALSE)
+    }
+    if (!is.numeric(timeout) || length(timeout) != 1L || !is.finite(timeout) || timeout <= 0) {
+        stop("timeout must be a single positive finite number.", call. = FALSE)
+    }
+    if (!is.numeric(retries) || length(retries) != 1L || !is.finite(retries) ||
+        retries < 1 || retries != floor(retries)) {
+        stop("retries must be a positive integer.", call. = FALSE)
+    }
     if (!requireNamespace("SpaMTPData", quietly = TRUE)) {
         stop(
             "Loading experimental resources requires the SpaMTPData package. ",
@@ -396,19 +631,73 @@ loadSpaMTPData <- function(
             call. = FALSE
         )
     }
-    if (!is.logical(verify) || length(verify) != 1L || is.na(verify)) {
-        stop("verify must be TRUE or FALSE.", call. = FALSE)
-    }
+
+    target_formals <- names(formals(SpaMTPData::spaMTPData))
+    has_dots <- "..." %in% target_formals
+    local_arg <- if ("localDir" %in% target_formals) "localDir" else "local_dir"
+    cache_arg <- if ("cacheDir" %in% target_formals) "cacheDir" else "cache_dir"
+    fallback_arg <- if ("fallbackUrl" %in% target_formals) "fallbackUrl" else "fallback_url"
+
     args <- list(
         resource = resource,
-        version = version,
-        local_dir = localDir,
-        offline = offline
+        version = version
     )
-    if (!is.null(hub)) args$hub <- hub
-    if (isTRUE(metadata)) args$metadata <- TRUE
-    if (!isTRUE(verify)) args$verify <- verify
-    value <- do.call(SpaMTPData::spaMTPData, c(args, list(...)))
+    if (local_arg %in% target_formals || has_dots) {
+        args[local_arg] <- list(localDir)
+    }
+    if ("offline" %in% target_formals || has_dots) {
+        args$offline <- offline
+    }
+    if (!is.null(hub) && ("hub" %in% target_formals || has_dots)) {
+        args$hub <- hub
+    }
+    if (isTRUE(metadata) && ("metadata" %in% target_formals || has_dots)) {
+        args$metadata <- TRUE
+    }
+    if (!is.null(cacheDir) && (cache_arg %in% target_formals || has_dots)) {
+        args[[cache_arg]] <- cacheDir
+    }
+    if ((fallback_arg %in% target_formals) || (!isTRUE(fallbackUrl) && has_dots)) {
+        args[[fallback_arg]] <- fallbackUrl
+    }
+    if (("timeout" %in% target_formals) || (!identical(as.numeric(timeout), 1800) && has_dots)) {
+        args$timeout <- timeout
+    }
+    if (("retries" %in% target_formals) || (!identical(as.integer(retries), 3L) && has_dots)) {
+        args$retries <- as.integer(retries)
+    }
+    if (!isTRUE(verify) && ("verify" %in% target_formals || has_dots)) {
+        args$verify <- verify
+    }
+    value <- tryCatch(
+        do.call(SpaMTPData::spaMTPData, c(args, dots)),
+        error = function(e) {
+            msg <- gsub(
+                "(?<!SpaMTPData::)spaMTPDataResources\\(\\)",
+                "SpaMTPData::spaMTPDataResources()",
+                conditionMessage(e),
+                perl = TRUE
+            )
+            if (grepl("Unknown SpaMTPData resource", msg, fixed = TRUE) &&
+                !grepl("Valid resources:", msg, fixed = TRUE)) {
+                avail <- tryCatch(
+                    unique(as.character(
+                        SpaMTPData::spaMTPDataResources(version = version)$resource
+                    )),
+                    error = function(err) character()
+                )
+                avail <- avail[!is.na(avail) & nzchar(avail)]
+                if (length(avail)) {
+                    stop(
+                        msg, " Valid resources: ",
+                        paste(avail, collapse = ", "), ".",
+                        call. = FALSE
+                    )
+                }
+            }
+            stop(msg, call. = FALSE)
+        }
+    )
     if (isTRUE(metadata)) return(value)
     .sanitizeExperimentMetadata(value, sampleLabel = as.character(resource)[[1L]])
 }

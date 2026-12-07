@@ -11,7 +11,7 @@ spaMTPDatabaseInfo(version = NULL)
 available external version.}
 }
 \value{
-A data frame describing resources in SpaMTPdb.
+A \code{S4Vectors::DataFrame} describing resources in SpaMTPdb.
 }
 \description{
 Inspect SpaMTP database resources

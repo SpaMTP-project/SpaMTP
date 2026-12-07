@@ -12,7 +12,8 @@ statPlot(
   bottomCutoff = NULL,
   topCutoff = NULL,
   logData = FALSE,
-  verbose = FALSE
+  verbose = FALSE,
+  ...
 )
 }
 \arguments{
@@ -40,6 +41,9 @@ values (default = FALSE).}
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
 message will be shown, else the message will be suppressed (default =
 FALSE).}
+
+\item{...}{Unused; misspelt or retired arguments raise an error with a
+rename hint.}
 }
 \value{
 A data.frame containing per-group mean intensities (optionally
@@ -52,4 +56,8 @@ Helper function for QC plots by generating intensity count data
 data(spamtp_example)
 spe <- spamtp_example$experiment
 statPlot(spe, groupBy = "region")
+}
+\seealso{
+\code{\link[=mzViolinPlot]{mzViolinPlot()}}, \code{\link[=mzBoxPlot]{mzBoxPlot()}}, \code{\link[=mzRidgePlot]{mzRidgePlot()}},
+\code{\link[Cardinal:summarizeFeatures]{summarizeFeatures()}}
 }

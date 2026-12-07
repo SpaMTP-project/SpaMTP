@@ -28,6 +28,8 @@
 #'   `colData()` column. Use this when the assay holds a feature subset but the
 #'   full-spectrum total ion current (TIC) was recorded, so that subsetting does
 #'   not change the normalization denominator.
+#' @param ... Reserved for method dispatch; unused or misspelt arguments raise
+#'   an error with a rename hint (see [argumentNaming]).
 #'
 #' @details Sparse input stays sparse while at most half of the normalized
 #'   values are nonzero; otherwise the result is stored as an ordinary
@@ -36,6 +38,7 @@
 #'   result, so file-backed intensities are not loaded into memory.
 #'
 #' @return An object of the same container family with normalized values.
+#' @seealso [scaleSMData()], [tmmNormalize()], [binSpaMTP()], [experimentAccess]
 #' @export
 #'
 #' @examples
@@ -57,14 +60,15 @@ methods::setGeneric(
     "normalizeSMData",
     function(
         data,
-                     normalizationType = "TIC",
-                     scaleFactor = NULL,
-                     altExp = NULL,
-                     assayName = "counts",
-                     verbose = TRUE,
-                     libSizes = NULL
+        normalizationType = "TIC",
+        scaleFactor = NULL,
+        altExp = NULL,
+        assayName = "counts",
+        verbose = TRUE,
+        libSizes = NULL,
+        ...
     ) {
-        methods::standardGeneric("normalizeSMData")
+        standardGeneric("normalizeSMData")
     }
 )
 
@@ -96,16 +100,22 @@ methods::setGeneric(
 #' @export
 methods::setMethod(
     "normalizeSMData",
-    "SingleCellExperiment",
+    "SummarizedExperiment",
     function(
         data,
-                     normalizationType = "TIC",
-                     scaleFactor = NULL,
-                     altExp = NULL,
-                     assayName = "counts",
-                     verbose = TRUE,
-                     libSizes = NULL
+        normalizationType = "TIC",
+        scaleFactor = NULL,
+        altExp = NULL,
+        assayName = "counts",
+        verbose = TRUE,
+        libSizes = NULL,
+        ...
     ) {
+        .checkDots(
+            ...,
+            fn = "normalizeSMData",
+            formalNames = setdiff(names(formals(normalizeSMData)), "...")
+        )
         normalizationType <- .normalizationType(normalizationType)
         counts <- .assayData(data, assay = altExp, layer = assayName)
         if (!nrow(counts) || !ncol(counts) || anyNA(counts) ||
@@ -180,13 +190,19 @@ methods::setMethod(
     "MSImagingExperiment",
     function(
         data,
-                     normalizationType = "TIC",
-                     scaleFactor = NULL,
-                     altExp = NULL,
-                     assayName = "counts",
-                     verbose = TRUE,
-                     libSizes = NULL
+        normalizationType = "TIC",
+        scaleFactor = NULL,
+        altExp = NULL,
+        assayName = "counts",
+        verbose = TRUE,
+        libSizes = NULL,
+        ...
     ) {
+        .checkDots(
+            ...,
+            fn = "normalizeSMData",
+            formalNames = setdiff(names(formals(normalizeSMData)), "...")
+        )
         if (!is.null(altExp) && !identical(altExp, "main")) {
             stop("Cardinal objects do not contain alternative experiments.", call. = FALSE)
         }
@@ -223,8 +239,14 @@ methods::setMethod(
     "normalizeSMData", "MSImagingArrays",
     function(
         data, normalizationType = "TIC", scaleFactor = NULL,
-                     altExp = NULL, assayName = "counts", verbose = TRUE, libSizes = NULL
+        altExp = NULL, assayName = "counts", verbose = TRUE,
+        libSizes = NULL, ...
     ) {
+        .checkDots(
+            ...,
+            fn = "normalizeSMData",
+            formalNames = setdiff(names(formals(normalizeSMData)), "...")
+        )
         if (!is.null(altExp) && !identical(altExp, "main")) {
             stop("Cardinal objects do not contain alternative experiments.", call. = FALSE)
         }
@@ -245,13 +267,25 @@ methods::setMethod(
     "ANY",
     function(
         data,
-                     normalizationType = "TIC",
-                     scaleFactor = NULL,
-                     altExp = NULL,
-                     assayName = "counts",
-                     verbose = TRUE,
-                     libSizes = NULL
+        normalizationType = "TIC",
+        scaleFactor = NULL,
+        altExp = NULL,
+        assayName = "counts",
+        verbose = TRUE,
+        libSizes = NULL,
+        ...
     ) {
+        .checkDots(
+            ...,
+            fn = "normalizeSMData",
+            formalNames = setdiff(names(formals(normalizeSMData)), "...")
+        )
+        if (is.matrix(data) || inherits(data, "Matrix") || .isDelayed(data)) {
+            stop(
+                "normalizeSMData() requires a SpatialExperiment or SummarizedExperiment container, not a bare matrix.",
+                call. = FALSE
+            )
+        }
         .requireExperiment(data, "SingleCellExperiment")
     }
 )
@@ -278,9 +312,12 @@ methods::setMethod(
 #'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment.
 #'   See [experimentAccess] for the experiment/matrix distinction.
+#' @param ... Unused; misspelt or retired arguments raise an error with a
+#'   rename hint (see [argumentNaming]).
 #'
 #' @return Bioconductor experiment with count values normalised and corrected
 #'   for between categories
+#' @seealso [normalizeSMData()], [scaleSMData()], [runDE()], [experimentAccess]
 #' @export
 #'
 #' @examples
@@ -295,7 +332,13 @@ tmmNormalize <- function(
     normalizationType = "CPM",
     cpmScaleFactor = 1e6,
     altExp = NULL,
-    assayName = "counts") {
+    assayName = "counts",
+    ...) {
+    .checkDots(
+        ...,
+        fn = "tmmNormalize",
+        formalNames = setdiff(names(formals(tmmNormalize)), "...")
+    )
     .requireExperiment(combinedObj, "SummarizedExperiment")
     normalizationType <- match.arg(
         normalizationType,
@@ -402,10 +445,13 @@ tmmNormalize <- function(
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
 #'   message will be shown, else the message will be suppressed (default =
 #'   FALSE).
-
+#' @param ... Unused; misspelt or retired arguments raise an error with a
+#'   rename hint.
 #'
 #' @return A data.frame containing per-group mean intensities (optionally
 #'   filtered by quantile cutoffs and log10-transformed) required for QC plots.
+#' @seealso [mzViolinPlot()], [mzBoxPlot()], [mzRidgePlot()],
+#'   [summarizeFeatures()]
 #' @export
 #'
 #' @examples
@@ -420,8 +466,14 @@ statPlot <- function(
     bottomCutoff = NULL,
     topCutoff = NULL,
     logData = FALSE,
-    verbose = FALSE
+    verbose = FALSE,
+    ...
 ) {
+    .checkDots(
+        ...,
+        fn = "statPlot",
+        formalNames = setdiff(names(formals(statPlot)), "...")
+    )
     assayMatrix <- .assayData(data, assay = altExp, layer = assayName)
     metadata <- .cellMetadata(data)
     groups <- if (is.null(groupBy)) {
@@ -503,14 +555,87 @@ statPlot <- function(
     return(df2)
 }
 
+.resolveDistributionMZs <- function(data, mzs, altExp = NULL, ppm = 50) {
+    if (!is.numeric(ppm) || length(ppm) != 1L || is.na(ppm) || ppm < 0) {
+        stop("`ppm` must be a single non-negative number (or Inf).", call. = FALSE)
+    }
+    if (is.null(mzs)) {
+        return(NULL)
+    }
+    if ((!is.numeric(mzs) && !is.character(mzs)) || is.complex(mzs) ||
+        !length(mzs) || anyNA(mzs)) {
+        stop(
+            "`mzs` must be NULL or a non-empty vector of numeric m/z values or character feature IDs.",
+            call. = FALSE
+        )
+    }
+    if (is.numeric(mzs) && any(!is.finite(mzs))) {
+        stop("`mzs` must contain finite numeric values.", call. = FALSE)
+    }
+    if (is.character(mzs) && any(!nzchar(trimws(mzs)))) {
+        stop("`mzs` must not contain blank feature IDs.", call. = FALSE)
+    }
+    experiment <- .experimentForAssay(data, altExp)
+    feat_ids <- rownames(experiment)
+    if (is.null(feat_ids) || !length(feat_ids)) {
+        stop("Selected experiment has no named features.", call. = FALSE)
+    }
+    masses <- tryCatch(
+        .massValues(.featureMetadata(data, altExp), feat_ids),
+        error = function(e) NULL
+    )
+    format_mz_label <- function(id, exact_id) {
+        if (is.null(masses)) {
+            return(id)
+        }
+        idx <- match(id, feat_ids)
+        mz_val <- if (!is.na(idx)) masses[[idx]] else NA_real_
+        if (!is.finite(mz_val)) {
+            return(id)
+        }
+        if (grepl("^mz-", id)) {
+            return(paste0("m/z ", format(round(mz_val, 4), trim = TRUE, scientific = FALSE)))
+        }
+        if (exact_id) {
+            return(id)
+        }
+        paste0(id, " (m/z ", format(round(mz_val, 4), trim = TRUE, scientific = FALSE), ")")
+    }
+    if (is.numeric(mzs)) {
+        ids <- findNearestMZ(data, as.numeric(mzs), altExp = altExp, ppm = ppm)
+        labels <- vapply(ids, format_mz_label, character(1), exact_id = FALSE)
+    } else {
+        ids <- character(length(mzs))
+        labels <- character(length(mzs))
+        for (i in seq_along(mzs)) {
+            tok <- mzs[[i]]
+            if (tok %in% feat_ids) {
+                ids[[i]] <- tok
+                labels[[i]] <- tok
+            } else {
+                num_tok <- .parseNumeric(tok)
+                if (is.finite(num_tok)) {
+                    ids[[i]] <- findNearestMZ(data, num_tok, altExp = altExp, ppm = ppm)
+                    labels[[i]] <- format_mz_label(ids[[i]], exact_id = FALSE)
+                } else {
+                    stop("Unknown feature ID in `mzs`: ", tok, call. = FALSE)
+                }
+            }
+        }
+    }
+    keep <- !duplicated(ids)
+    list(ids = unname(ids[keep]), labels = unname(labels[keep]))
+}
+
 
 #' Generates a ridge plot of spatial metabolic intensity data
 #'
 #' @param data Bioconductor experiment containing the metabolomic intensity
 #'   data.
 #' @param groupBy Name of the `colData()` column to group by (default = NULL).
-#' @param mzs Vector of characters defining which features (m/z's) to label on
-#'   the plot. If `NULL` no features will be labeled (default = NULL).
+#' @param mzs Numeric `m/z` values (resolved via [findNearestMZ()] within `ppm`)
+#'   or character feature IDs to label on the plot. If `NULL`, no features are
+#'   labeled (default = `NULL`).
 #' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
 #'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment.
@@ -532,9 +657,14 @@ statPlot <- function(
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
 #'   message will be shown, else the message will be suppressed (default =
 #'   FALSE).
+#' @param ppm Maximum relative mass error in parts per million for numeric `mzs`
+#'   lookups (default = `50`; use `Inf` for unbounded lookup). Passed to
+#'   [findNearestMZ()].
+#' @param ... Additional arguments; legacy aliases (such as `colours` or
+#'   `group.by`) are validated or emit migration hints.
 #'
 #' @return A `ggplot` ridge-plot object.
-#'
+#' @seealso [mzViolinPlot()], [mzBoxPlot()], [statPlot()], [findNearestMZ()]
 #' @export
 #'
 #' @examples
@@ -557,10 +687,26 @@ mzRidgePlot <- function(
     bins = 1000,
     logData = FALSE,
     cols = NULL,
-    verbose = FALSE
+    verbose = FALSE,
+    ppm = 50,
+    ...
 ) {
+    .checkDots(
+        ...,
+        allowed = "colours",
+        fn = "mzRidgePlot",
+        formalNames = setdiff(names(formals(mzRidgePlot)), "...")
+    )
+    dots <- list(...)
+    if ("colours" %in% names(dots)) {
+        if (!missing(cols) && !identical(cols, dots$colours)) {
+            stop("Supply either `cols` or `colours`, not both.", call. = FALSE)
+        }
+        cols <- dots$colours
+    }
     .requireSuggested("ggridges")
-    data <- statPlot(
+    resolved <- .resolveDistributionMZs(data, mzs, altExp = altExp, ppm = ppm)
+    stat_df <- statPlot(
         data = data,
         groupBy = groupBy,
         altExp = altExp,
@@ -572,7 +718,7 @@ mzRidgePlot <- function(
     )
 
     ridge_plot <- ggplot2::ggplot(
-        data,
+        stat_df,
         ggplot2::aes(y = .data$var, x = .data$x, fill = .data$var)
     ) +
         ggridges::geom_density_ridges(
@@ -583,16 +729,19 @@ mzRidgePlot <- function(
         ggridges::theme_ridges() +
         ggplot2::labs(title = title, x = xLab, y = yLab)
 
-    if (!(is.null(cols))) {
+    if (!is.null(cols)) {
         ridge_plot <- ridge_plot + ggplot2::scale_fill_manual(values = cols)
     }
 
-    if (!(is.null(mzs))) {
-        # gets feature data
-        label_data <- data[data$mz %in% mzs, ]
-        label_data$Features <- factor(label_data$mz, levels = mzs)
+    if (!is.null(resolved)) {
+        idx <- match(stat_df$mz, resolved$ids)
+        keep <- !is.na(idx)
+        label_data <- stat_df[keep, , drop = FALSE]
+        label_data$Features <- factor(
+            resolved$labels[idx[keep]],
+            levels = resolved$labels
+        )
 
-        # Plot feature points for both features
         ridge_plot <- ridge_plot +
             ggplot2::geom_point(
                 data = label_data,
@@ -619,8 +768,9 @@ mzRidgePlot <- function(
 #' @param data Bioconductor experiment containing the metabolomic intensity
 #'   data.
 #' @param groupBy Name of the `colData()` column to group by (default = NULL).
-#' @param mzs Vector of characters defining which features (m/z's) to label on
-#'   the plot. If `NULL` no features will be labeled (default = NULL).
+#' @param mzs Numeric `m/z` values (resolved via [findNearestMZ()] within `ppm`)
+#'   or character feature IDs to plot. If `NULL`, plots per-group feature means
+#'   across all features (default = `NULL`).
 #' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
 #'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment.
@@ -643,9 +793,15 @@ mzRidgePlot <- function(
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
 #'   message will be shown, else the message will be suppressed (default =
 #'   FALSE).
+#' @param ppm Maximum relative mass error in parts per million for numeric `mzs`
+#'   lookups (default = `50`; use `Inf` for unbounded lookup). Passed to
+#'   [findNearestMZ()].
+#'
+#' @param ... Optional plotting alias (`colours` for `cols`); unused or retired
+#'   arguments raise an error with a rename hint.
 #'
 #' @return A `ggplot` violin-plot object.
-#'
+#' @seealso [mzBoxPlot()], [mzRidgePlot()], [statPlot()], [findNearestMZ()]
 #' @export
 #'
 #' @examples
@@ -668,30 +824,44 @@ mzViolinPlot <- function(
     topCutoff = NULL,
     logData = FALSE,
     cols = NULL,
-    verbose = FALSE
+    verbose = FALSE,
+    ppm = 50,
+    ...
 ) {
-    if (!is.null(mzs)) {
+    .checkDots(
+        ...,
+        allowed = "colours",
+        fn = "mzViolinPlot",
+        formalNames = setdiff(names(formals(mzViolinPlot)), "...")
+    )
+    dots <- list(...)
+    if ("colours" %in% names(dots)) {
+        if (!missing(cols) && !identical(cols, dots$colours)) {
+            stop("Supply either `cols` or `colours`, not both.", call. = FALSE)
+        }
+        cols <- dots$colours
+    }
+    resolved <- .resolveDistributionMZs(data, mzs, altExp = altExp, ppm = ppm)
+    if (!is.null(resolved)) {
         .requireExperiment(data, "SingleCellExperiment")
         experiment <- .experimentForAssay(data, altExp)
         if (!methods::is(experiment, "SingleCellExperiment")) {
             experiment <- methods::as(experiment, "SingleCellExperiment")
         }
         SummarizedExperiment::colData(experiment) <- SummarizedExperiment::colData(data)
-        features <- vapply(
-            mzs,
-            function(feature) {
-                if (feature %in% rownames(experiment)) feature else findNearestMZ(data, feature, altExp)
-            },
-            character(1)
-        )
-        if (!assayName %in% SummarizedExperiment::assayNames(experiment)) {
-            stop("Assay `", assayName, "` was not found.", call. = FALSE)
+        avail_assays <- SummarizedExperiment::assayNames(experiment)
+        if (!assayName %in% avail_assays) {
+            stop(
+                "Assay `", assayName, "` was not found. Available assays: ",
+                paste(avail_assays, collapse = ", "), ".",
+                call. = FALSE
+            )
         }
         .requireSuggested("scater")
         pointFunction <- if (isTRUE(showPoints)) ggplot2::geom_point else NULL
         plot <- scater::plotExpression(
             experiment,
-            features = features,
+            features = resolved$ids,
             x = groupBy,
             exprs_values = assayName,
             point_fun = pointFunction
@@ -703,7 +873,7 @@ mzViolinPlot <- function(
         return(plot)
     }
 
-    data <- statPlot(
+    stat_df <- statPlot(
         data = data,
         groupBy = groupBy,
         altExp = altExp,
@@ -715,7 +885,7 @@ mzViolinPlot <- function(
     )
 
     violin_plot <- ggplot2::ggplot(
-        data,
+        stat_df,
         ggplot2::aes(x = .data$var, y = .data$x, fill = .data$var)
     ) +
         ggplot2::geom_violin() +
@@ -729,33 +899,9 @@ mzViolinPlot <- function(
         )
     }
 
-    if (!(is.null(cols))) {
+    if (!is.null(cols)) {
         violin_plot <- violin_plot + ggplot2::scale_fill_manual(values = cols)
     }
-
-    if (!(is.null(mzs))) {
-        # gets feature data
-        label_data <- data[data$mz %in% mzs, ]
-        label_data$Features <- factor(label_data$mz, levels = mzs)
-
-        # Plot feature points for both features
-        violin_plot <- violin_plot +
-            ggplot2::geom_point(
-                data = label_data,
-                ggplot2::aes(
-                    x = .data$var,
-                    y = .data$x,
-                    color = .data$Features
-                ),
-                size = 3,
-                shape = 19
-            ) +
-            ggplot2::guides(
-                fill = ggplot2::guide_legend(override.aes = list(shape = NA)),
-                color = ggplot2::guide_legend(override.aes = list(size = 3))
-            )
-    }
-
 
     return(violin_plot)
 }
@@ -766,8 +912,9 @@ mzViolinPlot <- function(
 #' @param data Bioconductor experiment containing the metabolomic intensity
 #'   data.
 #' @param groupBy Name of the `colData()` column to group by (default = NULL).
-#' @param mzs Vector of characters defining which features (m/z's) to label on
-#'   the plot. If `NULL` no features will be labeled (default = NULL).
+#' @param mzs Numeric `m/z` values (resolved via [findNearestMZ()] within `ppm`)
+#'   or character feature IDs to label on the plot. If `NULL`, no features are
+#'   labeled (default = `NULL`).
 #' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
 #'   for the primary experiment. See [experimentAccess].
 #' @param assayName Expression assay name within the selected experiment.
@@ -790,9 +937,15 @@ mzViolinPlot <- function(
 #' @param verbose Boolean indicating whether to show the message. If TRUE the
 #'   message will be shown, else the message will be suppressed (default =
 #'   FALSE).
+#' @param ppm Maximum relative mass error in parts per million for numeric `mzs`
+#'   lookups (default = `50`; use `Inf` for unbounded lookup). Passed to
+#'   [findNearestMZ()].
+#'
+#' @param ... Optional plotting alias (`colours` for `cols`); unused or retired
+#'   arguments raise an error with a rename hint.
 #'
 #' @return A `ggplot` box-plot object.
-#'
+#' @seealso [mzViolinPlot()], [mzRidgePlot()], [statPlot()], [findNearestMZ()]
 #' @export
 #'
 #' @examples
@@ -813,9 +966,25 @@ mzBoxPlot <- function(
     topCutoff = NULL,
     logData = FALSE,
     cols = NULL,
-    verbose = FALSE
+    verbose = FALSE,
+    ppm = 50,
+    ...
 ) {
-    data <- statPlot(
+    .checkDots(
+        ...,
+        allowed = "colours",
+        fn = "mzBoxPlot",
+        formalNames = setdiff(names(formals(mzBoxPlot)), "...")
+    )
+    dots <- list(...)
+    if ("colours" %in% names(dots)) {
+        if (!missing(cols) && !identical(cols, dots$colours)) {
+            stop("Supply either `cols` or `colours`, not both.", call. = FALSE)
+        }
+        cols <- dots$colours
+    }
+    resolved <- .resolveDistributionMZs(data, mzs, altExp = altExp, ppm = ppm)
+    stat_df <- statPlot(
         data = data,
         groupBy = groupBy,
         altExp = altExp,
@@ -827,7 +996,7 @@ mzBoxPlot <- function(
     )
 
     box_plot <- ggplot2::ggplot(
-        data,
+        stat_df,
         ggplot2::aes(x = .data$var, y = .data$x, fill = .data$var)
     ) +
         ggplot2::geom_boxplot() +
@@ -841,16 +1010,19 @@ mzBoxPlot <- function(
         )
     }
 
-    if (!(is.null(cols))) {
+    if (!is.null(cols)) {
         box_plot <- box_plot + ggplot2::scale_fill_manual(values = cols)
     }
 
-    if (!(is.null(mzs))) {
-        # gets feature data
-        label_data <- data[data$mz %in% mzs, ]
-        label_data$Features <- factor(label_data$mz, levels = mzs)
+    if (!is.null(resolved)) {
+        idx <- match(stat_df$mz, resolved$ids)
+        keep <- !is.na(idx)
+        label_data <- stat_df[keep, , drop = FALSE]
+        label_data$Features <- factor(
+            resolved$labels[idx[keep]],
+            levels = resolved$labels
+        )
 
-        # Plot feature points for both features
         box_plot <- box_plot +
             ggplot2::geom_point(
                 data = label_data,

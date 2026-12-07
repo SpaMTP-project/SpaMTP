@@ -9,10 +9,17 @@ findSpatiallyVariableMetabolites(
   altExp = NULL,
   assayName = "logcounts",
   nfeatures = 2000,
-  maxSpots = 5000,
+  maxSpots = NULL,
   seed = 1,
   verbose = TRUE,
-  sampleId = NULL
+  sampleId = NULL,
+  k = 10L,
+  alternative = c("greater", "two.sided"),
+  pValueMethod = c("permutation", "analytic"),
+  nPermutations = 999L,
+  minDetected = 5L,
+  BPPARAM = BiocParallel::SerialParam(),
+  ...
 )
 }
 \arguments{
@@ -26,48 +33,121 @@ See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{nfeatures}{Maximum variable features selected.}
 
-\item{maxSpots}{Maximum pixels for the dense distance matrix; NULL uses all.}
+\item{maxSpots}{Optional maximum pixels to sample per section; \code{NULL}
+(default) uses all pixels with sparse kNN weights.}
 
-\item{seed}{Random seed for sampling; caller RNG state is restored.}
+\item{seed}{Random seed for pixel subsampling and spatial permutations;
+caller RNG state is restored.}
 
 \item{verbose}{Show progress messages.}
 
-\item{sampleId}{A sample_id in colData. Required for multiple samples.}
+\item{sampleId}{A \code{sample_id} in \code{colData}. Required for multiple samples.}
+
+\item{k}{Positive integer number of spatial nearest neighbours for sparse
+inverse-squared-distance weights (default = \code{10L}, clamped to \code{n - 1}).}
+
+\item{alternative}{Alternative hypothesis: \code{"greater"} (default, positive
+spatial autocorrelation \code{I > E[I]}) or \code{"two.sided"}.}
+
+\item{pValueMethod}{Method for p-value calculation: \code{"permutation"} (default,
+Monte Carlo spatial coordinate permutation) or \code{"analytic"} (normal
+approximation under randomization variance).}
+
+\item{nPermutations}{Positive integer maximum number of spatial coordinate
+permutations when \code{pValueMethod = "permutation"} (default = \code{999L};
+minimum attainable permutation p-value is \code{1 / (nPermutations + 1)}).}
+
+\item{minDetected}{Minimum number of non-minimum pixel observations required
+to test a feature (default = \code{5L}; clamped on tiny fixtures with fewer than
+\code{2 * minDetected} pixels).}
+
+\item{BPPARAM}{BiocParallel execution parameters used to parallelize feature
+blocks when \code{BiocParallel::bpnworkers(BPPARAM) > 1L} (default =
+\code{BiocParallel::SerialParam()}).}
+
+\item{...}{Unused; retired argument names (such as \code{max_spots} or \code{assay})
+raise an error with a migration hint (see \link{argumentNaming}).}
 }
 \value{
-A SpatialExperiment with statistics, BH-adjusted p-values, flags and
-ranks in rowData of the selected experiment. Settings and sampled pixel
-IDs are stored in metadata(object)$moransi.
+A SpatialExperiment with per-sample Moran's \emph{I} tables stored in
+\code{metadata(target)$moransi_by_sample[[sampleId]]} of the selected
+experiment, latest-run statistics in \code{rowData()} of the selected
+experiment, and run metadata in \code{metadata(target)$moransi}.
 }
 \description{
 Screens measured features within a single tissue section for global spatial
-autocorrelation using \code{ape::Moran.I()} with row-standardized inverse squared
-Euclidean distance weights. Samples are analysed separately and constant
-features return \code{NA}.
+autocorrelation using Moran's \emph{I} with row-standardized sparse
+k-nearest-neighbour inverse squared Euclidean distance weights and Monte
+Carlo spatial permutation or normal-approximation p-values. Samples and
+experiments (\code{"main"} vs \code{altExp}) are stored separately so sequential runs
+never overwrite earlier results; constant or ultra-sparse features return
+\code{NA}.
 }
 \details{
-\strong{Statistic and null hypothesis:} For each finite, non-constant feature in
-the selected \code{sampleId}, computes global Moran's \emph{I} (\code{MoransI_observed})
-using inverse squared Euclidean distance weights (\code{w_ij = 1 / d_ij^2}, zero
-diagonal, row-standardized internally by \code{ape::Moran.I()}). Tests the
-two-sided null hypothesis of complete spatial randomness (zero linear
-spatial autocorrelation) via \code{ape::Moran.I()}'s normal approximation
-(\code{MoransI_p.value}).
+\strong{Statistic and null hypothesis:} For each finite feature in the selected
+\code{sampleId} with at least \code{minDetected} non-minimum observations, builds a
+sparse row-standardized inverse squared Euclidean distance weight matrix over
+the \code{k} nearest spatial neighbours of each pixel (\code{k} is clamped to \code{n - 1}
+when a sample has \verb{<= k} pixels) via \code{FNN::get.knn()} and
+\code{Matrix::sparseMatrix()}, and computes global Moran's \emph{I}
+(\code{MoransI_observed}) in \code{O(n * k)} memory and time. By default
+(\code{alternative = "greater"}, \code{pValueMethod = "permutation"}), tests the
+one-sided null hypothesis of complete spatial randomness against positive
+spatial autocorrelation (\code{I > E[I]}) via Monte Carlo spatial coordinate
+permutations (\code{nPermutations = 999L}, with Besag-Clifford sequential stopping
+for clearly non-significant features while evaluating all \code{nPermutations} for
+tail candidates), avoiding normal-approximation anti-conservatism on sparse
+MSI peaks. Setting \code{pValueMethod = "analytic"} uses the Cliff-Ord
+randomization variance normal approximation (\code{lower.tail = FALSE}, avoiding
+\code{1 - p} underflow).
 
-\strong{Multiple testing:} Benjamini-Hochberg adjustment (\code{MoransI_p.adjust}) is
-applied across all tested features in the selected experiment and
-\code{sampleId}. Features are ranked by ascending \code{MoransI_p.value} and then
-descending \code{abs(MoransI_observed)}.
+\strong{Per-sample and per-experiment storage:} Each run stores a \code{DataFrame} of
+per-feature results in \code{S4Vectors::metadata(target)$moransi_by_sample[[sampleId]]}
+on the selected experiment (\code{object} for the primary experiment, or
+\code{SingleCellExperiment::altExp(object, altExp)} for an alternative experiment)
+so sequential analyses across tissue sections or \code{altExp} modalities never
+overwrite earlier results. The latest run's columns are also written to
+\code{rowData()} of the selected experiment, and \code{metadata(target)$moransi}
+records run settings and all analysed \code{samples}. Retrieve any sample's and
+modality's top features with
+\code{getSpatiallyVariableMetabolites(object, altExp = ..., sampleId = ...)}.
 
-\strong{Assumptions and caveats:} Defaults to \code{"logcounts"} because the normal
-approximation in \code{ape::Moran.I()} is sensitive to heavy right-skew, extreme
-intensity hotspots, and zero-inflation on untransformed counts. Requires at
+\strong{Multiple testing and Monte Carlo p-value floor:} Benjamini-Hochberg
+adjustment (\code{MoransI_p.adjust}) is applied across all \code{m} tested features in
+the selected experiment and \code{sampleId}. Under \code{pValueMethod = "permutation"},
+exact Monte Carlo p-values \code{(exceed + 1) / (done + 1)} have a discrete floor
+of \code{1 / (nPermutations + 1)} (\code{0.001} at \code{nPermutations = 999L}). Across \code{m}
+tested features, Benjamini-Hochberg \code{MoransI_p.adjust} can reach target FDR
+\code{q} only when at least \code{ceiling(m / ((nPermutations + 1) * q))} features
+attain that floor (for example, at least 40 of 2,000 tested features for
+\code{BH <= 0.05} at \code{nPermutations = 999L}). Increase \code{nPermutations} (for
+example \code{9999L}) or set \code{pValueMethod = "analytic"} when finer tail
+resolution is required on small candidate sets. Features are ranked by
+ascending \code{MoransI_p.value} and then descending \code{MoransI_observed} (for
+\code{alternative = "greater"}) or descending \code{abs(MoransI_observed)} (for
+\code{alternative = "two.sided"}).
+
+\strong{Runtime scaling:} Spatial neighbour search and sparse weight construction
+scale as \verb{O(n log n + n * k)} in \code{O(n * k)} memory (never allocating a dense
+\verb{n x n} matrix). Under \code{pValueMethod = "permutation"}, ultra-sparse features
+(\verb{<= 24} non-minimum pixels) evaluate permutations via \verb{O(m_+^2 * k)} sparse kNN index
+lookups, low-kurtosis bulk null (\code{p > 0.10}) or extreme upper-tail features
+are screened analytically using exact Cliff-Ord randomization moments, and
+remaining candidate features use graduated Besag-Clifford sequential stopping across
+L3-cache-bounded blocks; pass a multi-worker \code{BPPARAM} (for example
+\code{BiocParallel::MulticoreParam(4)}) to parallelize across feature blocks on
+large \verb{40k}-\verb{100k} pixel sections.
+
+\strong{Assumptions and caveats:} Defaults to \code{"logcounts"} to reduce sensitivity
+to heavy right-skew and extreme single-pixel intensity hotspots. Requires at
 least four pixels with distinct finite 2D coordinates in one tissue sample.
-When \code{maxSpots} subsamples a large section (default \code{5000}), effective
-spatial density changes and the sampled pixel IDs are recorded in
-\code{metadata(object)$moransi$pixels}. Results are exploratory single-section
-screens and do not establish biological-replicate reproducibility across
-specimens.
+Features with fewer than \code{minDetected} non-minimum values (clamped to
+\code{min(minDetected, max(2L, floor(n / 2)))} only when \code{n < 2 * minDetected})
+receive \code{NA} statistics and p-values. When \code{maxSpots} subsamples a large
+section, effective spatial density changes and the sampled pixel IDs are
+recorded in \code{metadata(target)$moransi$pixels}. Results are exploratory
+single-section screens and do not establish biological-replicate
+reproducibility across specimens.
 }
 \examples{
 x <- SpatialExperiment::SpatialExperiment(
@@ -76,8 +156,6 @@ x <- SpatialExperiment::SpatialExperiment(
     spatialCoords = cbind(x = 1:6, y = 0),
     colData = S4Vectors::DataFrame(row.names = paste0("p", 1:6))
 )
-if (requireNamespace("ape", quietly = TRUE)) {
-    x <- findSpatiallyVariableMetabolites(x)
-    getSpatiallyVariableMetabolites(x)
-}
+x <- findSpatiallyVariableMetabolites(x)
+getSpatiallyVariableMetabolites(x)
 }

@@ -13,11 +13,12 @@
         conditions = if (is.null(result$settings$group)) NULL else vector(as.character(metadata[[result$settings$group]][ids])),
         region_field = field, units = result$settings$coordinate_units, modalities = list()
     )
+    wf_assay <- result$settings$workflow_assay %||% "workflow"
     payload$modalities <- lapply(names(result$analysis), function(name) {
         E <- .assayData(
             result$object,
             result$settings$assay_names[[name]],
-            "workflow"
+            wf_assay
         )
         rd <- .featureMetadata(
             result$object,
@@ -194,13 +195,14 @@
     region <- result$region_analysis$field
     xy <- SpatialExperiment::spatialCoords(result$object)
     spatial <- ncol(xy) >= 2L && all(is.finite(xy))
+    wf_assay <- result$settings$workflow_assay %||% "workflow"
     for (name in names(result$analysis)) {
         assay <- result$settings$assay_names[[name]]
         features <- head(result$analysis[[name]]$pca$features, 3)
         if (!length(features)) next
         if (spatial) {
             ids <- .wf_preview_indices(metadata, region, maxPoints)
-            small <- .wf_modality_spatial(result$object, assay, features, ids)
+            small <- .wf_modality_spatial(result$object, assay, features, ids, assayName = wf_assay)
             panels <- plotSpatialFeature(small,
                 features = features, assayName = "workflow",
                 pointSize = 0.8, combine = FALSE
@@ -224,7 +226,7 @@
                 small <- result$object[, ids, drop = FALSE]
                 plots[[paste0("native_violin_", name)]] <- mzViolinPlot(small,
                     groupBy = region,
-                    mzs = features, altExp = assay, assayName = "workflow", showPoints = FALSE
+                    mzs = features, altExp = assay, assayName = wf_assay, showPoints = FALSE
                 ) +
                     ggplot2::labs(
                         title = paste(name, "regional feature distributions"),

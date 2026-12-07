@@ -35,7 +35,8 @@ test_that("region order and association anchors do not depend on collation", {
     x$anatomy <- rep(c("cc", "CP", "ACB", "OT"), 4)
     r <- withr::with_collate("C", runSpaMTPWorkflow(x, regionWorkflowSpecs(),
         group = "condition", regions = "anatomy", npcs = 2, associationFeatures = 2,
-        native = list(moran = FALSE, graph_pca = FALSE)
+        native = list(moran = FALSE, graph_pca = FALSE),
+        structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
     ))
     for (n in names(r$analysis)) {
         expect_identical(
@@ -84,8 +85,9 @@ test_that("native spatial results use recorded within-sample inputs and public f
     skip_if_not_installed("ape")
     x <- regionWorkflowFixture()
     r <- runSpaMTPWorkflow(x, regionWorkflowSpecs(),
-        group = "condition", regions = "anatomy", npcs = 2,
-        native = list(moran = TRUE, graph_pca = TRUE, max_points = 6, max_features = 4)
+        group = "condition", regions = "anatomy", npcs = 2, associationFeatures = 0,
+        native = list(moran = TRUE, graph_pca = TRUE, max_points = 6, max_features = 4),
+        structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
     )
     expect_identical(r$region_analysis$field, "anatomy")
     expect_null(r$analysis$arbitrary_RNA_name$pathways)
@@ -118,8 +120,9 @@ test_that("single-omic clustering produces browsable regions without claiming mu
     E[4:7, 9:16] <- E[4:7, 9:16] + 50
     SummarizedExperiment::assay(x, "counts") <- E
     r <- runSpaMTPWorkflow(x, regionWorkflowSpecs()[1],
-        clusters = 2, npcs = 2,
-        native = list(moran = FALSE, graph_pca = FALSE)
+        clusters = 2, npcs = 2, associationFeatures = 0,
+        native = list(moran = FALSE, graph_pca = FALSE),
+        structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
     )
     expect_null(r$joint)
     expect_identical(r$clustering$input, "main / PCA")
@@ -134,10 +137,12 @@ test_that("single-omic clustering produces browsable regions without claiming mu
 
 test_that("region extensions preserve replicate contrasts and are independent of study labels", {
     x <- regionWorkflowFixture()
+    fast_structure <- list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
     r <- runSpaMTPWorkflow(x, regionWorkflowSpecs(),
         group = "condition", replicate = "donor", regions = "anatomy",
         contrasts = list(treated_control = list(numerator = "treated", denominator = "control", paired = TRUE)),
-        npcs = 2, native = list(moran = FALSE, graph_pca = FALSE)
+        npcs = 2, associationFeatures = 0, native = list(moran = FALSE, graph_pca = FALSE),
+        structure = fast_structure
     )
     r$package_version <- "earlier_analysis_version"
     new <- analyzeSpaMTPRegions(r,
@@ -150,8 +155,9 @@ test_that("region extensions preserve replicate contrasts and are independent of
     y <- x
     y$anatomy <- ifelse(x$anatomy == "core", "甲 <script>", "unrelated tissue")
     renamed <- runSpaMTPWorkflow(y, regionWorkflowSpecs(),
-        group = "condition", regions = "anatomy", npcs = 2,
-        native = list(moran = FALSE, graph_pca = FALSE)
+        group = "condition", regions = "anatomy", npcs = 2, associationFeatures = 0,
+        native = list(moran = FALSE, graph_pca = FALSE),
+        structure = fast_structure
     )
     for (n in names(r$analysis)) {
         actual <- renamed$region_analysis$modalities[[n]]$tables[["甲 <script>"]]

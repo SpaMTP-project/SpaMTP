@@ -31,6 +31,7 @@
         return(result)
     }
     ranking <- indices <- provenance <- list()
+    wf_assay <- result$settings$workflow_assay %||% "workflow"
     for (name in names(result$analysis)) {
         index <- result$resources[[name]]$pathway_index
         cfg <- result$settings$modalities[[name]]$pathways
@@ -41,13 +42,13 @@
             spec <- result$settings$modalities[[name]]
             result$object <- createPathwayAssay(result$object,
                 analyteType = "genes",
-                altExp = result$settings$assay_names[[name]], assayName = "workflow", outputExperiment = assay,
+                altExp = result$settings$assay_names[[name]], assayName = wf_assay, outputExperiment = assay,
                 pathwayIndex = index, organism = spec$species, duplicateGenes = cfg$duplicate_genes %||% "error", verbose = FALSE
             )
             result$analysis[[name]]$pathways$identity_assay <- assay
         }
         markers <- findAllDEMs(result$object,
-            ident = field, altExp = assay, assayName = "workflow",
+            ident = field, altExp = assay, assayName = wf_assay,
             method = "markers", minRegionSize = result$region_analysis$min_region_size, spatialBlocks = 0
         )
         if (!identical(markers$status, "completed")) next
@@ -68,7 +69,7 @@
         result$analysis[[name]]$pathways$member_equivalence <- .wf_pathway_equivalence(enrichment)
         result$analysis[[name]]$pathways$identity_markers <- markers
         if (isTRUE(cfg$geseca) && any(result$analysis[[name]]$pathways$coverage$eligible)) {
-            E <- .assayData(result$object, assay, "workflow")
+            E <- .assayData(result$object, assay, wf_assay)
             result$analysis[[name]]$pathways$geseca <- runRAMPGeseca(E,
                 pathwayIndex = index,
                 organism = result$settings$modalities[[name]]$species %||% "custom",

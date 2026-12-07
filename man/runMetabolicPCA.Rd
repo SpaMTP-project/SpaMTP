@@ -13,7 +13,7 @@ runMetabolicPCA(
   showVariancePlot = FALSE,
   binResolution = NULL,
   resolutionUnits = "ppm",
-  binMethod = "sum",
+  binMethod = NULL,
   reductionName = "pca",
   verbose = TRUE,
   features = NULL,
@@ -52,9 +52,12 @@ binning m/z peaks. If set to \code{NULL}, no binning will be performed (default
 must be provided for this parameter to be implemented (default = "ppm").}
 
 \item{binMethod}{Character string defining the method to use for binning
-respective m/z peaks that fall within a bin. Options for this parameter can
-be one of "sum", "mean", "max" or "min". \code{binResolution} must be provided
-for this parameter to be implemented (default = "sum").}
+respective m/z peaks that fall within a bin (\code{"sum"}, \code{"mean"}, \code{"max"},
+or \code{"min"}). When \code{NULL} (default), selects \code{"mean"} for known log- or
+scaled-scale assays (\code{"logcounts"}, \code{"lognorm"}, \code{"data"}, \code{"scaled"},
+\code{"scale.data"}) and \code{"sum"} for linear intensity assays (\code{"counts"},
+\code{"normcounts"}, \code{"intensity"}, \code{"area"}, etc.). \code{binResolution} must be
+provided for this parameter to be implemented.}
 
 \item{reductionName}{Name in \code{SingleCellExperiment::reducedDimNames()} for
 the resulting embedding (default = \code{"pca"}). Stored on the primary

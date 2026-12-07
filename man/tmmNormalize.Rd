@@ -11,7 +11,8 @@ tmmNormalize(
   normalizationType = "CPM",
   cpmScaleFactor = 1e+06,
   altExp = NULL,
-  assayName = "counts"
+  assayName = "counts",
+  ...
 )
 }
 \arguments{
@@ -38,6 +39,9 @@ for the primary experiment. See \link{experimentAccess}.}
 
 \item{assayName}{Expression assay name within the selected experiment.
 See \link{experimentAccess} for the experiment/matrix distinction.}
+
+\item{...}{Unused; misspelt or retired arguments raise an error with a
+rename hint (see \link{argumentNaming}).}
 }
 \value{
 Bioconductor experiment with count values normalised and corrected
@@ -52,4 +56,7 @@ data(spamtp_example)
 spe <- spamtp_example$experiment
 normalized <- tmmNormalize(spe, ident = "region", refIdent = "left")
 SummarizedExperiment::assayNames(normalized)
+}
+\seealso{
+\code{\link[=normalizeSMData]{normalizeSMData()}}, \code{\link[=scaleSMData]{scaleSMData()}}, \code{\link[=runDE]{runDE()}}, \link{experimentAccess}
 }

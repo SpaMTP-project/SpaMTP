@@ -25,24 +25,43 @@ rows are returned with \code{structure_valid = FALSE} and missing features.}
 }
 \value{
 A data frame with functional-group counts, ion-mode scores, and a
-human-readable \code{structure_evidence} field. \code{dehydration_sites} counts
-alcohol OH groups on saturated, non-aromatic carbons with an adjacent
-carbon-bound hydrogen available for local elimination.
-\code{max_water_losses} is the supported bound, capped at two: paired losses
-require distinct OH groups and sufficient donor hydrogens in one connected
-component while preserving carbon valence. Carboxylic acids, phenols and
-ethers do not supply alcohol-elimination sites. These fields encode
-structural compatibility; fragmentation abundance, rearrangements and
-reaction energetics require additional evidence. Invalid structures have
-missing values.
+human-readable \code{structure_evidence} field, carrying attribute
+\code{spamtp_smiles_engine_version}. \code{dehydration_sites} counts alcohol OH
+groups on saturated, non-aromatic carbons with an adjacent carbon-bound
+hydrogen available for local elimination. \code{max_water_losses} is the
+supported bound, capped at two: paired losses require distinct OH groups
+and sufficient donor hydrogens in one connected component while preserving
+carbon valence. Carboxylic acids, phenols and ethers do not supply
+alcohol-elimination sites. These fields encode structural compatibility;
+fragmentation abundance, rearrangements and reaction energetics require
+additional evidence. Invalid structures have missing values.
 }
 \description{
 A lightweight, dependency-free SMILES graph parser identifies common
 metabolite functional groups and derives interpretable positive-ion,
-negative-ion, alkali-binding, and neutral-mass priors. The parser is intended
-for candidate prioritization rather than pKa, proton-affinity, or quantum
-chemistry calculations. Stereochemistry is accepted but does not change the
-counts.
+negative-ion, alkali-binding, and neutral-mass priors. Disconnected simple
+inorganic counter-ions (such as \verb{[Na+]}, \verb{[K+]}, \verb{[Ca+2]}, \verb{[Cl-]}, \verb{[OH-]},
+and \verb{[NH4+]}) are stripped when an organic carbon-containing component
+remains, and deprotonated acidic anions and protonated non-quaternary cations
+are neutralised at the graph level before scoring while preserving permanent
+organic cations and their counter-balanced zwitterionic anions. The parser is
+intended for candidate prioritization rather than pKa, proton-affinity, or
+quantum chemistry calculations. Stereochemistry is accepted but does not
+change the counts.
+}
+\details{
+Permanent organic cations (quaternary ammonium \verb{[N+]}, heteroaromatic \verb{[n+]},
+sulfonium \verb{[S+]}, phosphonium \verb{[P+]}, excluding dipolar bonds such as nitro
+\verb{[N+](=O)[O-]} or N-oxide \verb{[N+][O-]}) receive a high positive-mode prior even
+in net-neutral zwitterions (\code{positive_mode_score >= 0.88}). Dipolar amine and
+heteroaromatic N-oxides (\verb{R3[N+][O-]}) retain their \verb{[N+][O-]} bond during
+neutralisation and contribute a basic \verb{[O-]} protonation site
+(\code{positive_mode_score >= 0.78}), whereas non-basic nitro groups do not. In inner salts
+such as betaine, carnitine, phosphatidylcholine, and sphingomyelin, the
+permanent quaternary \verb{[N+]} balances one intramolecular carboxylate or
+phosphodiester \verb{[O-]} (\code{net_charge == 0}), so that counter-balanced \verb{[O-]} is
+not protonated into a free carboxylic or phosphoric acid site for
+\verb{[M-H]-} deprotonation (\code{carboxyl_sites == 0} / \code{phosphate_acid_sites == 0}).
 }
 \examples{
 deconvolveSMILES(c("CCO", "CC(O)C(O)=O"))

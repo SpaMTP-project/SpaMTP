@@ -25,73 +25,63 @@ options(width = 88)
 
 # Overview
 
-SpaMTP annotates mass spectrometry imaging (MSI) features by matching observed
-m/z to plausible adducts within a mass tolerance. It ranks candidates using
-chemical priors and optional first-stage mass spectrometry (MS1) evidence.
+`SpaMTP` annotates mass spectrometry imaging (MSI) features by matching observed
+`m/z` values to candidate adducts within a mass tolerance and ranking matched
+hypotheses with chemical priors and optional first-stage mass spectrometry (MS1)
+evidence.
 
-The guide starts with one compound and simulated masses so each scoring step
-can be inspected. It then searches the complete chemical reference for a
-declared subset of measured mouse-brain features, compares score thresholds
-and carries the retained identities into pathway analysis. The scores rank
-candidates under the selected ion-mode, adduct and MS1 settings.
+This guide is organized into four methodological parts:
+
+1. **Chemical model** (Section 2): functional groups, ionizable sites and adduct
+   rules derived from SMILES structures.
+2. **Computational model** (Section 3): index construction with structural
+   pruning, `ppm` matching and multiplicative heuristic scoring.
+3. **Empirical evaluation** (Section 4): full-RaMP tissue queries, reference
+   lipid recall, decoy-to-target ratios and score-threshold sensitivity.
+4. **Biological application** (Section 5): multi-candidate ambiguity handling,
+   panel-wide normalization before compound aggregation and pathway workflow
+   inspection.
+
+The [data-access guide](Modern_Data_Access.html) introduces the containers used
+here, the [pathway-resource guide](Pathway_Database_Integration.html) details
+reference pathway provenance and the [complete workflow](End_to_End_Workflow.html)
+combines paired MSI and transcriptomic evidence.
 
 ## Relation to the published SpaMTP method
 
-In Causer *et al.* (*Nature Methods*, 2026), SpaMTP's annotation workflow was
-validated using exact-mass `ppm` matching against four separate pre-computed
-adduct tables — `HMDB_db` (HMDB 5.0), `Lipidmaps_db` (LIPID MAPS), `Chebi_db`
-(ChEBI), and `GNPS_db` (GNPS) — alongside METASPACE integration
-(`getMetaspace()`), lipid-class simplification (`refineLipids()`), and
-pathway/correlation-based refinement (with RaMP-DB used downstream for pathway
-analysis). In the Bioconductor release, `annotateSM(db = NULL)` defaults instead
-to the unified versioned **RaMP 3.0.7** chemical table (`chem_props` via
-`SpaMTPdb`, which integrates HMDB, LIPID MAPS, ChEBI, KEGG, Reactome, and
-WikiPathways under canonical `RAMP_C_*` IDs so annotation connects directly to
-pathway analysis); the four published reference tables (`HMDB_db`,
-`Lipidmaps_db`, `Chebi_db`, `GNPS_db`) remain available through
-`loadSpaMTPDatabase()` and can still be supplied via `db`. Setting
-`minScore = 0` applies no post-query score filter, though index-time structural
-pruning (`minStructureScore = 0.05`, exchangeable-proton, reactive-site, and
-water-loss checks) still removes structurally implausible ions by default:
+The published `SpaMTP` workflow (Causer *et al.*, *Nature Methods*, 2026) used
+exact-mass `ppm` matching against four reference databases, followed by
+METASPACE integration and downstream pathway and correlation analyses. The
+Bioconductor implementation extends this workflow with a unified RaMP reference,
+SMILES-derived structural priors, candidate scoring and optional MS1
+diagnostics:
 
-- **Published core**: accurate-mass `ppm` matching (originally against
-  `HMDB_db`, `Lipidmaps_db`, `Chebi_db`, and `GNPS_db`), METASPACE import,
-  lipid nomenclature simplification, and downstream pathway/correlation
-  refinement.
+- **Published core**: accurate-mass `ppm` matching against `HMDB_db`,
+  `Lipidmaps_db`, `Chebi_db` and `GNPS_db` (all still loadable via
+  `loadSpaMTPDatabase()` and accepted via `db`), METASPACE import
+  (`getMetaspace()`), lipid nomenclature simplification (`refineLipids()`) and
+  downstream pathway/correlation refinement.
 - **Bioconductor extensions**: unified RaMP 3.0.7 (`chem_props`) default
-  reference, SMILES-derived functional-group ionization priors and structural
-  pruning (`annotateSMILESStructure()`, `buildMZAnnotationIndex()`),
-  multiplicative heuristic candidate scoring (`queryMZAnnotationIndex()` /
-  `annotateSM()`), and opt-in isotope, MALDI matrix-ion and adduct-group
-  diagnostics (`flagIsotopePeaks()`, `flagMatrixPeaks()`, `groupAdductPeaks()`,
-  `estimateAnnotationFDR()`).
-
-## Annotation stages
-
-1. Parse functional groups and ionization sites from simplified molecular-input
-   line-entry system (SMILES) strings.
-2. Apply ion-mode, matrix and molecule-specific adduct rules.
-3. Build a sorted index and query observed m/z values.
-4. Score mass, structure, isotope and adduct-family evidence.
-5. Store candidates and select a score threshold for analysis.
-
-The [data-access guide](Modern_Data_Access.html) introduces the containers used
-here. For downstream interpretation, the
-[pathway-resource guide](Pathway_Database_Integration.html) explains reference
-coverage and the [complete workflow](End_to_End_Workflow.html) relates candidate
-chemistry to spatial patterns.
+  reference under canonical `RAMP_C_*` identifiers, SMILES-derived ionization
+  priors and structural pruning (`annotateSMILESStructure()`,
+  `buildMZAnnotationIndex()`), multiplicative heuristic candidate scoring
+  (`queryMZAnnotationIndex()`, `annotateSM()`) and opt-in MS1 diagnostics
+  (`flagIsotopePeaks()`, `flagMatrixPeaks()`, `groupAdductPeaks()`,
+  `estimateDecoyRatio()` — with `estimateAnnotationFDR()` retained as a
+  compatibility alias).
 
 ```{r load-package, message=FALSE, warning=FALSE}
 library(SpaMTP)
 library(SpatialExperiment)
 ```
 
-# RaMP snapshot and identifiers
+# Chemical model: SMILES, functional groups and adduct rules
 
-`SpaMTPdb` supplies versioned RaMP chemical and pathway tables. Chemical
-records retain structures, formulae, masses, names, source IDs and `RAMP_C_*`
-IDs. `source = "auto"` resolves these resources; a staged directory supports
-offline use. The registry below describes the `chem_props` resource.
+## RaMP snapshot and worked 2-hydroxyglutarate record
+
+`SpaMTPdb` supplies versioned RaMP chemical and pathway tables with structures,
+formulae, monoisotopic masses, common names, source identifiers and `RAMP_C_*`
+keys.
 
 ```{r load-ramp-resources, message=FALSE, warning=FALSE}
 ramp_registry <- spaMTPDatabaseInfo(version = "3.0.7")
@@ -99,17 +89,12 @@ chem_props_registry <- ramp_registry[ramp_registry$resource == "chem_props", ]
 chem_props_registry[, c("resource", "version", "rows", "columns", "bytes", "md5")]
 ```
 
-
-# A worked 2-hydroxyglutarate example
-
-A single RaMP record and simulated ion masses show how indexing and scoring
-work. The complete-database example below then applies the same steps to a
-mouse striatal section.
-
-`loadSpaMTPDatabase()` retrieves the verified RaMP chemical table; `target_db`
-is its HMDB record of D-2-hydroxyglutaric acid (2HG; neutral mass 148.0372 Da).
-`annotateSMILESStructure()` adds functional groups and ionization-site counts
-from its `iso_smiles` structure.
+A single RaMP record and simulated ion masses illustrate how structural parsing,
+indexing and scoring operate before moving to a full tissue panel.
+`loadSpaMTPDatabase()` retrieves the verified RaMP tables; `target_db` selects
+the HMDB record for D-2-hydroxyglutaric acid (2HG), and
+`annotateSMILESStructure()` parses functional groups and ionizable site counts
+from `iso_smiles`.
 
 ```{r target-database, message=FALSE, warning=FALSE}
 database <- loadSpaMTPDatabase(c(
@@ -127,15 +112,19 @@ t(target_db[, c(
 )])
 ```
 
-## Functional-group interpretation
+The selected D-2-hydroxyglutaric acid record has a neutral monoisotopic mass of
+`r sprintf("%.4f", target_db$monoisotop_mass[1])` Da, with two carboxyl groups
+and one alcohol hydroxyl group. In `SpaMTP`, `max_exchangeable_protons`
+(`r target_db$max_exchangeable_protons[1]`) counts strongly and moderately
+acidic protons (such as carboxyl, phosphate or sulfonic groups) eligible for
+negative-mode `[M - kH]k-` deprotonation; weakly acidic aliphatic alcohol `-OH`
+protons are tracked separately (`weak_acidic_sites`) rather than counted toward
+multi-deprotonation bounds.
 
-The returned columns describe functional groups such as acids, esters and
-ketones, using curated values and SMILES-derived annotations.
+## Ion-mode priors and structural site evidence
 
-# From functional groups to ion-mode behaviour
-
-`annotateSMILESStructure()` returns functional groups and chemical-prior scores
-for each ion mode. Inspect the mode-specific columns below.
+`annotateSMILESStructure()` derives mode-specific structural priors from the
+parsed functional groups:
 
 ```{r structure-priors}
 t(target_db[, c(
@@ -147,19 +136,17 @@ t(target_db[, c(
 )])
 ```
 
-## Evidence by ion mode
+Positive-mode protonation is generally favoured by basic nitrogen-containing
+groups, whereas carboxyl groups provide stronger evidence for negative-mode
+deprotonation. Oxygen-rich structures may also support alkali-metal adducts
+through coordination or chelation. These rules provide structural priors rather
+than direct evidence of ion formation; in MALDI imaging, observed ion species
+also depend on matrix selection, local salt abundance and tissue
+microenvironment.
 
-- **Positive mode:** basic nitrogens support protonation; carbonyl and ether
-  groups provide weaker evidence.
-- **Alkali/metal adducts:** donor atoms and chelation motifs support sodium or
-  potassium binding, including in molecules with weak basicity.
-- **Negative mode:** acidic groups support deprotonation; ordinary alcohols
-  provide weaker evidence.
-- **Neutral matching:** compares neutral molecular masses independently of
-  ionization-site requirements.
-
-For 2HG, two carboxyl groups support deprotonation. Its oxygen donors favour
-alkali binding over simple protonation. `structure_evidence` records the sites:
+For 2HG, the two carboxyl groups support negative-mode deprotonation, while its
+oxygen donors favour alkali coordination over simple protonation.
+`structure_evidence` records the contributing SMILES atom indices:
 
 ```{r structure-evidence}
 target_db[, c(
@@ -168,13 +155,10 @@ target_db[, c(
 )]
 ```
 
-Labels such as `O1` refer to positions in the supplied SMILES atom order.
-
 ## Predicted adduct families
 
-`predictAdductsFromSMILES()` derives plausible adducts from the supplied
-structure before peak matching. The leading positive- and negative-mode
-families are:
+`predictAdductsFromSMILES()` evaluates candidate adducts for a structure before
+any observed `m/z` is supplied:
 
 ```{r predict-adduct-space}
 adduct_columns <- c(
@@ -187,16 +171,13 @@ negative_space <- predictAdductsFromSMILES(target_db$iso_smiles, polarity = "neg
 head(negative_space[negative_space$retained, adduct_columns], 4)
 ```
 
-The following steps combine these structural predictions with observed mass
-and optional isotope and adduct-family evidence.
-
-# Adduct rules and structural constraints
+## Adduct rules and expected mass-to-charge ratio
 
 `adductRules()` returns each rule's mass shift, molecular multiplier, charge,
-proton losses, class and prior. Ion masses come from the adduct definitions
-of [MetaboCoreUtils](https://bioconductor.org/packages/MetaboCoreUtils)
-(`metabocoreutils_name`); SpaMTP adds the priors and structural constraints.
-Both `[M+H]+` and `M+H` notation are accepted.
+proton losses, complexity class and rule prior. Ion mass shifts follow the
+definitions in [MetaboCoreUtils](https://bioconductor.org/packages/MetaboCoreUtils)
+(`metabocoreutils_name`), augmented with `SpaMTP` priors and structural
+constraints. Both `[M+H]+` and `M+H` notations are accepted.
 
 ```{r adduct-rules}
 selected_adducts <- c("M+H", "M+Na", "M+2Na-H", "2M+H")
@@ -208,30 +189,33 @@ positive_rules[match(selected_adducts, positive_rules$name), c(
 )]
 ```
 
-Positive-mode rules also include `[M+H-H2O]+` and `[M+H-2H2O]+`.
-SMILES-derived `dehydration_sites` and `max_water_losses` match these
-fragment hypotheses to the structure's dehydration capacity. The example
-below shows the resulting candidates for measured tissue ions.
+Positive-mode rules also include `[M+H-H2O]+` and `[M+H-2H2O]+`, gated by
+SMILES-derived `dehydration_sites` and `max_water_losses`.
 
-## Expected mass-to-charge ratio
-
-For each rule, SpaMTP calculates
+For each adduct rule, the expected mass-to-charge ratio is
 
 \[
-m/z_{expected} =
-\frac{nM + \Delta m_{adduct} - \Delta m_{loss}}{|z|}.
+m/z_{\mathrm{expected}} =
+\frac{nM + \Delta m_{\mathrm{adduct}} - \Delta m_{\mathrm{loss}}}{|z|}.
 \]
 
-Here M is the neutral monoisotopic mass, n the molecular multiplier, z the
-signed charge, and the two mass increments describe added and lost groups.
+Here \(M\) is the neutral monoisotopic mass, \(n\) the molecular multiplier,
+\(z\) the signed charge, and \(\Delta m_{\mathrm{adduct}}\) and
+\(\Delta m_{\mathrm{loss}}\) are the masses of added and lost groups. In
+`adductRules()`, `mass_shift` stores the net mass change
+\(\Delta m_{\mathrm{adduct}} - \Delta m_{\mathrm{loss}}\) after accounting for
+adduct additions and neutral losses.
 
-The `mass_shift` column contains the signed sum of additions and losses.
+# Computational model: indexing, mass matching and heuristic scoring
 
-# Build the reusable index
+## Index construction and structural pruning
 
-`buildMZAnnotationIndex()` prepares the reference compounds and adduct rules
-for mass matching. Reuse `positive_index` for queries with the same database,
-polarity and adduct set.
+`buildMZAnnotationIndex()` expands reference compounds across the selected
+adduct rules into a mass-sorted search index. During index construction,
+structural pruning (`minStructureScore = 0.05` by default, alongside
+acidic-proton, reactive-site and water-loss checks) removes structurally
+incompatible compound–adduct pairs before querying. A built index can be reused
+across queries that share the same database, polarity and rule set.
 
 ```{r build-index}
 positive_index <- buildMZAnnotationIndex(target_db,
@@ -242,8 +226,6 @@ positive_index
 ion_table <- annotationIndexIons(positive_index)
 ion_table
 ```
-
-## Index inspection and reuse
 
 Querying exact expected masses with MS1 checks disabled isolates each
 hypothesis's structural contribution:
@@ -260,10 +242,8 @@ structure_rank[, c(
 )]
 ```
 
-## Chemical validity pruning
-
-The 2HG record permits at most two proton losses, so structural pruning
-excludes `[M-3H]3-` from the indexed search space.
+The 2HG record permits at most `r target_db$acidic_sites[1]` acidic proton
+losses, so structural pruning excludes `[M-3H]3-` from the negative-mode index:
 
 ```{r proton-pruning}
 negative_index <- buildMZAnnotationIndex(target_db,
@@ -273,16 +253,14 @@ negative_index <- buildMZAnnotationIndex(target_db,
 unique(annotationIndexIons(negative_index)$adduct)
 ```
 
-# Query and rank candidates
+## Querying within ppm tolerance
 
-`observed_mz` applies four simulated `ppm_offsets` to `ion_table`.
-`ms1Spectrum` adds relative intensities and a carbon-13 peak at
-`carbon13_spacing = 1.00335` Da above `[M+H]+`. For real data, use context from
-the same retention-time window, pixel or coherent region.
-
-`ppm = 5` sets the mass tolerance; `minScore = 0` retains all candidates
-within it for later filtering. The returned `ppm_error` is the absolute mass
-difference divided by expected m/z, multiplied by one million.
+`observed_mz` applies simulated `ppm_offsets` to `ion_table`, and `ms1_spectrum`
+supplies relative intensities together with a `13C` peak at `1.003355 Da` above
+`[M+H]+`. Setting `ppm = 5` enforces the mass-error bound
+\(|\mathrm{observed} - \mathrm{expected}| / \mathrm{expected} \times 10^6 \le 5\),
+while `minScore = 0` retains all matched candidates within that window for
+post-query inspection.
 
 ```{r query-index}
 ppm_offsets <- c(1.2, -1.4, 0.6, -0.8)
@@ -309,48 +287,46 @@ candidates[, c(
 )]
 ```
 
-## Mass-tolerance boundary
-
-Candidates outside the requested tolerance are removed before scoring:
+Candidates outside the requested `ppm` tolerance are excluded before scoring:
 
 ```{r ppm-boundary}
 outside_five_ppm <- ion_table$expected_mz[ion_table$adduct == "M+H"] * (1 + 5.1e-6)
 nrow(queryMZAnnotationIndex(outside_five_ppm, positive_index, ppm = 5))
 ```
 
-## Score components and interpretation
+## Multiplicative score definition and interpretation
 
-The final score is a multiplicative heuristic bounded in `[0, 1]`:
+The final candidate score combines mass agreement, adduct-rule priors,
+structural compatibility and available MS1 evidence as a product of seven
+bounded heuristic weights in `[0, 1]`:
 
 \[
-S = S_{mass} \times P_{rule} \times S_{chemical} \times S_{structure}
-    \times S_{reaction\ site} \times S_{isotope}
-    \times S_{adduct\ family}.
+S = S_{\mathrm{mass}} \times P_{\mathrm{rule}} \times S_{\mathrm{chemical}}
+    \times S_{\mathrm{structure}} \times S_{\mathrm{reactive}}
+    \times S_{\mathrm{isotope}} \times S_{\mathrm{network}}.
 \]
 
-Because the factors combine prior chemical plausibility with MS1 heuristics,
-**`score` is a prioritization rank rather than a calibrated posterior
-probability or false-discovery rate**. Setting `minScore = 0` applies no
-post-query score filter, returning every indexed candidate within `ppm`;
-however, structural pruning still happens by default when building and querying
-the index (`minStructureScore = 0.05`, exchangeable-proton and reactive-site
-checks, and water-loss eligibility checks). In the downstream examples below,
-`0.05` is used strictly as an exploratory low-stringency filter (`score >= 0.05`)
-to drop candidates with strongly conflicting adduct or structure priors while
-retaining plausible candidates for inspection. Supply `ms1Spectrum` to include
-isotope and adduct-family support in the score.
+| Factor | Output column | Range | Definition |
+|:--|:--|:--:|:--|
+| \(S_{\mathrm{mass}}\) | `mass_score` | `(0, 1]` | Gaussian mass-accuracy weight \(\exp[-0.5 \cdot (\Delta_{\mathrm{ppm}} / (\mathrm{ppm}/3))^2]\) (`1` at exact match) |
+| \(P_{\mathrm{rule}}\) | `rule_prior` | `(0, 1]` | Adduct-rule prior from `adductRules()` / `maldiMatrixRules()` (penalised by `0.05` when `|z| >= 2` and `M < 250 |z|`) |
+| \(S_{\mathrm{chemical}}\) | `chemical_score` | `{0.2, 1}` | CHO formula-to-mass consistency check (`0.2` if discrepancy exceeds `max(5, ppm)` ppm; `1` otherwise or when disabled via `checkFormulaMass = FALSE`) |
+| \(S_{\mathrm{structure}}\) | `structure_score` | `(0, 1]` | SMILES functional-group compatibility weight for protonation, deprotonation, alkali coordination or neutral rules |
+| \(S_{\mathrm{reactive}}\) | `reactive_site_score` | `{0.25, 1}` | Reactive-derivatization site verification (`1` for ordinary adducts or verified reactive sites; `0.25` when site counts are unknown) |
+| \(S_{\mathrm{isotope}}\) | `isotope_score` | `[0.05, 1]` | MS1 `13C` / `37Cl` / `34S` isotopologue spacing and intensity-ratio agreement (`1` when `ms1Spectrum` is omitted; `0.5` if expected `13C` is absent) |
+| \(S_{\mathrm{network}}\) | `adduct_network_score` | `{0.1, 1}` | MS1 base-monomer co-occurrence for multimers, matrix adducts and metal-exchange ions (`1` when monomer is present or not applicable; `0.1` when absent) |
 
-`checkFormulaMass = TRUE` checks CHO formula/ion mass consistency. The formula's
-monoisotopic mass and the selected ion rule predict an m/z; a discrepancy beyond
-the query tolerance, with a minimum of 5 ppm to allow rounded reference masses,
-gives `chemical_score = 0.2`. CHO candidates within this tolerance and other
-parsed formulae receive a factor of 1. Use `checkFormulaMass = FALSE` to compare
-rankings based on the other score components.
+**Interpretation boundary.** Because these factors represent heuristic priors
+and MS1 consistency weights rather than independent likelihoods, `score` is a
+heuristic ranking score, not a calibrated probability of molecular identity or
+false discovery rate (for example, `score = 0.8` does not mean an 80%
+probability of correct identification).
 
-## Adduct-family support
+## Adduct-family co-occurrence and vector queries
 
-This example compares the score of a dimer peak on its own and alongside its
-base monomer. `checkIsotopes = FALSE` turns off isotope scoring for this comparison.
+Comparing `[2M+H]+` alone versus alongside `[M+H]+` illustrates how
+`adduct_network_score` down-weights unsupported multimers (`checkIsotopes = FALSE`
+isolates the network factor):
 
 ```{r adduct-network}
 dimer_mz <- ion_table$expected_mz[ion_table$adduct == "2M+H"]
@@ -380,10 +356,8 @@ data.frame(
 )
 ```
 
-# Annotate individual mass values
-
-`annotateMZ()` is a convenience wrapper for individual or small batches of
-observed values. Supply `index` to reuse a prepared reference.
+For standalone numeric `m/z` vectors outside a `SpatialExperiment`, use
+`annotateMZ()` with a pre-built `index`:
 
 ```{r annotate-mz}
 single_result <- annotateMZ(observed_mz[["M+H"]],
@@ -396,45 +370,26 @@ single_result[, c(
 )]
 ```
 
-# Production use with the complete RaMP table
+# Empirical evaluation: full-RaMP tissue annotation and threshold sensitivity
 
-`annotateSM(db = NULL)` resolves RaMP through `SpaMTPdb`. For repeated calls,
-load the table and reuse an index. Omitting `adducts` uses all rules for the
-mode or matrix-assisted laser desorption/ionization (MALDI) matrix, subject to
-structural priors; specify a list when the acquisition protocol excludes ion
-families.
+## Complete-reference annotation on mouse striatal MSI
 
-## Precomputed structural features
+For RaMP `chem_props`, `buildMZAnnotationIndex()` joins `SpaMTPdb`'s precomputed
+`smiles_features` table by `iso_smiles` (for custom databases,
+`inferStructure = "auto"` parses up to 5,000 unique SMILES, or precompute with
+`annotateSMILESStructure()`). Selecting `maldiMatrix = "DHB"` configures
+singly charged positive-mode DHB rules.
 
-SpaMTPdb's `spaMTPdbResource("smiles_features")` supplies precomputed features,
-joined to `chem_props` by `iso_smiles`. For custom databases,
-`inferStructure = "auto"` parses up to 5,000 unique structures. For larger
-inputs, precompute with `annotateSMILESStructure()` or choose
-`inferStructure = "always"` with a `BPPARAM` execution parameter.
-
-## Complete-reference annotation of selected measured features
-
-This example searches the complete chemical reference for every fourth MSI
-feature, plus the two prespecified masses examined below. This deterministic
-subset keeps the tutorial fast; all 876 paired locations are retained from
-the archived 2,5-dihydroxybenzoic acid (DHB) MALDI/Visium striatal dataset.
-Use the unsliced object to annotate all 2,075 measured features.
-The source is a mouse section from a 6-hydroxydopamine (6-OHDA) lesion model
-(mouse 3, V11L12-038_B1;
-[GSM7392311](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM7392311)).
-The example uses the striatal locations retained in the source archive.
-See the [workflow guide](End_to_End_Workflow.html) for
-anatomy, lesion-side labels and paired molecular maps.
-
-Pinned data and references are cached after download. `ms1` pools mean
-intensities across these locations for section-level scoring. For pixel-specific
-co-occurrence, supply spectra from matching locations.
-
-By default (`altExp = NULL`), `annotateSM()` selects the primary MSI experiment
-and `rawMzColumn = "mz"` supplies measured masses.
-`returnOnlyAnnotated = FALSE` retains unmatched features; `saveIntermediate`
-stores ranked candidates in `metadata()$mz_annotation`. `annotationInfo()`
-reports the annotation engine and reference provenance.
+Below we query the full `r format(nrow(database$chem_props), big.mark = ",")`-record
+RaMP reference on a deterministic subset of the archived 6-OHDA mouse striatal
+MALDI/Visium dataset (`mouse_brain_dhb_striatum`,
+[GSM7392311](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM7392311)):
+every fourth MSI feature plus two focal ions (`m/z 264.2686` and `400.1466`)
+examined in the [complete workflow](End_to_End_Workflow.html). Mean intensities
+(`ms1`) and full-panel pixel totals (`full_panel_total`) are recorded from all
+2,075 measured features before subsetting. Setting `minScore = 0` and
+`saveIntermediate = TRUE` retains all matched candidates in
+`metadata(object)$mz_annotation` for threshold evaluation.
 
 ```{r production-pattern, message=FALSE, warning=FALSE}
 object <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
@@ -458,12 +413,11 @@ object <- annotateSM(object,
 annotationInfo(object)
 ```
 
-Use `annotationCandidates(object)` to inspect candidate identities, score
-components and `formula_status` for each measured feature.
+## Isotope and MALDI matrix-ion diagnostics
 
-## Inspect isotope and matrix-ion candidates
-
-Check for isotope and MALDI matrix-ion candidates using the full `ms1` peak list.
+`flagMatrixPeaks()` and `flagIsotopePeaks()` screen the full 2,075-peak list for
+known DHB background ions and candidate `13C` isotopologue pairs without
+removing features automatically:
 
 ```{r annotation-qc}
 matrix_flags <- flagMatrixPeaks(ms1$mz,
@@ -477,23 +431,10 @@ data.frame(
 )
 ```
 
-Matrix flags identify mass coincidences; isotope flags use mass spacing and
-mean-intensity ratios. Supplying a feature-by-location intensity matrix also
-checks profile correlation. The flags mark candidates for inspection while
-retaining all measured features.
+## Score distributions and candidate multiplicity
 
-## Inspect stored candidates and score thresholds
-
-Apply no post-query score filter (`minScore = 0`) to retain all indexed,
-structurally eligible candidates within `ppm`, then compare score thresholds
-using the stored results.
-`summarizeAnnotationScores()` counts candidate hypotheses (`candidates`; one
-observed mass can contribute several rows), features with at least one
-candidate, and features with one or several distinct RaMP identities. Save the annotated `object` with `saveRDS()` to retain
-the intensities, candidate table and annotation settings for later reuse.
-
-These summaries, `annotationCandidates()` and `plotAnnotationScores()` describe
-the features currently present in the object.
+`summarizeAnnotationScores()` tabulates total candidate rows, annotated features
+and single- versus multi-identity features across candidate score thresholds:
 
 ```{r score-thresholds}
 threshold_summary <- summarizeAnnotationScores(object,
@@ -502,30 +443,22 @@ threshold_summary <- summarizeAnnotationScores(object,
 threshold_summary
 ```
 
-The 0.05 cutoff retains a broad candidate set for exploratory pathway analysis.
-The table shows its coverage and ambiguity alongside stricter cutoffs, allowing
-sensitivity to the threshold to be assessed.
-Single-identity feature counts can initially rise as weaker competing identities
-fall below the cutoff. At a stricter cutoff, the last candidate for many features
-also falls below the threshold, reducing coverage.
+At `0.05`, candidate rows decrease from
+`r format(threshold_summary$candidates[threshold_summary$score_threshold == 0], big.mark = ",")`
+to `r format(threshold_summary$candidates[threshold_summary$score_threshold == 0.05], big.mark = ",")`
+while retaining
+`r threshold_summary$annotated_features[threshold_summary$score_threshold == 0.05]`
+of `r threshold_summary$annotated_features[threshold_summary$score_threshold == 0]`
+annotated features. Single-identity counts can rise initially as low-scoring
+competitors drop out, whereas stricter cutoffs eventually remove all candidates
+for many features.
 
-```{r annotation-score-distribution, fig.width=7, fig.height=3.6, out.width="760px", fig.cap="Best candidate score per selected measured mass feature in the mouse striatal section. Each bar counts features; the dashed line marks the exploratory 0.05 cutoff."}
+```{r annotation-score-distribution, fig.width=7, fig.height=3.6, out.width="760px", fig.cap="Best candidate score per selected measured mass feature in the mouse striatal section. Dashed line: 0.05 pruning threshold."}
 plotAnnotationScores(object, threshold = 0.05)
 ```
 
-The histogram above summarizes the score range.
-
-## Candidate identities for selected mass features
-
-The m/z 400.1466 and 264.2686 features also appear in the
-[paired molecular maps](End_to_End_Workflow.html#paired-ion-and-transcript-maps)
-and [association analysis](End_to_End_Workflow.html#raw-and-adjusted-correlations)
-in guide 7. They were selected before inspecting candidate scores.
-`annotationCandidates()` ranks the stored candidates of each nearest measured
-feature by score and then mass error. The first table shows up to three
-distinct compound/adduct hypotheses per feature; `ppm_error` measures mass
-agreement in ppm. The second gives the number of distinct RaMP identities with
-scores of at least 0.05, which records the remaining chemical ambiguity.
+Inspecting the two focal ions (`m/z 264.2686` and `400.1466`) shows that each
+retains multiple distinct RaMP compound identities at `score >= 0.05`:
 
 ```{r real-candidate-examples}
 example_mz <- c(264.2686, 400.1466)
@@ -542,20 +475,19 @@ difloxacin <- focal_candidates[focal_candidates$metabolite_names == "Difloxacin"
     focal_candidates$adduct == "M+H", ]
 ```
 
-Both selected features retain multiple compound identities at 0.05 and are
-excluded from the compound pathway assay below. At m/z
-`r sprintf("%.4f", difloxacin$observed_mz)`, difloxacin `[M+H]+`
-ranks `r difloxacin$rank`, with score
-`r sprintf("%.3f", difloxacin$score)`.
+Both features are therefore excluded from unambiguous compound aggregation in
+Section 5 (note also exogenous difloxacin `[M+H]+` at rank
+`r difloxacin$rank`, score `r sprintf("%.3f", difloxacin$score)` at `m/z`
+`r sprintf("%.4f", difloxacin$observed_mz)`, illustrating why database scope and
+biological context matter alongside mass accuracy).
 
-## Sphingosine within the complete candidate search
+## Sphingosine within the complete candidate search {#sphingosine-within-the-complete-candidate-search}
 
-Guide 7 follows the spatial association of m/z 264.2686 with myelin-related
-transcripts. The table below locates the sphingosine `[M+H-2H2O]+` hypothesis
-within this complete database search. `rank` orders distinct compound/adduct
-hypotheses by score, then mass error. `max_water_losses` gives the
-structure-derived capacity and `dehydration_status` records the engine's
-eligibility decision.
+Guide 7 examines the spatial co-variation of `m/z 264.2686` with myelin
+transcripts. Within the full RaMP search, the `[M+H-2H2O]+` dehydration rule
+recovers sphingosine (`RAMP_C_000042035`) with verified structural capacity
+(`max_water_losses`), alongside competing isobaric candidates sharing the same
+mass error:
 
 ```{r sphingosine-full-search}
 myelin_candidates <- annotationCandidates(object, features = 264.2686)
@@ -569,26 +501,19 @@ sphingosine[, c(
 )]
 ```
 
-Several leading candidates share the same score and mass error.
+The [formula-specific follow-up](End_to_End_Workflow.html#structure-constrained-chemical-follow-up)
+in Guide 7 compares these structural alternatives against spatial transcriptomic
+context.
 
-The same feature retains
-`r at_cutoff$identities[at_cutoff$feature == findNearestMZ(object, 264.2686)][1]`
-RaMP identities at the exploratory 0.05 cutoff. Its competing candidates
-include ammonium adducts of other compounds. The water-loss rule brings
-sphingosine into the ranked results with explicit structural support. The
-[formula-specific comparison](End_to_End_Workflow.html#structure-constrained-chemical-follow-up)
-in guide 7 inspects the corresponding structural alternatives.
+## Reference comparison and score-cutoff sensitivity {#cutoff-sensitivity}
 
-## Comparison on MS/MS-confirmed mouse bladder lipids
-
-To compare score-unfiltered retrieval (`minScore = 0`, after default index-time
-structural pruning) against the exploratory `0.05` score cutoff on peaks whose
-assignments were confirmed by MS/MS analysis directly from tissue
-([Römpp *et al.*, 2010](https://doi.org/10.1002/anie.200905559); PRIDE
-`PXD001283`), we query three confirmed lipid ions from `bladder_demo.rds`:
-`m/z 741.5306` (`[SM(34:1) + K]+`), `m/z 772.5253` (`[PC(32:0) + K]+`), and
-`m/z 798.5411` (`[PC(34:1) + K]+`). We reuse `ramp_positive_index` with the
-bladder panel's mean MS1 spectrum in a single vectorised call.
+To evaluate how heuristic scoring behaves on independently characterized tissue
+ions, we query the 79-peak mouse urinary bladder panel (`bladder_demo.rds`,
+derived from [Römpp *et al.*, 2010](https://doi.org/10.1002/anie.200905559);
+PRIDE `PXD001283`). That study reported `m/z 741.5307` (`[SM(34:1) + K]+`),
+`m/z 772.5253` (`[PC(32:0) + K]+`) and `m/z 798.5410` (`[PC(34:1) + K]+`) and
+stated that lipid assignments were confirmed by on-tissue MS/MS (individual
+per-ion MS/MS spectra were not re-analyzed here).
 
 ```{r bladder-msms-comparison}
 bladder <- readRDS(system.file("extdata", "bladder_demo.rds", package = "SpaMTP"))
@@ -596,93 +521,136 @@ bladder_ms1 <- data.frame(
     mz = rowData(bladder)$mz,
     intensity = rowMeans(counts(bladder))
 )
-validated_ions <- data.frame(
+reference_ions <- data.frame(
     target_mz = c(741.5307, 772.5253, 798.5410),
-    confirmed_ion = c("[SM(34:1)+K]+", "[PC(32:0)+K]+", "[PC(34:1)+K]+"),
+    reference_ion = c("[SM(34:1)+K]+", "[PC(32:0)+K]+", "[PC(34:1)+K]+"),
     formula = c("C39H79N2O6P", "C40H80NO8P", "C42H82NO8P"),
     stringsAsFactors = FALSE
 )
-feats <- findNearestMZ(bladder, validated_ions$target_mz)
+feats <- findNearestMZ(bladder, reference_ions$target_mz)
 obs <- rowData(bladder)[feats, "mz"]
+sm_iso_mz <- bladder_ms1$mz[which.min(abs(bladder_ms1$mz - (obs[1] + 1.003355)))]
 cand <- queryMZAnnotationIndex(obs, ramp_positive_index,
     ppm = 10, ms1Spectrum = bladder_ms1, minScore = 0
 )
 cand$ion_idx <- match(cand$observed_mz, obs)
 cand <- cand[order(cand$ion_idx, -cand$score, cand$ppm_error), ]
-cand$rank <- sequence(tabulate(cand$ion_idx, nrow(validated_ions)))
+cand$rank <- sequence(tabulate(cand$ion_idx, nrow(reference_ions)))
 hits <- cand[
-    cand$formula == validated_ions$formula[cand$ion_idx] & cand$adduct == "M+K",
+    cand$formula == reference_ions$formula[cand$ion_idx] & cand$adduct == "M+K",
 ]
 hits <- hits[!duplicated(hits$ion_idx), ]
 top <- cand[!duplicated(cand$ion_idx), ]
-hit_row <- match(seq_len(nrow(validated_ions)), hits$ion_idx)
-top_row <- match(seq_len(nrow(validated_ions)), top$ion_idx)
+hit_row <- match(seq_len(nrow(reference_ions)), hits$ion_idx)
+top_row <- match(seq_len(nrow(reference_ions)), top$ion_idx)
 bladder_summary <- data.frame(
     observed_mz = round(obs, 4),
-    confirmed_ion = validated_ions$confirmed_ion,
-    indexed_hits = tabulate(cand$ion_idx, nrow(validated_ions)),
-    retained_at_0.05 = tabulate(cand$ion_idx[cand$score >= 0.05], nrow(validated_ions)),
-    confirmed_rank = hits$rank[hit_row],
-    confirmed_ppm = round(hits$ppm_error[hit_row], 2),
-    confirmed_score = round(hits$score[hit_row], 3),
+    reference_ion = reference_ions$reference_ion,
+    indexed_hits = tabulate(cand$ion_idx, nrow(reference_ions)),
+    retained_at_0.05 = tabulate(cand$ion_idx[cand$score >= 0.05], nrow(reference_ions)),
+    reference_rank = hits$rank[hit_row],
+    reference_ppm = round(hits$ppm_error[hit_row], 2),
+    reference_score = round(hits$score[hit_row], 3),
+    top_candidate = top$metabolite_names[top_row],
     top_adduct = top$adduct[top_row],
     top_score = round(top$score[top_row], 3)
 )
 bladder_summary
 ```
 
-All three MS/MS-confirmed lipid ions are recovered below 1 ppm with scores of
-`r bladder_summary$confirmed_score[1]`, `r bladder_summary$confirmed_score[2]`,
-and `r bladder_summary$confirmed_score[3]`, while the exploratory `0.05` cutoff
-reduces candidate counts (`r bladder_summary$indexed_hits[1]` to
-`r bladder_summary$retained_at_0.05[1]`, `r bladder_summary$indexed_hits[2]` to
-`r bladder_summary$retained_at_0.05[2]`, and `r bladder_summary$indexed_hits[3]`
-to `r bladder_summary$retained_at_0.05[3]`). `[SM(34:1)+K]+` ranks first
-(`r bladder_summary$confirmed_score[1]`) with support from its measured 13C
-isotopologue (`m/z 742.5338`). At `m/z 772.5253` and `798.5411`, isobaric
-`[PE(P-...)+Na]+` candidates score slightly above `[PC+K]+`
-(`r bladder_summary$top_score[2]`/`r bladder_summary$top_score[3]` vs.
-`r bladder_summary$confirmed_score[2]`/`r bladder_summary$confirmed_score[3]`)
-because generic `[M+Na]+` priors exceed `[M+K]+` priors when sample-specific
-salt ratios are unknown. This illustrates why MS1 scores are heuristic rankings
-rather than definitive assignments and why MS/MS or authentic standards remain
-required to resolve isobaric adducts.
+All three reference lipids are recovered within `r sprintf("%.2f", max(bladder_summary$reference_ppm))` ppm.
+`[SM(34:1)+K]+` ranks `#1` (supported by its `13C` peak at
+`m/z `r sprintf("%.4f", sm_iso_mz)``), whereas both `[PC+K]+` ions rank `#4`
+behind isobaric `[M+Na]+` phosphatidylethanolamine plasmalogen candidates
+because generic adduct priors give `[M+Na]+` a slightly higher weight than
+`[M+K]+` when tissue-specific alkali ratios are unknown. Resolving such
+isobaric adducts requires MS/MS fragmentation or authentic standards.
 
-# Carry the annotation threshold into real pathway analysis
+Next, `estimateDecoyRatio()` shifts the 79 observed `m/z` values by symmetric
+mass offsets (`±0.08 Da`) and measures how often shifted decoy queries still
+match the indexed reference across `cutoff_grid`. Note the distinction between
+three quantities:
 
-Select compound candidates, exclude ambiguous identities, and rank **all**
-retained identities by descriptive regional effects within this specimen.
-This example uses compound measurements; mouse RNA remains in `altExp()`.
+- **`decoy_ratio`** (returned here; `estimateAnnotationFDR()` is retained only
+  as a compatibility alias): the empirical ratio of matched decoy peaks to
+  matched target peaks at a given score threshold;
+- **estimated false discovery rate (FDR)**: requires an exchangeable null model
+  over candidate assignments, which simple mass-shift decoys in dense chemical
+  space only approximate;
+- **calibrated annotation confidence**: requires orthogonal separation or MS/MS
+  validation.
+
+```{r bladder-cutoff-sensitivity}
+cutoff_grid <- c(0, 0.05, 0.1, 0.2, 0.3, 0.5)
+bladder_decoy <- estimateDecoyRatio(
+    bladder_ms1$mz, ramp_positive_index,
+    ppm = 10, ms1Spectrum = bladder_ms1,
+    shiftsDa = c(-0.08, 0.08),
+    cutoffs = cutoff_grid
+)
+ref_scores <- hits$score[hit_row]
+cutoff_sensitivity <- data.frame(
+    cutoff = cutoff_grid,
+    target_peaks = bladder_decoy$curve$target_peaks,
+    mean_decoy_peaks = round(bladder_decoy$curve$decoy_peaks, 2),
+    decoy_ratio = round(bladder_decoy$curve$decoy_ratio, 3),
+    ref_candidates = colSums(outer(cand$score, cutoff_grid, ">=")),
+    ref_ions_retained = colSums(outer(ref_scores, cutoff_grid, ">="))
+)
+cutoff_sensitivity
+strict_cutoff <- annotationScoreCutoff(
+    bladder_decoy, targetDecoyRatio = 0.5, minPeaks = 5
+)
+strict_cutoff
+```
+
+At a score threshold of `0.05`, `r cutoff_sensitivity$target_peaks[2]` of
+`r nrow(bladder_ms1)` target peaks and all
+`r cutoff_sensitivity$ref_ions_retained[2]` tissue-confirmed reference lipids
+are retained. Across the three reference ions, the number of candidate
+hypotheses decreases from `r cutoff_sensitivity$ref_candidates[1]` to
+`r cutoff_sensitivity$ref_candidates[2]`.
+
+However, the decoy-to-target ratio remains high
+(`r sprintf("%.2f", cutoff_sensitivity$decoy_ratio[2])`), indicating substantial
+nonspecific matching across the
+`r format(nrow(database$chem_props), big.mark = ",")`-compound chemical
+reference. Increasing the threshold to `0.3` reduces the decoy-to-target ratio
+to `r sprintf("%.2f", cutoff_sensitivity$decoy_ratio[5])` while lowering
+target-peak coverage to `r cutoff_sensitivity$target_peaks[5]` of
+`r nrow(bladder_ms1)`; raising it further to `0.5` drops coverage to
+`r cutoff_sensitivity$target_peaks[6]` of `r nrow(bladder_ms1)` and removes one
+of the three reference lipids (`[PC(34:1)+K]+`, score
+`r bladder_summary$reference_score[3]`).
+
+We therefore use `0.05` as a low-stringency pruning threshold rather than an
+estimate of annotation confidence. It reduces the candidate search space while
+retaining the reference lipids in this panel, and ambiguous compound assignments
+are excluded from subsequent pathway analysis.
+
+# Biological application: ambiguity handling and pathway workflow {#carry-the-annotation-threshold-into-real-pathway-analysis}
+
+## Compound aggregation, panel-wide normalization and regional pathways
 
 **Handling multi-candidate m/z ambiguity.** A single MS1 feature frequently
 matches multiple distinct RaMP compounds (structural isomers or competing
 adducts). Expanding every candidate into the pathway expression matrix would
 assign the same measured peak to several compounds simultaneously, potentially
 inflating apparent pathway coverage and enrichment statistics when multiple
-candidates share a pathway. `createPathwayAssay()` therefore controls this
-explicitly via `metaboliteAmbiguity`: `"exclude"` (the default in both
-`createPathwayAssay()` and `runSpaMTPWorkflow()`) removes features mapping to
-more than one RaMP identity before pathway analysis, whereas `"expand"` is
-opt-in for exploratory checks. Every retained mapping and excluded conflict is
-recorded in `pathwayMapping()` for auditing.
+candidates share a pathway. `createPathwayAssay()` controls this via
+`metaboliteAmbiguity`: `"exclude"` (the default in both `createPathwayAssay()`
+and `runSpaMTPWorkflow()`) removes features mapping to more than one RaMP
+identity before pathway analysis, whereas `"expand"` is opt-in for exploratory
+checks. Retained mappings and excluded conflicts are recorded in
+`pathwayMapping()`.
 
-`pathwayIndex` uses RaMP compound identities.
-`annotationScoreThreshold = 0.05` applies the exploratory cutoff examined
-above. `metaboliteAmbiguity = "exclude"` removes multi-identity peaks before
-computing regional `markers`. `findRegionalPathways()` ranks every retained
-compound by its regional log fold change (see `markerRanks()`); pathway tests
-require 3–100 ranked members.
-`LogNormalize` uses the base-2 logarithm, computing
-`log2(1 + 10000 * intensity / location_total)` before compound aggregation. The
-normalization denominator is the recorded total across all 2,075 input features.
-The MS1 context also uses the full panel.
-
-`pathwayNetworkPlots()` writes the HTML network to the temporary directory.
-`topNPathways` and `maxNodes` limit display size; `smAltExp`/`smAssayName` select compound logcounts. `deList`
-supplies node scores, and `analyteTypes = "metabolites"` restricts the
-measured-data overlay to compounds. Reference gene nodes can still provide
-interaction context. The spatial panel plots abundances at the experiment's
-coordinates on a plain background.
+Below, `annotationScoreThreshold = 0.05` applies the candidate-pruning threshold
+evaluated above, and regional marker analysis (`findAllDEMs()`) is performed on
+the retained compound-level measurements before full-rank pathway testing
+(`findRegionalPathways()`). Importantly, the `LogNormalize` denominator
+(`libSizes = "full_panel_total"`) is calculated from the full
+`r format(nrow(ms1), big.mark = ",")`-feature MSI panel before compound
+aggregation rather than from the retained compound subset.
 
 ```{r downstream-thresholds, message=FALSE, warning=FALSE}
 pathway_index <- buildPathwayIndex(database,
@@ -717,21 +685,25 @@ database$ramp_reactome <- loadSpaMTPDatabase("ramp_reactome",
 )$ramp_reactome
 network_file <- pathwayNetworkPlots(object,
     ident = "RegionLoupe",
-    regpathway = regional_pathways, deList = list(metabolites = markers$DEMs),
+    regpathway = subset(regional_pathways, Cluster_id %in% c("CP", "ACB")),
+    deList = list(metabolites = markers$DEMs),
     smAltExp = "compound", smAssayName = "logcounts",
     analyteTypes = "metabolites", database = database,
     pathwayIndex = pathway_index, organism = "Mus musculus",
     metaboliteDetection = "annotated",
-    path = tempdir(), image = NULL, topNPathways = 4, maxNodes = 350,
+    path = tempdir(), image = NULL, topNPathways = 3, maxNodes = 250,
     verbose = FALSE
 )
 ```
 
-At the 0.05 cutoff, `metaboliteAmbiguity = "exclude"` retains
-`r threshold_summary$single_identity_features[threshold_summary$score_threshold == 0.05]`
-measured features with one RaMP identity. Multiple features assigned to the same
-compound are averaged into one compound row. The table below checks the stored
-mapping used by the pathway analysis.
+On this one-fourth feature slice after `metaboliteAmbiguity = "exclude"`, none
+of the regional pathway tests reaches conventional statistical significance
+(`padj >= 0.137`). The steps here demonstrate compound-level pathway execution
+and HTML network generation rather than claiming statistically significant
+regional pathway enrichment on this reduced slice.
+
+`pathwayMapping()` reports how many measured features were retained versus
+excluded for ambiguity:
 
 ```{r compound-mapping-summary}
 compound <- altExp(object, "compound")
@@ -745,48 +717,35 @@ data.frame(
 
 ## Network content
 
-`network_file` is a self-contained interactive HTML file that can be opened in a
-browser or copied to a permanent results directory. Its `network_summary`
-attribute reports, for each region and pathway, the reference topology nodes,
-reaction edges and measured compound nodes. Regions use the same reference
-topology, but leading-edge membership, isolated measured nodes and pruning
-can change the displayed network. The table shows distinct network summaries.
+`network_file` is a self-contained interactive HTML graph written for `CP` and
+`ACB`; its `network_summary` attribute records total topology size alongside
+experimentally measured nodes:
 
 ```{r network-summary}
 network_summary <- attr(network_file, "network_summary")
 unique(network_summary[, c("pathway", "nodes", "edges", "measured_compounds")])
 ```
 
-The displayed networks contain
-`r paste(unique(range(network_summary$measured_compounds)), collapse = "–")`
-measured compounds among
-`r paste(unique(range(network_summary$nodes)), collapse = "–")` nodes.
-Most nodes therefore provide reference topology around the measured compounds.
-The measured-node overlay identifies the signals contributing experimental
-coverage to each pathway.
-
+The network contains
+`r paste(unique(range(network_summary$nodes)), collapse = "–")` reference nodes,
+of which `r paste(unique(range(network_summary$measured_compounds)), collapse = "–")`
+are supported by measured compounds in this experiment. The remaining nodes
+provide reference pathway context rather than direct experimental measurements.
 See the [human RNA/MSI network](Gene_Identifier_Mapping.html#pathway-network)
-for a live viewer, controls and an `embedPathwayNetwork()` example.
+for an inline `embedPathwayNetwork()` viewer.
 
-# Reviewing candidate annotations
+# Practical notes for reviewing candidates
 
-## Candidate ranking and identity
-
-Scores combine mass agreement, chemical priors and available MS1 context to
-rank candidate identities. `annotationCandidates()` reports these candidates
-and their score components; `summarizeAnnotationScores()` shows how the chosen
-cutoff changes feature coverage and the number of retained identities.
-
-## Structure and acquisition context
-
-Use standardized neutral SMILES and inspect `structure_evidence` for the
-functional groups and reaction sites used in scoring.
-For isotope and adduct-family checks, supply spectra from a matching
-retention-time window, pixel or region.
+- Treat `score` as an MS1 candidate ranking metric, inspect score components via
+  `annotationCandidates()`, and evaluate dataset-specific coverage trade-offs
+  with `summarizeAnnotationScores()` and `estimateDecoyRatio()`.
+- Supply standardized neutral SMILES when indexing custom tables and match
+  `ms1Spectrum` to the spatial or chromatographic scale at which co-occurring
+  isotopes and adducts are expected.
 
 Continue to [pathway resources](Pathway_Database_Integration.html) and the
-[evaluated workflow](End_to_End_Workflow.html) for pathway coverage, spatial
-comparisons and candidate prioritization.
+[complete workflow](End_to_End_Workflow.html) for multi-omic pathway integration
+and spatial evaluation.
 
 # Session information
 

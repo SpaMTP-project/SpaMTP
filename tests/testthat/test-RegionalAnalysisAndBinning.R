@@ -16,7 +16,7 @@ test_that("unequal pixel populations do not create technical fold changes", {
     expect_error(findAllDEMs(object, "region", verbose = FALSE), "logcounts")
     expect_error(
         findAllDEMs(object, "region", assayName = "counts", verbose = FALSE),
-        "untransformed `counts`"
+        "untransformed.*`counts`"
     )
     object <- normalizeSMData(object, "LogNormalize", verbose = FALSE)
     default <- findAllDEMs(object, "region", verbose = FALSE)
@@ -95,7 +95,10 @@ test_that("pathway thumbnails handle small, constant and irregular panels", {
 
 test_that("pathway dendrograms cluster shared membership first", {
     object <- SpatialExperiment::SpatialExperiment(
-        assays = list(counts = matrix(1:6, 1, dimnames = list("mz-100.1", paste0("p", 1:6)))),
+        assays = list(
+            counts = matrix(1:6, 1, dimnames = list("mz-100.1", paste0("p", 1:6))),
+            logcounts = log1p(matrix(1:6, 1, dimnames = list("mz-100.1", paste0("p", 1:6))))
+        ),
         spatialCoords = cbind(x = 1:6, y = 0))
     pathways <- data.frame(pathway_name = c("one", "two", "three"), pathway_id = c("S1", "S2", "S3"),
         p_val = .01, analytes_in_pathways = 1L, total_in_pathways = 3L, adduct_info = "mz-100.1")
@@ -177,4 +180,173 @@ test_that("rendered pathway dendrograms retain all branches and align bar labels
     expect_identical(bars, leaves)
     labels <- plots[[1]]$scales$get_scales("x")$labels
     expect_true(all(endsWith(labels, paste0("\n", leaves))))
+})
+
+test_that("runMetabolicPCA averages logcounts bins by default and warns on forced sum", {
+    withr::local_seed(42)
+    counts <- matrix(
+        stats::rpois(6 * 12, lambda = 20) + 1,
+        nrow = 6L, ncol = 12L,
+        dimnames = list(paste0("f", 1:6), paste0("p", 1:12))
+    )
+    spe <- SpatialExperiment::SpatialExperiment(
+        assays = list(counts = counts, logcounts = log2(1 + counts)),
+        rowData = S4Vectors::DataFrame(
+            mz = c(100.000, 100.002, 200.000, 200.004, 300.000, 400.000)
+        ),
+        spatialCoords = cbind(x = seq_len(12L), y = 1)
+    )
+    default_log <- runMetabolicPCA(spe, npcs = 2L, binResolution = 50, verbose = FALSE)
+    mean_log <- runMetabolicPCA(
+        spe, npcs = 2L, binResolution = 50, binMethod = "mean", verbose = FALSE
+    )
+    expect_equal(
+        SingleCellExperiment::reducedDim(default_log, "pca"),
+        SingleCellExperiment::reducedDim(mean_log, "pca")
+    )
+    expect_identical(S4Vectors::metadata(default_log)$reduction_inputs$pca$bin_method, "mean")
+
+    default_counts <- runMetabolicPCA(
+        spe, npcs = 2L, assayName = "counts", binResolution = 50, verbose = FALSE
+    )
+    expect_identical(S4Vectors::metadata(default_counts)$reduction_inputs$pca$bin_method, "sum")
+
+    # R2-24: Linear intensity assays ("normcounts", "intensity", "area") use "sum",
+    # whereas scaled/log assays ("scaled") use "mean"
+    SummarizedExperiment::assay(spe, "intensity") <- counts * 10
+    SummarizedExperiment::assay(spe, "normcounts") <- sweep(counts, 2L, colSums(counts), "/") * 1e4
+    SummarizedExperiment::assay(spe, "scaled") <- t(scale(t(log2(1 + counts))))
+    for (lin_assay in c("intensity", "normcounts")) {
+        res_lin <- runMetabolicPCA(
+            spe, npcs = 2L, assayName = lin_assay, binResolution = 50, verbose = FALSE
+        )
+        expect_identical(
+            S4Vectors::metadata(res_lin)$reduction_inputs$pca$bin_method,
+            "sum"
+        )
+    }
+    res_scaled <- runMetabolicPCA(
+        spe, npcs = 2L, assayName = "scaled", binResolution = 50, verbose = FALSE
+    )
+    expect_identical(
+        S4Vectors::metadata(res_scaled)$reduction_inputs$pca$bin_method,
+        "mean"
+    )
+
+    expect_warning(
+        runMetabolicPCA(
+            spe, npcs = 2L, assayName = "logcounts",
+            binResolution = 50, binMethod = "sum", verbose = FALSE
+        ),
+        "non-additive"
+    )
+
+    # R3-7: Shared scale classifier detects log_tic, z_score, raw_intensity, and negative custom assays
+    SummarizedExperiment::assay(spe, "log_tic") <- log2(1 + counts)
+    SummarizedExperiment::assay(spe, "raw_intensity") <- counts * 50
+    SummarizedExperiment::assay(spe, "custom_centered") <- scale(log2(1 + counts))
+
+    res_log_tic <- runMetabolicPCA(
+        spe, npcs = 2L, assayName = "log_tic", binResolution = 50, verbose = FALSE
+    )
+    expect_identical(S4Vectors::metadata(res_log_tic)$reduction_inputs$pca$bin_method, "mean")
+    expect_warning(
+        runMetabolicPCA(
+            spe, npcs = 2L, assayName = "log_tic",
+            binResolution = 50, binMethod = "sum", verbose = FALSE
+        ),
+        "non-additive"
+    )
+
+    res_raw_int <- runMetabolicPCA(
+        spe, npcs = 2L, assayName = "raw_intensity", binResolution = 50, verbose = FALSE
+    )
+    expect_identical(S4Vectors::metadata(res_raw_int)$reduction_inputs$pca$bin_method, "sum")
+
+    res_centered <- runMetabolicPCA(
+        spe, npcs = 2L, assayName = "custom_centered", binResolution = 50, verbose = FALSE
+    )
+    expect_identical(S4Vectors::metadata(res_centered)$reduction_inputs$pca$bin_method, "mean")
+
+    expect_error(
+        SpaMTP:::.resolve_ms1_assay(spe, assayName = "log_tic"),
+        "isotope ratios require linear intensities"
+    )
+    expect_error(
+        SpaMTP:::.resolve_ms1_assay(spe, assayName = "custom_centered"),
+        "isotope ratios require linear intensities"
+    )
+    expect_identical(
+        SpaMTP:::.resolve_ms1_assay(spe, assayName = "raw_intensity"),
+        "raw_intensity"
+    )
+
+    # E7: Unknown names ("norm", "normalised", "SCT") infer scale from values;
+    # contradictory explicit names warn and return empirically supported scale
+    SummarizedExperiment::assay(spe, "norm") <- log2(1 + counts)
+    SummarizedExperiment::assay(spe, "SCT") <- log1p(counts)
+    SummarizedExperiment::assay(spe, "tic_prop_unknown") <- sweep(counts, 2L, colSums(counts) * 50, "/")
+    expect_identical(SpaMTP:::.classifyAssayScale(SummarizedExperiment::assay(spe, "norm"), "norm"), "log")
+    expect_identical(SpaMTP:::.classifyAssayScale(SummarizedExperiment::assay(spe, "SCT"), "SCT"), "log")
+    expect_identical(
+        SpaMTP:::.classifyAssayScale(SummarizedExperiment::assay(spe, "tic_prop_unknown"), "tic_prop_unknown"),
+        "linear"
+    )
+    res_norm_pca <- runMetabolicPCA(spe, npcs = 2L, assayName = "norm", binResolution = 50, verbose = FALSE)
+    expect_identical(S4Vectors::metadata(res_norm_pca)$reduction_inputs$pca$bin_method, "mean")
+
+    SummarizedExperiment::assay(spe, "intensity") <- log2(1 + counts)
+    expect_warning(
+        sc_contradict <- SpaMTP:::.classifyAssayScale(SummarizedExperiment::assay(spe, "intensity"), "intensity"),
+        "log-compressed"
+    )
+    expect_identical(sc_contradict, "log")
+
+    SummarizedExperiment::assay(spe, "counts_neg") <- scale(log2(1 + counts))
+    expect_warning(
+        sc_neg <- SpaMTP:::.classifyAssayScale(SummarizedExperiment::assay(spe, "counts_neg"), "counts"),
+        "negative values"
+    )
+    expect_identical(sc_neg, "scaled")
+
+    expect_warning(
+        sc_biglog <- SpaMTP:::.classifyAssayScale(counts * 20, "logcounts"),
+        "> 100"
+    )
+    expect_identical(sc_biglog, "linear")
+})
+
+test_that("demsHeatmap supports default marker output, reports per-filter counts, and markers avoid deprecated scran calls (U9, P3)", {
+    skip_if_not_installed("pheatmap")
+    withr::local_seed(101)
+    mat <- rbind(
+        m1 = c(rep(6, 8), rep(1, 8)),
+        m2 = c(rep(5, 8), rep(1.2, 8)),
+        m3 = c(rep(1, 8), rep(5.5, 8)),
+        m4 = c(rep(2.0, 8), rep(2.1, 8))
+    ) + matrix(stats::rnorm(64, sd = 0.1), nrow = 4)
+    colnames(mat) <- paste0("p", seq_len(16))
+    spe <- SpatialExperiment::SpatialExperiment(
+        assays = list(logcounts = mat),
+        colData = S4Vectors::DataFrame(region = factor(rep(c("R1", "R2"), each = 8))),
+        spatialCoords = cbind(x = rep(1:4, 4), y = rep(1:4, each = 4))
+    )
+    markers <- findAllDEMs(spe, ident = "region", method = "markers", verbose = FALSE)
+    # P3: zero deprecated scran calls recorded
+    expect_length(markers$provenance$upstream_deprecations, 0L)
+
+    # U9: demsHeatmap works with default arguments (orderBy = "FDR", fdrThreshold = 0.05) on markers!
+    hm <- demsHeatmap(markers, n = 2, silent = TRUE)
+    expect_true(all(c("m1", "m2", "m3") %in% hm$selected_features))
+
+    # Plain unclassed marker-like list lacking FDR also auto-selects mean_auc
+    plain_markers <- list(DEMs = markers$DEMs, expression = markers$expression)
+    hm_plain <- demsHeatmap(plain_markers, n = 2, silent = TRUE)
+    expect_identical(hm_plain$selected_features, hm$selected_features)
+
+    # Informative per-filter count error when 0 features survive
+    expect_error(
+        demsHeatmap(markers, logFCThreshold = 50, silent = TRUE),
+        "input: 8 marker rows.*after \\|logFC\\| > 50: 0"
+    )
 })

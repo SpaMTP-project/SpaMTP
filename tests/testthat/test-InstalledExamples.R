@@ -131,7 +131,9 @@ test_that("native preparation preserves paired data and embeds optional optical 
     png::writePNG(array(0.5, c(8, 8, 3)), image)
     seen <- list()
     testthat::local_mocked_bindings(spaMTPData = function(resource, version,
-                                                          local_dir, offline) {
+                                                          local_dir = NULL,
+                                                          localDir = local_dir,
+                                                          offline = FALSE, ...) {
         seen[[resource]] <<- list(version = version, offline = offline)
         object
     }, .package = "SpaMTPData")
@@ -204,8 +206,10 @@ test_that("workflow readers preserve configured resources and explicit offline m
         stop("reader captured")
     }, .package = "SpaMTP")
     testthat::local_mocked_bindings(spaMTPData = function(resource, version,
-                                                          local_dir, offline) {
-        calls$data <<- list(version = version, local_dir = local_dir, offline = offline)
+                                                          local_dir = NULL,
+                                                          localDir = local_dir,
+                                                          offline = FALSE, ...) {
+        calls$data <<- list(version = version, local_dir = localDir, offline = offline)
         nativeFixture()
     }, .package = "SpaMTPData")
     expect_error(
@@ -300,6 +304,10 @@ test_that("the installed network demo uses native effects and preserves paired R
     expect_identical(
         SummarizedExperiment::assay(result$object, "counts"),
         SummarizedExperiment::assay(object, "counts")
+    )
+    expect_identical(
+        SummarizedExperiment::assay(result$object, "workflow"),
+        SummarizedExperiment::assay(result$object, "logcounts")
     )
     expect_identical(
         SingleCellExperiment::altExp(result$object, "transcriptome"),

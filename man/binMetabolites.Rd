@@ -37,3 +37,6 @@ spe <- spamtp_example$experiment
 binned <- binMetabolites(spe, c("ion1", "ion2"), binName = "combined")
 head(binned$combined)
 }
+\seealso{
+\code{\link[=binSpaMTP]{binSpaMTP()}}, \code{\link[Cardinal:summarizeFeatures]{summarizeFeatures()}}, \code{\link[=imageMZPlot]{imageMZPlot()}}
+}

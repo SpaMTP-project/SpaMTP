@@ -384,8 +384,9 @@
 #'
 #' @param object A SingleCellExperiment, including SpatialExperiment.
 #'
-#' @return A named list containing annotation schema, engine, RaMP version,
-#'   provenance, and candidate count where available.
+#' @return A named list (class `spamtp_annotation_info`) containing annotation
+#'   schema, engine, RaMP version, resolved `raw_mz_column`, `maldi_matrix`,
+#'   active `adducts`, provenance, and candidate count where available.
 #' @examples
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
@@ -394,23 +395,89 @@
 annotationInfo <- function(object) {
     current <- .storedData(object, "mz_annotation")
     if (is.list(current) && .annotation_has_current_schema(current$results)) {
-        return(current$metadata)
+        info <- current$metadata
+        if (is.null(info$adducts) && "adduct" %in% names(current$results)) {
+            info$adducts <- sort(unique(as.character(current$results$adduct)))
+        }
+        return(structure(info, class = "spamtp_annotation_info"))
     }
     compatibility <- .storedData(object, "db_3")
     if (.annotation_has_current_schema(compatibility)) {
-        return(list(
-            schema_version = .spamtp_annotation_schema,
-            engine = .spamtp_annotation_engine,
-            ramp_version = .annotation_ramp_version(),
-            provenance = "current-compatible db_3",
-            candidates = nrow(compatibility)
+        compat_norm <- .normalise_candidate_columns(compatibility)
+        return(structure(
+            list(
+                schema_version = .spamtp_annotation_schema,
+                engine = .spamtp_annotation_engine,
+                ramp_version = .annotation_ramp_version(),
+                provenance = "current-compatible db_3",
+                adducts = if ("adduct" %in% names(compat_norm)) {
+                    sort(unique(as.character(compat_norm$adduct)))
+                } else {
+                    character()
+                },
+                candidates = nrow(compatibility)
+            ),
+            class = "spamtp_annotation_info"
         ))
     }
-    list(
-        schema_version = if (is.data.frame(compatibility)) 1L else NA_integer_,
-        engine = if (is.data.frame(compatibility)) "legacy-mass-match" else NA_character_,
-        ramp_version = NA_character_,
-        provenance = if (is.data.frame(compatibility)) "legacy db_3" else "not annotated",
-        candidates = if (is.data.frame(compatibility)) nrow(compatibility) else 0L
+    structure(
+        list(
+            schema_version = if (is.data.frame(compatibility)) 1L else NA_integer_,
+            engine = if (is.data.frame(compatibility)) "legacy-mass-match" else NA_character_,
+            ramp_version = NA_character_,
+            provenance = if (is.data.frame(compatibility)) "legacy db_3" else "not annotated",
+            candidates = if (is.data.frame(compatibility)) nrow(compatibility) else 0L
+        ),
+        class = "spamtp_annotation_info"
     )
+}
+
+#' Print stored metabolite annotation provenance
+#'
+#' @param x A `spamtp_annotation_info` list returned by [annotationInfo()].
+#' @param ... Additional arguments reserved for print-method compatibility.
+#'
+#' @return `x`, invisibly.
+#' @method print spamtp_annotation_info
+#' @export
+print.spamtp_annotation_info <- function(x, ...) {
+    cat("SpaMTP metabolite annotation provenance\n")
+    cat("  engine: ", x$engine %||% "none", " (schema ", x$schema_version %||% "NA", ")\n", sep = "")
+    if (!is.null(x$provenance)) {
+        cat("  provenance: ", x$provenance, "\n", sep = "")
+    }
+    if (!is.null(x$assay)) {
+        cat("  experiment: ", x$assay, "\n", sep = "")
+    }
+    if (!is.null(x$raw_mz_column)) {
+        cat("  m/z source: ", x$raw_mz_column, "\n", sep = "")
+    }
+    if (!is.null(x$polarity)) {
+        cat("  polarity: ", x$polarity, "\n", sep = "")
+    }
+    if (!is.null(x$maldi_matrix)) {
+        cat("  MALDI matrix: ", x$maldi_matrix, "\n", sep = "")
+    }
+    if (!is.null(x$adducts)) {
+        add_chr <- as.character(x$adducts)
+        if (length(add_chr) == 0L) {
+            cat("  adducts: none\n")
+        } else {
+            cat("  adducts (", length(add_chr), "): ", paste(add_chr, collapse = ", "), "\n", sep = "")
+        }
+    }
+    if (!is.null(x$ppm)) {
+        cat("  ppm tolerance: ", x$ppm, "\n", sep = "")
+    }
+    if (!is.null(x$min_score)) {
+        cat("  min score: ", x$min_score, "\n", sep = "")
+    }
+    if (!is.null(x$database)) {
+        cat("  database: ", x$database, "\n", sep = "")
+    }
+    if (!is.null(x$ramp_version) && !is.na(x$ramp_version)) {
+        cat("  RaMP version: ", x$ramp_version, "\n", sep = "")
+    }
+    cat("  stored candidates: ", x$candidates %||% 0L, "\n", sep = "")
+    invisible(x)
 }

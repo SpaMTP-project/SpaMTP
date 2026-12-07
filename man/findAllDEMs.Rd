@@ -72,8 +72,9 @@ message will be shown, else the message will be suppressed (default = TRUE).}
 \item{seed}{Numeric value used to set the seed for reproducible randomisation
 (default = 1234).}
 
-\item{method}{\code{markers} uses scran effect-size summaries without pixel P
-values; \code{replicate} fits configured contrasts on biological-replicate means.
+\item{method}{\code{markers} uses \code{scrapper::scoreMarkers()} effect-size summaries
+without pixel P values; \code{replicate} fits configured contrasts on
+biological-replicate means.
 The default is \code{"markers"}. The opt-in \code{technical} mode fits limma to
 log2(1 + mean intensity per pixel) in random pools. These pools are
 technical subdivisions and cannot establish biological replication.}
@@ -110,7 +111,7 @@ opt-in technical pixel-pool contrasts (\code{method = "technical"}).
 Each \code{method} uses a distinct statistical model and inferential scope:
 \itemize{
 \item \strong{\code{method = "markers"} (default; descriptive, no hypothesis
-test):} Runs \code{scran::scoreMarkers()} on log-scale intensities
+test):} Runs \code{scrapper::scoreMarkers()} on log-scale intensities
 (\code{"logcounts"} by default; raw \code{"counts"} are rejected) to compute
 pairwise one-vs-each-other-region effect sizes: \code{logFC} (difference
 between \code{mean_region} and equally weighted \code{mean_reference}),

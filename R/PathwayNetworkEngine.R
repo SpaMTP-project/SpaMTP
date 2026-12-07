@@ -29,7 +29,7 @@
     if (grepl("kegg", value, fixed = TRUE)) {
         return("kegg")
     }
-    if (grepl("hmdb", value, fixed = TRUE)) {
+    if (grepl("hmdb|smpdb", value)) {
         return("hmdb")
     }
     NA_character_
@@ -49,9 +49,141 @@
     )
 }
 
+.pn_normalise_source_id <- function(id, source = NULL) {
+    val <- tolower(trimws(as.character(id %||% "")))
+    if (!length(val)) {
+        return(character())
+    }
+    val[is.na(val)] <- ""
+    raw_src <- if (is.null(source)) {
+        rep("", length(val))
+    } else {
+        s <- tolower(trimws(as.character(rep_len(source, length(val)))))
+        s[is.na(s)] <- ""
+        s
+    }
+    norm_src <- vapply(raw_src, .pn_type_key, character(1), USE.NAMES = FALSE)
+    out <- rep("", length(val))
+    non_empty <- nzchar(val)
+    if (!any(non_empty)) {
+        return(out)
+    }
+    for (i in which(non_empty)) {
+        v <- val[[i]]
+        s <- norm_src[[i]]
+        if (is.na(s)) {
+            if (grepl("^(hmdb:|smpdb:|smp[0-9]+$)", v)) {
+                s <- "hmdb"
+            } else if (grepl("^(wikipathways:|wiki:|wp[0-9]+$)", v)) {
+                s <- "wiki"
+            } else if (grepl("^(reactome:|r-[a-z]{3}-)", v)) {
+                s <- "reactome"
+            } else if (grepl("^(kegg:|(map|ko|ec|rn)[0-9]{5}$|[a-z]{3,4}:?[0-9]{5}$)", v) &&
+                !startsWith(v, "smp") && !startsWith(v, "hmdb")) {
+                s <- "kegg"
+            }
+        }
+        if (identical(s, "kegg")) {
+            v <- sub("^kegg:", "", v)
+            if (grepl("^(map|[a-z]{2,4}):?[0-9]{4,}$", v)) {
+                digits <- sub("^(map|[a-z]{2,4}):?", "", v)
+                out[[i]] <- paste0("kegg:", digits)
+            } else {
+                out[[i]] <- paste0("kegg:", v)
+            }
+        } else if (!is.na(s)) {
+            v <- sub("^(wikipathways|wiki|reactome|hmdb|smpdb):", "", v)
+            out[[i]] <- paste0(s, ":", v)
+        } else if (nzchar(raw_src[[i]])) {
+            prefix <- paste0(raw_src[[i]], ":")
+            if (startsWith(v, prefix)) {
+                out[[i]] <- v
+            } else {
+                out[[i]] <- paste0(prefix, v)
+            }
+        } else {
+            out[[i]] <- v
+        }
+    }
+    out
+}
+
+.pn_pathway_key <- function(df) {
+    n <- nrow(df)
+    if (!n) {
+        return(character())
+    }
+    ramp_id <- if ("pathwayRampId" %in% names(df)) {
+        trimws(as.character(df$pathwayRampId))
+    } else {
+        rep("", n)
+    }
+    ramp_id[is.na(ramp_id)] <- ""
+    source_id <- if ("sourceId" %in% names(df)) {
+        trimws(as.character(df$sourceId))
+    } else {
+        rep("", n)
+    }
+    source_id[is.na(source_id)] <- ""
+    type_val <- if ("type" %in% names(df)) {
+        as.character(df$type)
+    } else {
+        rep(NA_character_, n)
+    }
+    norm_id <- .pn_normalise_source_id(source_id, type_val)
+    name_key <- if ("pathwayName" %in% names(df)) {
+        tolower(trimws(as.character(df$pathwayName)))
+    } else {
+        rep("", n)
+    }
+    name_key[is.na(name_key)] <- ""
+    ifelse(
+        nzchar(ramp_id),
+        ramp_id,
+        ifelse(
+            nzchar(norm_id),
+            norm_id,
+            paste0("name::", name_key)
+        )
+    )
+}
+
+.pn_pathway_display_labels <- function(pathwayRows, keys = .pn_pathway_key(pathwayRows)) {
+    raw_names <- as.character(pathwayRows$pathwayName)
+    raw_names[is.na(raw_names) | !nzchar(trimws(raw_names))] <- keys[is.na(raw_names) | !nzchar(trimws(raw_names))]
+    norm_names <- tolower(trimws(raw_names))
+    colliding <- duplicated(norm_names) | duplicated(norm_names, fromLast = TRUE)
+    labels <- raw_names
+    if (any(colliding)) {
+        source_id <- if ("sourceId" %in% names(pathwayRows)) {
+            trimws(as.character(pathwayRows$sourceId))
+        } else {
+            rep("", nrow(pathwayRows))
+        }
+        source_id[is.na(source_id)] <- ""
+        type_val <- if ("type" %in% names(pathwayRows)) {
+            trimws(as.character(pathwayRows$type))
+        } else {
+            rep("", nrow(pathwayRows))
+        }
+        type_val[is.na(type_val)] <- ""
+        suffix <- ifelse(
+            nzchar(type_val) & nzchar(source_id),
+            paste0(type_val, ": ", source_id),
+            ifelse(nzchar(source_id), source_id, keys)
+        )
+        labels[colliding] <- paste0(raw_names[colliding], " [", suffix[colliding], "]")
+        if (anyDuplicated(labels)) {
+            dup <- duplicated(labels) | duplicated(labels, fromLast = TRUE)
+            labels[dup] <- paste0(labels[dup], " (", keys[dup], ")")
+        }
+    }
+    stats::setNames(labels, keys)
+}
+
 .pn_topology_catalog <- function(topologySources, useCache = TRUE) {
     if (is.null(names(topologySources)) || any(!nzchar(names(topologySources)))) {
-        stop("topologySources must be a named list.")
+        stop("topologySources must be a named list.", call. = FALSE)
     }
     signature <- .pn_topology_signature(topologySources)
     if (isTRUE(useCache) &&
@@ -81,7 +213,8 @@
             source = source,
             index = seq_along(collection),
             name_key = tolower(trimws(titles)),
-            id_key = tolower(trimws(ids)),
+            id_key = .pn_normalise_source_id(ids, source),
+            raw_id_key = tolower(trimws(ids)),
             stringsAsFactors = FALSE
         )
     }, topologySources, names(topologySources))
@@ -103,52 +236,141 @@
         c("pathwayName", "sourceId", "type", "Cluster_id", "leadingEdge"),
         "regpathway"
     )
-    if (!nrow(regpathway)) stop("regpathway contains no rows.")
+    if (!nrow(regpathway)) stop("regpathway contains no rows.", call. = FALSE)
 
+    pathway_key <- .pn_pathway_key(regpathway)
     name_key <- tolower(trimws(as.character(regpathway$pathwayName)))
-    id_key <- tolower(trimws(as.character(regpathway$sourceId)))
+    raw_id_key <- tolower(trimws(as.character(regpathway$sourceId)))
+    norm_id_key <- .pn_normalise_source_id(regpathway$sourceId, regpathway$type)
+    ramp_key <- if ("pathwayRampId" %in% names(regpathway)) {
+        tolower(trimws(as.character(regpathway$pathwayRampId)))
+    } else {
+        rep("", nrow(regpathway))
+    }
+    ramp_key[is.na(ramp_key)] <- ""
+
     if (is.null(selectedPathways)) {
         .pn_assert_columns(regpathway, "NES", "regpathway")
         score <- abs(.parseNumeric(regpathway$NES))
         score[!is.finite(score)] <- 0
-        totals <- rowsum(score, group = name_key, reorder = FALSE, na.rm = TRUE)
+        totals <- rowsum(score, group = pathway_key, reorder = FALSE, na.rm = TRUE)
         ranked <- rownames(totals)[order(totals[, 1], decreasing = TRUE)]
         selected_key <- utils::head(ranked, max(1L, as.integer(topNPathways)))
-        keep <- name_key %in% selected_key
+        keep <- pathway_key %in% selected_key
     } else {
-        selected_key <- tolower(trimws(as.character(selectedPathways)))
-        selected_key <- selected_key[nzchar(selected_key)]
-        if (!length(selected_key)) stop("selectedPathways contains no usable values.")
-        keep <- name_key %in% selected_key | id_key %in% selected_key
+        raw_queries <- trimws(as.character(selectedPathways))
+        raw_queries <- raw_queries[!is.na(raw_queries) & nzchar(raw_queries)]
+        selected_raw <- tolower(raw_queries)
+        if (!length(selected_raw)) {
+            stop("selectedPathways contains no usable values.", call. = FALSE)
+        }
+        selected_norm <- .pn_normalise_source_id(raw_queries)
+        selected_norm <- selected_norm[nzchar(selected_norm)]
+        ambiguous_names <- character()
+        for (q_idx in which(!duplicated(selected_raw))) {
+            q <- selected_raw[[q_idx]]
+            q_norm <- .pn_normalise_source_id(raw_queries[[q_idx]])
+            id_hit <- (nzchar(ramp_key) & ramp_key == q) |
+                (nzchar(raw_id_key) & raw_id_key == q) |
+                (nzchar(q_norm) & nzchar(norm_id_key) & norm_id_key == q_norm) |
+                (tolower(pathway_key) == q & !startsWith(pathway_key, "name::"))
+            if (!any(id_hit)) {
+                name_keys_hit <- unique(pathway_key[name_key == q])
+                if (length(name_keys_hit) > 1L) {
+                    ambiguous_names <- c(
+                        ambiguous_names,
+                        paste0("'", raw_queries[[q_idx]], "' (", length(name_keys_hit), " pathways)")
+                    )
+                }
+            }
+        }
+        if (length(ambiguous_names)) {
+            warning(
+                "Display name(s) in `selectedPathways` matched multiple distinct pathways: ",
+                paste(ambiguous_names, collapse = ", "),
+                ". Supply `sourceId` or `pathwayRampId` to disambiguate.",
+                call. = FALSE
+            )
+        }
+        keep <- (nzchar(ramp_key) & ramp_key %in% selected_raw) |
+            (nzchar(raw_id_key) & raw_id_key %in% selected_raw) |
+            (nzchar(norm_id_key) & norm_id_key %in% selected_norm) |
+            tolower(pathway_key) %in% selected_raw |
+            name_key %in% selected_raw
     }
     result <- regpathway[keep, , drop = FALSE]
     if (!nrow(result)) {
-        stop("None of selectedPathways matched pathwayName or sourceId in regpathway.")
+        stop(
+            "None of selectedPathways matched pathwayRampId, sourceId, or pathwayName in regpathway.",
+            call. = FALSE
+        )
     }
     result
 }
 
 .pn_resolve_topologies <- function(pathwayRows, catalog, topologySources) {
-    unique_rows <- pathwayRows[!duplicated(tolower(pathwayRows$pathwayName)), , drop = FALSE]
+    row_keys <- .pn_pathway_key(pathwayRows)
+    keep_unique <- !duplicated(row_keys)
+    unique_rows <- pathwayRows[keep_unique, , drop = FALSE]
+    unique_keys <- row_keys[keep_unique]
     resolved <- vector("list", nrow(unique_rows))
     found <- logical(nrow(unique_rows))
+    if (is.null(catalog) || !nrow(catalog)) {
+        names(resolved) <- unique_keys
+        labels <- .pn_pathway_display_labels(unique_rows, unique_keys)
+        return(list(
+            topologies = resolved,
+            found = found,
+            pathways = unique_rows,
+            keys = unique_keys,
+            labels = labels
+        ))
+    }
     for (i in seq_len(nrow(unique_rows))) {
-        source <- .pn_type_key(unique_rows$type[[i]])
+        raw_type <- trimws(as.character(unique_rows$type[[i]] %||% ""))
+        if (is.na(raw_type)) raw_type <- ""
+        source <- .pn_type_key(raw_type)
+        if (nzchar(raw_type) && is.na(source)) {
+            next
+        }
         candidates <- catalog
         if (!is.na(source)) {
             candidates <- candidates[candidates$source == source, , drop = FALSE]
         }
-        name_key <- tolower(trimws(as.character(unique_rows$pathwayName[[i]])))
-        id_key <- tolower(trimws(as.character(unique_rows$sourceId[[i]])))
-        hit <- which(candidates$name_key == name_key | candidates$id_key == id_key)
+        if (!nrow(candidates)) {
+            next
+        }
+        id_key <- .pn_normalise_source_id(unique_rows$sourceId[[i]], source)
+        raw_id_key <- tolower(trimws(as.character(unique_rows$sourceId[[i]] %||% "")))
+        name_key <- tolower(trimws(as.character(unique_rows$pathwayName[[i]] %||% "")))
+        hit <- integer()
+        if (nzchar(id_key)) {
+            hit <- which(candidates$id_key == id_key)
+        }
+        if (!length(hit) && nzchar(raw_id_key) && "raw_id_key" %in% names(candidates)) {
+            hit <- which(candidates$raw_id_key == raw_id_key)
+        }
+        if (!length(hit) && nzchar(name_key)) {
+            name_hits <- which(candidates$name_key == name_key)
+            if (length(name_hits) == 1L) {
+                hit <- name_hits
+            }
+        }
         if (length(hit)) {
-            row <- candidates[hit[[1]], , drop = FALSE]
+            row <- candidates[hit[[1L]], , drop = FALSE]
             resolved[[i]] <- topologySources[[row$source]][[row$index]]
             found[[i]] <- TRUE
         }
     }
-    names(resolved) <- as.character(unique_rows$pathwayName)
-    list(topologies = resolved, found = found, pathways = unique_rows)
+    names(resolved) <- unique_keys
+    labels <- .pn_pathway_display_labels(unique_rows, unique_keys)
+    list(
+        topologies = resolved,
+        found = found,
+        pathways = unique_rows,
+        keys = unique_keys,
+        labels = labels
+    )
 }
 
 .pn_prepare_edges <- function(topology, reactionTypes) {
@@ -261,7 +483,7 @@
     expanded[nzchar(expanded[[column]]) & !is.na(expanded[[column]]), , drop = FALSE]
 }
 
-.pn_normalise_source_id <- function(x) {
+.pn_normalise_chem_source_id <- function(x) {
     x <- trimws(as.character(x))
     has_prefix <- grepl(":", x, fixed = TRUE)
     source <- ifelse(has_prefix, tolower(sub(":.*$", "", x)), "")
@@ -418,7 +640,7 @@
         id_column <- if ("isomer_ids" %in% names(db3)) "isomer_ids" else "metabolite_ids"
         .pn_assert_columns(db3, id_column, "stored SpaMTP db_3 result")
         mapping <- .pn_expand_values(db3, id_column)
-        mapping$chem_source_id <- .pn_normalise_source_id(mapping[[id_column]])
+        mapping$chem_source_id <- .pn_normalise_chem_source_id(mapping[[id_column]])
         chem_map <- unique(chemicalProperties[c("chem_source_id", "ramp_id")])
         mapping <- merge(mapping, chem_map, by = "chem_source_id", sort = FALSE)
     }
@@ -681,20 +903,43 @@
         drop = FALSE
     ]
 
-    for (pathway_name in pathwayNames) {
-        selected_rows <- pathwayRows[
-            tolower(as.character(pathwayRows$pathwayName)) == tolower(pathway_name), ,
-            drop = FALSE
-        ]
-        name_keys <- unique(tolower(c(
-            pathway_name,
-            as.character(selected_rows$pathwayName)
-        )))
-        source_keys <- unique(tolower(as.character(selected_rows$sourceId)))
-        pathway_ids <- unique(pathwayTable$pathwayRampId[
-            tolower(as.character(pathwayTable$pathwayName)) %in% name_keys |
-                tolower(as.character(pathwayTable$sourceId)) %in% source_keys
-        ])
+    row_keys <- .pn_pathway_key(pathwayRows)
+    pt_type <- if ("type" %in% names(pathwayTable)) pathwayTable$type else NULL
+    pt_norm_ids <- .pn_normalise_source_id(pathwayTable$sourceId, pt_type)
+    pt_raw_ids <- tolower(trimws(as.character(pathwayTable$sourceId)))
+    pt_names <- tolower(trimws(as.character(pathwayTable$pathwayName)))
+
+    for (pathway_key in pathwayNames) {
+        selected_rows <- pathwayRows[row_keys == pathway_key, , drop = FALSE]
+        if (!nrow(selected_rows)) {
+            selected_rows <- pathwayRows[
+                tolower(trimws(as.character(pathwayRows$pathwayName))) == tolower(trimws(pathway_key)), ,
+                drop = FALSE
+            ]
+        }
+        pathway_ids <- character()
+        if ("pathwayRampId" %in% names(selected_rows)) {
+            direct_ids <- trimws(as.character(selected_rows$pathwayRampId))
+            pathway_ids <- unique(direct_ids[!is.na(direct_ids) & nzchar(direct_ids)])
+        }
+        if (!length(pathway_ids) && nrow(selected_rows)) {
+            sel_type <- if ("type" %in% names(selected_rows)) selected_rows$type else NULL
+            sel_norm_ids <- unique(.pn_normalise_source_id(selected_rows$sourceId, sel_type))
+            sel_norm_ids <- sel_norm_ids[nzchar(sel_norm_ids)]
+            sel_raw_ids <- unique(tolower(trimws(as.character(selected_rows$sourceId))))
+            sel_raw_ids <- sel_raw_ids[!is.na(sel_raw_ids) & nzchar(sel_raw_ids)]
+            if (length(sel_norm_ids) || length(sel_raw_ids)) {
+                hit <- (nzchar(pt_norm_ids) & pt_norm_ids %in% sel_norm_ids) |
+                    (nzchar(pt_raw_ids) & pt_raw_ids %in% sel_raw_ids)
+                pathway_ids <- unique(as.character(pathwayTable$pathwayRampId[hit]))
+            }
+            if (!length(pathway_ids)) {
+                name_keys <- unique(tolower(trimws(as.character(selected_rows$pathwayName))))
+                name_keys <- name_keys[!is.na(name_keys) & nzchar(name_keys)]
+                hit <- pt_names %in% name_keys
+                pathway_ids <- unique(as.character(pathwayTable$pathwayRampId[hit]))
+            }
+        }
         members <- unique(as.character(analytePathway$rampId[
             analytePathway$pathwayRampId %in% pathway_ids &
                 startsWith(as.character(analytePathway$rampId), "RAMP_C_")
@@ -703,7 +948,7 @@
             annotationMap$ramp_id %in% members, ,
             drop = FALSE
         ]
-        result[[pathway_name]] <- unique(as.character(mapped$ramp_id))
+        result[[pathway_key]] <- unique(as.character(mapped$ramp_id))
     }
     result
 }
@@ -733,22 +978,22 @@
     fixedCompoundIds = FALSE,
     geneIndex = NULL
 ) {
+    row_keys <- .pn_pathway_key(pathwayRows)
     networks <- lapply(clusters, function(cluster) {
         cluster_key <- tolower(as.character(cluster))
-        cluster_rows <- pathwayRows[
-            tolower(as.character(pathwayRows$Cluster_id)) == cluster_key, ,
-            drop = FALSE
-        ]
+        cluster_idx <- which(tolower(as.character(pathwayRows$Cluster_id)) == cluster_key)
+        cluster_rows <- pathwayRows[cluster_idx, , drop = FALSE]
+        cluster_row_keys <- row_keys[cluster_idx]
         cluster_networks <- lapply(pathwayNames, function(pathwayName) {
-            pathway_key <- tolower(pathwayName)
-            is_present <- any(tolower(cluster_rows$pathwayName) == pathway_key)
-            if (!is_present) {
+            in_pathway <- cluster_row_keys == pathwayName
+            if (!any(in_pathway) && !pathwayName %in% row_keys) {
+                in_pathway <- tolower(trimws(as.character(cluster_rows$pathwayName))) ==
+                    tolower(trimws(pathwayName))
+            }
+            if (!any(in_pathway)) {
                 return(list(nodes = .pn_empty_nodes(), links = .pn_empty_links()))
             }
-            pathway_cluster_rows <- cluster_rows[
-                tolower(cluster_rows$pathwayName) == pathway_key, ,
-                drop = FALSE
-            ]
+            pathway_cluster_rows <- cluster_rows[in_pathway, , drop = FALSE]
             leading_edge <- unique(unlist(
                 lapply(pathway_cluster_rows$leadingEdge, .pn_leading_edge),
                 use.names = FALSE

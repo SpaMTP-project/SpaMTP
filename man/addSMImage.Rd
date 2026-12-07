@@ -11,7 +11,7 @@ addSMImage(
   sampleId = NULL,
   scaleFactor = 1,
   transformation = NULL,
-  interactive = TRUE,
+  launch = interactive(),
   ...
 )
 }
@@ -29,9 +29,13 @@ addSMImage(
 \item{transformation}{Optional 3 by 3 matrix mapping MSI to image coordinates
 in full spatial units.}
 
-\item{interactive}{Open the manual alignment app when no matrix is supplied.}
+\item{launch}{Open the manual alignment Shiny app when no matrix is supplied
+(default = \code{interactive()}). Set \code{FALSE} to attach the image without
+launching an interactive session. Calling \code{addSMImage(..., launch = TRUE)}
+in a non-interactive session raises an error.}
 
-\item{...}{Additional arguments to shiny::runApp when interactive is TRUE.}
+\item{...}{Additional arguments passed to \code{shiny::runApp()} when \code{launch} is
+\code{TRUE}.}
 }
 \value{
 A SpatialExperiment with an imgData entry and optionally transformed
@@ -45,7 +49,7 @@ data(spamtp_example)
 spe <- spamtp_example$experiment
 image_file <- tempfile(fileext = ".png")
 png::writePNG(matrix(seq(0, 1, length.out = 24), 4, 6), image_file)
-spe <- addSMImage(image_file, spe, interactive = FALSE)
+spe <- addSMImage(image_file, spe, launch = FALSE)
 SpatialExperiment::imgData(spe)
 unlink(image_file)
 }

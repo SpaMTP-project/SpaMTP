@@ -7,28 +7,57 @@
 metaspaceClient(
   host = "https://metaspace2020.org",
   apiKey = NULL,
-  BPPARAM = BiocParallel::SerialParam()
+  BPPARAM = BiocParallel::SerialParam(),
+  timeout = 30,
+  retries = 3L,
+  useCache = TRUE,
+  cacheDir = NULL,
+  allowInsecure = FALSE,
+  allowCustomHost = FALSE
 )
 }
 \arguments{
-\item{host}{Character string specifying the METASPACE host URL (default = "https://metaspace2020.org").}
+\item{host}{Character string specifying the METASPACE host URL (default =
+\code{"https://metaspace2020.org"}). Must use \verb{https://} unless
+\code{allowInsecure = TRUE} is set without an \code{apiKey}.}
 
 \item{apiKey}{Optional. Your METASPACE API key for accessing private
 datasets. If accessing a public dataset this can be left as \code{NULL} (default
-= NULL).}
+= \code{NULL}). API keys are never sent over plain HTTP or to non-METASPACE
+hosts unless \code{allowCustomHost = TRUE}.}
 
 \item{BPPARAM}{BiocParallel parameters for downloading annotation images.
 Defaults to serial execution without changing the session's parallel plan.}
+
+\item{timeout}{Request timeout in seconds passed to \code{httr2::req_timeout()}
+(default = \code{30}).}
+
+\item{retries}{Maximum total request attempts passed to \code{httr2::req_retry()}
+(default = \code{3L}).}
+
+\item{useCache}{Logical; cache downloaded ion-image PNGs with
+\code{BiocFileCache} (default = \code{TRUE}).}
+
+\item{cacheDir}{Optional directory for the \code{BiocFileCache} store. When
+\code{NULL}, uses \code{tools::R_user_dir("SpaMTP", which = "cache")}.}
+
+\item{allowInsecure}{Logical; permit \verb{http://} hosts for local testing when
+\code{apiKey} is \code{NULL} (default = \code{FALSE}). Ignored when \code{apiKey} is supplied.}
+
+\item{allowCustomHost}{Logical; permit sending \code{apiKey} to an HTTPS host
+outside \code{metaspace2020.org} (default = \code{FALSE}).}
 }
 \value{
 A list containing functions for querying METASPACE data. Annotation
 results preserve \code{isotopeImages} as a list column. Missing isotope URLs
-yield NULL image entries. Hotspot clipping follows the Python client:
-the 99th percentile of pixels brighter than the image maximum / 256.
+yield \code{NULL} image entries; off-tissue PNG pixels (\code{alpha == 0}) are
+decoded as \code{NA_real_}. Hotspot clipping follows the Python client:
+the 99th percentile of finite pixels brighter than the image maximum / 256.
 }
 \description{
 Creates a client object with methods to interact with the
-METASPACE GraphQL API.
+METASPACE GraphQL API over \code{httr2} with explicit timeouts, retries, HTTPS
+enforcement, and \code{BiocFileCache} caching of downloaded ion images.
 }
 \examples{
 client <- metaspaceClient(BPPARAM = BiocParallel::SerialParam())

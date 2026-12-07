@@ -27,7 +27,7 @@ Subsets a RaMP chemical table to compounds linked to pathways from the
 chosen sources, for use with \code{\link[=buildMZAnnotationIndex]{buildMZAnnotationIndex()}}. A smaller search
 space can reduce chance matches while losing relevant compounds, including
 lipid species absent from those pathways. Compare coverage and mass-shift
-diagnostics with \code{\link[=estimateAnnotationFDR]{estimateAnnotationFDR()}}, and justify the database scope
+diagnostics with \code{\link[=estimateDecoyRatio]{estimateDecoyRatio()}}, and justify the database scope
 independently of the results. Pathway membership is not evidence that a
 compound occurs in the sample; selecting references by pathway membership
 also changes the background of downstream pathway analyses.

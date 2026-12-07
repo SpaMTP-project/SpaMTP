@@ -13,8 +13,13 @@
 #' @param pointSize Point size.
 #' @param alpha Point opacity.
 #' @param legendTitle Title of the colour legend (default `colourBy`).
+#' @param ... Optional plotting aliases (`cols` for `colours`, `size` for
+#'   `pointSize`). Unused or retired arguments raise an error with a rename
+#'   hint; see [argumentNaming].
 #'
 #' @return A `ggplot`.
+#' @seealso [plotSpatialFeature()], [imageMZPlot()], [spatialMZPlot()],
+#'   [getKmeanClusters()]
 #' @export
 #' @examples
 #' spe <- SpatialExperiment::SpatialExperiment(
@@ -28,10 +33,39 @@
 #' plotSpatialLabels(spe, "region", shapeBy = "side", pointSize = 3)
 plotSpatialLabels <- function(
     x, colourBy, shapeBy = NULL, colours = NULL,
-    pointSize = 1, alpha = 1, legendTitle = colourBy
+    pointSize = 1, alpha = 1, legendTitle = colourBy, ...
 ) {
+    .checkDots(
+        ...,
+        allowed = c("cols", "size"),
+        fn = "plotSpatialLabels",
+        formalNames = setdiff(names(formals(plotSpatialLabels)), "...")
+    )
+    dots <- list(...)
+    if ("cols" %in% names(dots)) {
+        if (!missing(colours) && !identical(colours, dots$cols)) {
+            stop("Supply either `colours` or `cols`, not both.", call. = FALSE)
+        }
+        colours <- dots$cols
+    }
+    if ("size" %in% names(dots)) {
+        if (!missing(pointSize) && !identical(pointSize, dots$size)) {
+            stop("Supply either `pointSize` or `size`, not both.", call. = FALSE)
+        }
+        pointSize <- dots$size
+    }
+    if (inherits(x, "Seurat")) {
+        stop(
+            "Seurat objects cannot be plotted directly by plotSpatialLabels(); ",
+            "convert first with seuratToSpatialExperiment().",
+            call. = FALSE
+        )
+    }
     if (methods::is(x, "MSImagingExperiment")) {
         x <- asSpatialExperiment(x)
+    }
+    if (!methods::is(x, "SpatialExperiment")) {
+        stop("x must be a SpatialExperiment or MSImagingExperiment.", call. = FALSE)
     }
     coordinates <- .nativeCoordinates(x, requireNames = FALSE)
     metadata <- SummarizedExperiment::colData(x)

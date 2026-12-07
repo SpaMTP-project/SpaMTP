@@ -11,7 +11,8 @@ predictAdductsFromSMILES(
   rules = NULL,
   minStructureScore = 0.05,
   backend = c("auto", "native"),
-  BPPARAM = BiocParallel::SerialParam()
+  BPPARAM = BiocParallel::SerialParam(),
+  includeComplex = NULL
 )
 }
 \arguments{
@@ -29,6 +30,11 @@ use the matrix-profile default or positive mode.}
 retained.}
 
 \item{backend, BPPARAM}{Passed to \code{\link[=deconvolveSMILES]{deconvolveSMILES()}}.}
+
+\item{includeComplex}{Optional logical passed to \code{\link[=adductRules]{adductRules()}} or
+\code{\link[=maldiMatrixRules]{maldiMatrixRules()}} when \code{rules} is \code{NULL}. When \code{NULL}, named MALDI
+matrices default to \code{FALSE} (singly charged MALDI-plausible rules) and
+general polarities default to \code{TRUE}.}
 }
 \value{
 A ranked data frame with one row per structure/rule combination.

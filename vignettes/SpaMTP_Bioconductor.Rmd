@@ -25,12 +25,13 @@ options(width = 88)
 
 # Overview
 
-`SpaMTP` analyses mass spectrometry imaging (MSI) and integrates it with
-spatial transcriptomics. The workflow connects measured ion distributions,
-candidate metabolite annotation, spatial statistics and pathway analysis.
-Cardinal holds raw spectra; `SpatialExperiment` holds aligned measurements,
-coordinates and paired modalities. `SpaMTPdb` supplies versioned annotation
-resources, and `SpaMTPData` supplies experimental datasets.
+`SpaMTP` provides tools to analyse spatial ion distributions from mass
+spectrometry imaging (MSI), annotate candidate metabolites and investigate
+regional metabolic patterns. It also supports integration with spatial
+transcriptomics data. Cardinal holds raw spectra; `SpatialExperiment` holds
+aligned measurements, coordinates and paired modalities. `SpaMTPdb` supplies
+versioned annotation resources, and `SpaMTPData` supplies experimental
+datasets.
 
 Start here to load measured tissue data, draw spatial maps and compare tissue
 compartments. The bladder example follows two ions through normalization and
@@ -58,7 +59,7 @@ To keep this introductory guide fast and self-contained without downloading
 large external archives, the mouse-bladder and pig-fetal examples below use
 compact offline demonstrators bundled in `SpaMTP` (`bladder_demo.rds` and
 `pig_demo.rds`). Full experimental datasets—including the paired mouse-brain
-MSI and Visium RNA dataset used in Guides 2, 3 and 7—are distributed through
+MSI and Visium RNA dataset used in Guides 2, 3, 4 and 7—are distributed through
 the companion `SpaMTPData` package and loaded via `loadSpaMTPData()`.
 
 | Example | Measurements retained | Biological context |
@@ -95,11 +96,14 @@ below use these values and their 79-feature panel totals. The separate
 [raw-spectrum archive](https://zenodo.org/records/17246684) contains spectra
 for a subset of the section's locations.
 
-The stored `ssc` values are spatial shrunken-centroid classes. The
-[archived SpaMTP tutorial](https://genomicsmachinelearning.github.io/SpaMTP/articles/Mouse_Urinary_Bladder.html)
-interprets classes 2, 5 and 6 as adventitia, muscle and urothelium; the
-`compartment` column stores these labels and groups the remaining classes
-together.
+The stored `ssc` values are spatial shrunken-centroid (SSC) segmentation
+classes computed from the MALDI-MSI ion profiles. Histologically, the mouse
+urinary bladder wall consists of three concentric tissue layers — the outer
+adventitia, smooth muscle and inner urothelium
+([Römpp *et al.*, 2010](https://doi.org/10.1002/anie.200905559));
+SSC classes 2, 5 and 6 correspond spatially to the adventitia, muscle and
+urothelium, respectively, and the `compartment` column stores these
+anatomical labels while grouping the remaining classes together.
 
 ```{r bladder-data}
 bladder <- readRDS(system.file("extdata", "bladder_demo.rds", package = "SpaMTP"))
@@ -117,7 +121,7 @@ y-axis, direct Cardinal `MSImagingExperiment` support, m/z-based labelling and
 unified feature lookup across `main` and paired `altExp` modalities). In the
 compartment map below, colours identify the archived compartments.
 
-```{r bladder-compartments, fig.width=7, fig.height=4.8, out.width="720px", fig.cap="Mouse urinary bladder: all 2,210 retained grid locations in original pixel coordinates. Colours show the archived compartment labels for SSC classes 2, 5 and 6; grey shows the remaining classes."}
+```{r bladder-compartments, fig.width=7, fig.height=4.8, out.width="720px", fig.cap="Mouse urinary bladder: all retained grid locations in original pixel coordinates. Colours show the archived compartment labels for SSC classes 2, 5 and 6; grey shows the remaining classes."}
 compartment_colours <- c(
     Adventitia = "#3478A5", Muscle = "#D17A32",
     Urothelium = "#238774", `Other SSC classes` = "#D5DADD"
@@ -130,34 +134,32 @@ plotSpatialLabels(bladder, "compartment",
 
 ## Transform intensities and select ions
 
-Mass spectrometry imaging (MSI) ion intensities typically span several orders
-of magnitude, are heavily right-skewed with intense hotspots concentrated on
-small pixel subsets, and exhibit strong multiplicative mean–variance scaling
-driven by ionization-efficiency and detector-noise physics. Before spatial
-display and regional comparison, we therefore apply two preprocessing steps:
+MSI ion intensities often span several orders of magnitude and are strongly
+right-skewed. We log-transform the intensities before spatial visualization and
+regional comparison, applying two preprocessing steps:
 
 1. **Remove zero-total locations** to drop empty off-tissue background pixels
    and prevent division by zero in total-ion-current (TIC) normalization.
-2. **Apply `log2(1 + x)`** to compress extreme hotspot dominance so compartment
-   structure remains readable, stabilize variance across intensity scales, and
-   place intensity ratios on an additive base-2 logarithmic scale.
+2. **Apply `log2(1 + x)`** to reduce the influence of high-intensity pixels
+   while retaining zero-valued measurements. The transformation is implemented
+   using `log1p(x) / log(2)`, which is compatible with sparse matrices.
 
 The later [panel-composition sensitivity analysis](#panel-composition-sensitivity)
-checks how an additional **79-feature panel normalization** affects compartment
+checks how an additional **`r nrow(bladder)`-feature panel normalization** affects compartment
 medians.
 
 Following the mouse urinary bladder MALDI-MSI study
 ([Römpp *et al.*, 2010](https://doi.org/10.1002/anie.200905559); PRIDE
-`PXD001283`), we inspect two lipid ions whose assignments were confirmed by
-MS/MS analysis directly from tissue: `m/z 741.5306` (`[SM(34:1) + K]+`,
-detected in adventitia and muscle in these data) and `m/z 798.5411`
-(`[PC(34:1) + K]+`, highest in urothelium in these data). `findNearestMZ()`
-locates the nearest measured feature for each mass, and
-`archived_lipid_candidates` records the candidate lipid classes.
+`PXD001283`, which states that lipid assignments were confirmed by on-tissue
+MS/MS), we inspect two layer-enriched lipid ions reported in that study:
+`m/z 741.5306` (`[SM(34:1) + K]+`, detected in adventitia and muscle in these
+data) and `m/z 798.5411` (`[PC(34:1) + K]+`, highest in urothelium in these
+data). `findNearestMZ()` locates the nearest measured feature for each mass,
+and `archived_lipid_candidates` records the candidate lipid classes.
 
 ```{r bladder-normalization}
 bladder <- bladder[, colSums(counts(bladder)) > 0]
-logcounts(bladder) <- log2(1 + counts(bladder))
+logcounts(bladder) <- log1p(counts(bladder)) / log(2)
 ion_features <- findNearestMZ(bladder, c(741.53058, 798.54114))
 rowData(bladder)[ion_features, c("mz", "archived_lipid_candidates")]
 ```
@@ -258,11 +260,11 @@ rowData(pig)[, c(
 
 ## Spatial maps
 
-All three panels in the spatial map below use the same 4,959 source
-tissue coordinates. The source-selected
-signals occupy different anatomical areas across the complete section.
+Figure \@ref(fig:pig-spatial) shows the spatial distributions of the three
+prespecified ion windows across all `r format(ncol(pig), big.mark = ",")`
+tissue locations.
 
-```{r pig-spatial, fig.width=10, fig.height=5, out.width="100%", fig.cap="Pig fetal DESI section: three prespecified profile-ion windows at all 4,959 source tissue positions. Each window sums bins within ±0.5 m/z of the title mass. Colour shows log2(1 + window intensity / full-spectrum TIC × 10,000), with an independent scale per panel. Heart, liver and brain/spinal-cord associations are source interpretations from the Cardinal tutorial."}
+```{r pig-spatial, fig.width=10, fig.height=5, out.width="100%", fig.cap="Pig fetal DESI section: prespecified profile-ion windows across all source tissue positions. Each window sums bins within ±0.5 m/z of the title mass. Colour shows log2(1 + window intensity / full-spectrum TIC × 10,000), with an independent scale per panel. Heart, liver and brain/spinal-cord associations are source interpretations from the Cardinal tutorial."}
 pig_labels <- sprintf(
     "m/z %.2f (%s)", rowData(pig)$target_mz,
     sub("-enriched.*", "", rowData(pig)$source_context)
@@ -274,7 +276,6 @@ plotSpatialFeature(pig, rownames(pig),
 )
 ```
 
-The three-window panel displays the selected signals across the tissue.
 For peak discovery, clustering and enrichment, load the full source spectra
 from `SpaMTPData` using the `pig_fetus_cardinal` resource.
 
@@ -316,14 +317,18 @@ biological samples.
 
 For your own files, keep the `.ibd` companion available while file-backed
 processing runs. `memory = FALSE` leaves spectra on disk; `normalizeSMData()`
-queues Cardinal TIC normalization. `binSpaMTP()` executes processing and creates
-a common mass axis at the requested resolution. Set resolution to suit the
-instrument and analytical goal. The small simulation below uses 16 pixels and
-0.1 m/z bins to demonstrate file creation, deferred processing and conversion;
+queues Cardinal TIC normalization. For raw profile or unaligned spectra, perform
+peak picking and alignment upstream with `Cardinal::peakPick()` and
+`Cardinal::peakAlign()` before calling `asSpatialExperiment()`, so each row
+represents a resolved mass peak rather than thousands of profile bins. When
+fixed-width mass binning is desired instead, `binSpaMTP()` executes queued
+processing and creates a common mass axis at the requested resolution. The tiny
+simulation below uses 16 pixels and 0.1 m/z bins solely to illustrate file
+creation, deferred processing and container coercion;
 `with_seed()` from [withr](https://cran.r-project.org/package=withr) makes the
 simulated spectra reproducible.
 The [Cardinal guide](https://bioconductor.org/packages/release/bioc/vignettes/Cardinal/inst/doc/Cardinal3-guide.html)
-describes acquisition-specific preprocessing.
+describes acquisition-specific peak picking and alignment.
 
 ```{r raw-imzml, message=FALSE}
 library(Cardinal)
@@ -349,6 +354,99 @@ experiment to Cardinal.
 ```{r cardinal-coercion}
 asCardinal(bladder)
 ```
+
+# Starting from your own MSI data and choosing parameters {#your-own-data}
+
+## Constructing a `SpatialExperiment` and running the six core steps
+
+If you already have a peak-picked intensity matrix (for example from Cardinal
+`peakPick()` / `peakAlign()`, SCiLS Lab, MetaboScape, SpaceM or `readSMMatrix()`),
+construct a `SpatialExperiment` with:
+
+1. **`counts` assay**: non-negative numeric or sparse matrix (`features x pixels`)
+   with unique row and column names,
+2. **`rowData(spe)$mz`**: finite numeric mass-to-charge ratio (`m/z`) per feature,
+3. **`spatialCoords(spe)`**: two-column numeric matrix named `c("x", "y")`, and
+4. **`colData(spe)$sample_id`**: section or run identifier per pixel (plus any
+   biological replicate or ROI columns).
+
+From that container, a complete MSI-only analysis follows six calls in order:
+**normalize -> PCA -> cluster -> regional markers -> MS1 annotation -> pathway
+enrichment**:
+
+```{r own-msi-quickstart, message=FALSE}
+data(spamtp_example)
+demo_ref <- spamtp_example$experiment
+
+my_spe <- SpatialExperiment(
+    assays = list(counts = counts(demo_ref)),
+    rowData = DataFrame(mz = rowData(demo_ref)$mz),
+    colData = DataFrame(
+        sample_id = demo_ref$sample_id,
+        row.names = colnames(demo_ref)
+    ),
+    spatialCoords = spatialCoords(demo_ref)
+)
+
+# 1. Drop zero-total background pixels and log-normalize per pixel
+my_spe <- my_spe[, colSums(counts(my_spe)) > 0]
+my_spe <- normalizeSMData(my_spe, "LogNormalize", verbose = FALSE)
+
+# 2. Compute metabolic PCA on logcounts
+my_spe <- runMetabolicPCA(my_spe, npcs = 2, verbose = FALSE)
+
+# 3. Partition pixels into k exploratory spatial/metabolic clusters
+my_spe <- getKmeanClusters(
+    my_spe, reduction = "pca", clusters = 2, clusterName = "cluster"
+)
+
+# 4. Rank descriptive regional marker ions across clusters
+my_markers <- findAllDEMs(
+    my_spe, ident = "cluster", method = "markers",
+    spatialBlocks = 0, verbose = FALSE
+)
+
+# 5. Annotate measured m/z features (omit `db` to query full RaMP 3.0.7)
+my_spe <- annotateSM(
+    my_spe, db = spamtp_example$metabolites,
+    polarity = "positive", maldiMatrix = "DHB",
+    ppm = 10, minScore = 0.05, verbose = FALSE
+)
+
+# 6. Aggregate unambiguous compound identities and test regional pathways
+my_spe <- createPathwayAssay(
+    my_spe, analyteType = "metabolites", assayName = "logcounts",
+    outputExperiment = "compounds", database = spamtp_example$database,
+    metaboliteAmbiguity = "exclude", verbose = FALSE
+)
+compound_markers <- findAllDEMs(
+    my_spe, ident = "cluster", altExp = "compounds",
+    assayName = "logcounts", method = "markers",
+    spatialBlocks = 0, verbose = FALSE
+)
+findRegionalPathways(
+    my_spe, ident = "cluster",
+    ranks = list(metabolites = compound_markers),
+    database = spamtp_example$database,
+    minPathSize = 1, verbose = FALSE
+)[, c("pathwayName", "Cluster_id", "NES", "padj")]
+```
+
+For foreground over-representation on a subset of marker ions against the full
+measured `m/z` panel, pass the annotated `SpatialExperiment` (or explicit
+`universe = list(mzs = rowData(my_spe)$mz)`) to `fishersPathwayAnalysis()`.
+
+## Parameter selection guide
+
+| Parameter | Typical choices | Practical guidance |
+|:--|:--|:--|
+| `ppm` | `2–5` (Orbitrap / FT-ICR); `10–25` (Q-TOF / timsTOF); `25–50` (MALDI-TOF) | Match your mass analyser's external or lock-mass calibration accuracy; check `annotationCandidates()$ppm_error` on known matrix or endogenous peaks. |
+| `maldiMatrix` | `"DHB"`, `"CHCA"`, `"9AA"`, `"DAN"`, `"FMP10"`, or `NULL` | Select the experimental MALDI matrix to prioritise plausible matrix-compatible ions and flag matrix peaks (`flagMatrixPeaks()`); leave `NULL` for DESI/ESI. |
+| `normalizationType` | `"LogNormalize"` (default for downstream steps), `"TIC"`, `"RC"` | Use `"LogNormalize"` (`log2(1 + 10000 * x / total)`) before PCA, markers, Moran's *I* and pathways; pass full-spectrum `libSizes` when analysing a small ion subset. |
+| `minScore` | `0.05` (pruning floor) vs `0.3–0.5` (stricter prioritization) | `0.05` preserves recall while pruning structurally implausible adducts; inspect candidate multiplicity with `summarizeAnnotationScores()` and `estimateDecoyRatio()`. |
+| `clusters` (`k`) | `3–10` (tissue-dependent) | Align `k` with expected histological layers; evaluate sensitivity across a `kGrid` with `runSpaMTPWorkflow()` and `workflowMetrics()`. |
+| `ambiguity` / `metaboliteAmbiguity` | `"exclude"` (conservative default) vs `"empirical"` / `"expand"` | `"exclude"` removes multi-isomer `m/z` peaks so shared candidates cannot inflate pathway hits; `"empirical"` groups co-occurring adducts in `fishersPathwayAnalysis()`. |
+| `nPermutations` (`B`) | `999` (exploratory) vs `9999` (large panels) | Permutation p-values have floor `1 / (B + 1)`; choose `B >= m / alpha` when applying BH FDR at level `alpha` across `m` features or pathways. |
 
 # Continue the analysis {#continue-the-analysis}
 

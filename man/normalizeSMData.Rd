@@ -2,7 +2,7 @@
 % Please edit documentation in R/SMPreprocessing.R
 \name{normalizeSMData}
 \alias{normalizeSMData}
-\alias{normalizeSMData,SingleCellExperiment-method}
+\alias{normalizeSMData,SummarizedExperiment-method}
 \alias{normalizeSMData,MSImagingExperiment-method}
 \alias{normalizeSMData,MSImagingArrays-method}
 \alias{normalizeSMData,ANY-method}
@@ -15,17 +15,19 @@ normalizeSMData(
   altExp = NULL,
   assayName = "counts",
   verbose = TRUE,
-  libSizes = NULL
+  libSizes = NULL,
+  ...
 )
 
-\S4method{normalizeSMData}{SingleCellExperiment}(
+\S4method{normalizeSMData}{SummarizedExperiment}(
   data,
   normalizationType = "TIC",
   scaleFactor = NULL,
   altExp = NULL,
   assayName = "counts",
   verbose = TRUE,
-  libSizes = NULL
+  libSizes = NULL,
+  ...
 )
 
 \S4method{normalizeSMData}{MSImagingExperiment}(
@@ -35,7 +37,8 @@ normalizeSMData(
   altExp = NULL,
   assayName = "counts",
   verbose = TRUE,
-  libSizes = NULL
+  libSizes = NULL,
+  ...
 )
 
 \S4method{normalizeSMData}{MSImagingArrays}(
@@ -45,7 +48,8 @@ normalizeSMData(
   altExp = NULL,
   assayName = "counts",
   verbose = TRUE,
-  libSizes = NULL
+  libSizes = NULL,
+  ...
 )
 
 \S4method{normalizeSMData}{ANY}(
@@ -55,7 +59,8 @@ normalizeSMData(
   altExp = NULL,
   assayName = "counts",
   verbose = TRUE,
-  libSizes = NULL
+  libSizes = NULL,
+  ...
 )
 }
 \arguments{
@@ -86,6 +91,9 @@ message will be shown, else the message will be suppressed (default = TRUE).}
 \code{colData()} column. Use this when the assay holds a feature subset but the
 full-spectrum total ion current (TIC) was recorded, so that subsetting does
 not change the normalization denominator.}
+
+\item{...}{Reserved for method dispatch; unused or misspelt arguments raise
+an error with a rename hint (see \link{argumentNaming}).}
 }
 \value{
 An object of the same container family with normalized values.
@@ -120,4 +128,7 @@ SummarizedExperiment::assay(spe, "logcounts")
 spe$tic <- c(10, 20, 5)
 spe <- normalizeSMData(spe, "RC", libSizes = "tic", verbose = FALSE)
 SummarizedExperiment::assay(spe, "normcounts")
+}
+\seealso{
+\code{\link[=scaleSMData]{scaleSMData()}}, \code{\link[=tmmNormalize]{tmmNormalize()}}, \code{\link[=binSpaMTP]{binSpaMTP()}}, \link{experimentAccess}
 }

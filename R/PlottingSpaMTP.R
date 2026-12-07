@@ -8,10 +8,18 @@
 #' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
 #'   for the primary experiment. The mass lookup uses the selected experiment's
 #'   `rowData()`, not an expression layer; see [experimentAccess].
+#' @param ppm Maximum relative mass error in parts per million (default = `50`).
+#'   Use `Inf` for unbounded nearest-mass lookup.
+#' @param action Action when a target m/z exceeds `ppm`: `"error"` (default)
+#'   aborts with the offending target, nearest measured m/z, and ppm difference;
+#'   `"na"` returns `NA_character_` for out-of-tolerance targets.
 #'
 #' @returns A character vector with the feature identifier of the nearest
-#'   measured m/z for each target, not a numeric mass. Ties select the first
-#'   feature in the stored order.
+#'   measured m/z for each target within `ppm` (or `NA_character_` when
+#'   `action = "na"`), not a numeric mass. Ties select the first feature in the
+#'   stored order.
+#' @seealso [plotSpatialFeature()], [imageMZPlot()], [spatialMZPlot()],
+#'   [massIntensityPlot()]
 #' @export
 #'
 #' @examples
@@ -22,22 +30,75 @@
 #'     rowData = S4Vectors::DataFrame(mz = c(100.01, 200.02, 300.03)),
 #'     spatialCoords = cbind(x = 1:2, y = 1)
 #' )
-#' findNearestMZ(spe, c(200, 299.9))
-findNearestMZ <- function(data, mz, altExp = NULL) {
+#' findNearestMZ(spe, c(200.02, 300.03))
+#' findNearestMZ(spe, c(200, 299.9), ppm = 500)
+findNearestMZ <- function(
+    data, mz, altExp = NULL, ppm = 50, action = c("error", "na")
+) {
+    action <- match.arg(action)
+    if (!is.numeric(ppm) || length(ppm) != 1L || is.na(ppm) || ppm < 0) {
+        stop("`ppm` must be a single non-negative number (or Inf).", call. = FALSE)
+    }
     featureMetadata <- .featureMetadata(data, altExp)
     featureNames <- rownames(featureMetadata)
     if (is.null(featureNames)) {
-        featureNames <- rownames(.assayData(data, altExp, "counts"))
+        featureNames <- rownames(.experimentForAssay(data, altExp))
     }
     numbers <- .massValues(featureMetadata, featureNames)
-    if (!is.numeric(mz) || !length(mz) || any(!is.finite(mz))) {
-        stop("`mz` must contain finite numeric values.", call. = FALSE)
+    if (is.character(mz) && length(mz)) {
+        parsed <- .parseNumeric(trimws(mz))
+        if (all(is.finite(parsed))) {
+            stop(
+                "`mz` must contain finite numeric mass values, not character strings; ",
+                "pass unquoted numeric values (e.g. ", parsed[[1L]], ") instead of \"",
+                mz[[1L]], "\".",
+                call. = FALSE
+            )
+        }
+        bad_tok <- mz[!is.finite(parsed)][[1L]]
+        stop(
+            "`mz` must contain finite numeric mass values (got non-numeric string '",
+            bad_tok,
+            "'). Use feature rownames directly if selecting by ID.",
+            call. = FALSE
+        )
     }
-    featureNames[vapply(
+    if (!is.numeric(mz) || is.complex(mz) || !length(mz) || any(!is.finite(mz))) {
+        stop("`mz` must contain finite numeric mass values.", call. = FALSE)
+    }
+    idx <- vapply(
         mz,
         function(target) which.min(abs(numbers - target)),
         integer(1)
-    )]
+    )
+    matched <- featureNames[idx]
+    matched_mz <- numbers[idx]
+    if (is.finite(ppm)) {
+        ppm_diff <- ifelse(
+            mz != 0,
+            abs(matched_mz - mz) / abs(mz) * 1e6,
+            ifelse(matched_mz == 0, 0, Inf)
+        )
+        exceeded <- which(ppm_diff > ppm)
+        if (length(exceeded)) {
+            if (identical(action, "error")) {
+                offenders <- vapply(exceeded, function(i) {
+                    sprintf(
+                        "target %.5f -> nearest %.5f (%.1f ppm)",
+                        mz[[i]], matched_mz[[i]], ppm_diff[[i]]
+                    )
+                }, character(1))
+                stop(
+                    "No measured m/z within ", ppm, " ppm for ",
+                    paste(offenders, collapse = "; "),
+                    ". Adjust `ppm`, use `ppm = Inf` for unbounded lookup, or set `action = \"na\"`.",
+                    call. = FALSE
+                )
+            }
+            matched[exceeded] <- NA_character_
+        }
+    }
+    matched
 }
 
 
@@ -52,6 +113,7 @@ findNearestMZ <- function(data, mz, altExp = NULL) {
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param binName Output colData column name. Existing columns are protected.
 #' @return The updated SpatialExperiment.
+#' @seealso [binSpaMTP()], [summarizeFeatures()], [imageMZPlot()]
 #' @export
 #' @examples
 #' data(spamtp_example)
@@ -83,6 +145,7 @@ binMetabolites <- function(
 #' not tissue geometry or the physical pixel footprint.
 #' @param plot A ggplot with point layers, or a list of such plots.
 #' @return The ggplot or list, retaining images, coordinates, scales and labels.
+#' @seealso [imageMZPlot()], [spatialMZPlot()], [plotSpatialFeature()]
 #' @export
 #' @examples
 #' data(spamtp_example)
@@ -116,6 +179,44 @@ pixelPlot <- function(plot) {
 }
 
 
+.checkUnsupportedPlotDots <- function(..., allowed = character(), fn, formalNames) {
+    if (!...length()) {
+        return(invisible(NULL))
+    }
+    argNames <- ...names()
+    if (is.null(argNames) || any(!nzchar(argNames))) {
+        stop("Unnamed plotting arguments in `...` are unsupported in ", fn, "().", call. = FALSE)
+    }
+    duplicates <- unique(argNames[duplicated(argNames)])
+    if (length(duplicates)) {
+        stop(
+            "Duplicate argument name(s) in ", fn, "(): ",
+            paste(duplicates, collapse = ", "), ".",
+            call. = FALSE
+        )
+    }
+    invalid <- setdiff(argNames, allowed)
+    if (!length(invalid)) {
+        return(invisible(NULL))
+    }
+    candidates <- c(formalNames, allowed)
+    hints <- vapply(invalid, function(arg) {
+        replacement <- .suggestArgumentName(arg, fn = fn, candidates = candidates)
+        if (is.null(replacement) || identical(replacement, arg)) {
+            ""
+        } else {
+            paste0("Use `", replacement, "` instead of `", arg, "`.")
+        }
+    }, character(1))
+    hints <- hints[nzchar(hints)]
+    suffix <- if (length(hints)) paste0(" ", paste(hints, collapse = " ")) else ""
+    stop(
+        "Argument(s) unsupported in ", fn, "(): ",
+        paste(invalid, collapse = ", "), ".", suffix,
+        call. = FALSE
+    )
+}
+
 #' Plot MSI features from a Bioconductor spatial container
 #'
 #' These functions read the primary experiment or a named altExp without
@@ -148,9 +249,15 @@ pixelPlot <- function(plot) {
 #' @param assayName Expression assay name, e.g. "counts" or "logcounts".
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param plotPixel Draw square rather than circular point symbols.
-#' @param ... Former Seurat segmentation, molecule and blending arguments
-#'   are unsupported and cause an error; convert and plot these separately.
+#' @param ppm Maximum relative mass error in parts per million for numeric
+#'   `mzs` lookups when `plusminus` is `NULL` (default = `50`; use `Inf` for
+#'   unbounded lookup). Passed to [findNearestMZ()].
+#' @param ... Optional aliases (`colours` for `cols`, `pointSize` for `size`).
+#'   Former Seurat segmentation, molecule and blending arguments are
+#'   unsupported and cause an error.
 #' @return A ggplot, or a list of panels when combine is FALSE.
+#' @seealso [spatialMZPlot()], [plotSpatialFeature()],
+#'   [imageMZAnnotationPlot()], [findNearestMZ()]
 #' @export
 #' @examples
 #' x <- SpatialExperiment::SpatialExperiment(
@@ -167,14 +274,29 @@ imageMZPlot <- function(
     borderColor = "white", borderSize = 0, darkBackground = TRUE,
     crop = FALSE, cells = NULL, scale = c("feature", "all", "none"),
     axes = FALSE, combine = TRUE, coordFixed = TRUE,
-    altExp = NULL, assayName = "counts", plotPixel = FALSE, ...
+    altExp = NULL, assayName = "counts", plotPixel = FALSE, ppm = 50, ...
 ) {
-    if (length(list(...))) stop(
-        "Seurat-specific plotting arguments are unsupported.",
-        call. = FALSE
+    .checkUnsupportedPlotDots(
+        ...,
+        allowed = c("colours", "pointSize"),
+        fn = "imageMZPlot",
+        formalNames = setdiff(names(formals(imageMZPlot)), "...")
     )
+    dots <- list(...)
+    if ("colours" %in% names(dots)) {
+        if (!missing(cols) && !identical(cols, dots$colours)) {
+            stop("Supply either `cols` or `colours`, not both.", call. = FALSE)
+        }
+        cols <- dots$colours
+    }
+    if ("pointSize" %in% names(dots)) {
+        if (!missing(size) && !identical(size, dots$pointSize)) {
+            stop("Supply either `size` or `pointSize`, not both.", call. = FALSE)
+        }
+        size <- dots$pointSize
+    }
     object <- .nativeSpatialObject(object)
-    values <- .mzPlotValues(object, mzs, altExp, assayName, plusminus)
+    values <- .mzPlotValues(object, mzs, altExp, assayName, plusminus, ppm = ppm)
     .plotNativeExpression(object, values,
         sampleIds = fov, colors = cols,
         pointSize = size, minCutoff = minCutoff, maxCutoff = maxCutoff,
@@ -187,14 +309,22 @@ imageMZPlot <- function(
 
 #' Plot annotated metabolites without an optical image
 #'
-#' All matching peaks are summed per metabolite. A peak shared by overlapping
-#' mass-tolerance windows is counted once. No temporary metadata is written.
+#' All matching peaks are summed per metabolite. When `plusminus` is supplied,
+#' overlapping Da windows around multiple peaks of the same metabolite count each
+#' peak once per metabolite panel, without de-duplicating across separate
+#' metabolite panels. No temporary metadata is written.
 #' @inheritParams imageMZPlot
 #' @param metabolites Metabolite names to search in feature annotations.
+#' @param plusminus Optional non-negative absolute mass window in Da (`m/z`
+#'   units). When supplied, every measured peak within `+/- plusminus` Da of any
+#'   peak annotated to a given metabolite is summed once for that metabolite
+#'   panel (without de-duplicating across separate metabolite panels).
 #' @param columnName Annotation column in rowData.
 #' @param plotExact Match complete semicolon-delimited names
 #'   (case-insensitive).
 #' @return A ggplot or list of panels.
+#' @seealso [spatialMZAnnotationPlot()], [imageMZPlot()], [annotateSM()],
+#'   [searchAnnotations()]
 #' @export
 #' @examples
 #' data(spamtp_example)
@@ -210,10 +340,25 @@ imageMZAnnotationPlot <- function(
     altExp = NULL, assayName = "counts", columnName = "all_IsomerNames",
     plotExact = TRUE, plotPixel = FALSE, ...
 ) {
-    if (length(list(...))) stop(
-        "Seurat-specific plotting arguments are unsupported.",
-        call. = FALSE
+    .checkUnsupportedPlotDots(
+        ...,
+        allowed = c("colours", "pointSize"),
+        fn = "imageMZAnnotationPlot",
+        formalNames = setdiff(names(formals(imageMZAnnotationPlot)), "...")
     )
+    dots <- list(...)
+    if ("colours" %in% names(dots)) {
+        if (!missing(cols) && !identical(cols, dots$colours)) {
+            stop("Supply either `cols` or `colours`, not both.", call. = FALSE)
+        }
+        cols <- dots$colours
+    }
+    if ("pointSize" %in% names(dots)) {
+        if (!missing(size) && !identical(size, dots$pointSize)) {
+            stop("Supply either `size` or `pointSize`, not both.", call. = FALSE)
+        }
+        size <- dots$pointSize
+    }
     object <- .nativeSpatialObject(object)
     values <- .mzPlotValues(
         object, NULL, altExp, assayName, plusminus,
@@ -244,7 +389,12 @@ imageMZAnnotationPlot <- function(
 #' @param stroke Point border width.
 #' @param interactive Return Plotly widgets rather than static plots.
 #' @param information Deprecated Seurat hover data; non-NULL is unsupported.
+#' @param cols Gradient colours (default `c("lightgrey", "firebrick1")`).
+#' @param ... Optional plotting aliases (`colours` for `cols`, `pointSize` or
+#'   `size` for `ptSizeFactor`).
 #' @return A ggplot or Plotly widget; a list when combine=FALSE.
+#' @seealso [imageMZPlot()], [plotSpatialFeature()],
+#'   [spatialMZAnnotationPlot()], [addSpatialImage()]
 #' @export
 #' @examples
 #' data(spamtp_example)
@@ -255,17 +405,37 @@ spatialMZPlot <- function(
     altExp = NULL, assayName = "counts", keepScale = "feature",
     minCutoff = NA, maxCutoff = NA, ncol = NULL, combine = TRUE,
     ptSizeFactor = 1.6, alpha = c(1, 1), imageAlpha = 1,
-    stroke = 0.25, interactive = FALSE, information = NULL) {
+    stroke = 0.25, interactive = FALSE, information = NULL, ppm = 50,
+    cols = c("lightgrey", "firebrick1"), ...) {
     if (!is.null(information)) {
         stop(
             "information is a retired Seurat hover-data argument.",
             call. = FALSE
         )
     }
+    .checkDots(
+        ...,
+        allowed = c("colours", "pointSize", "size"),
+        fn = "spatialMZPlot",
+        formalNames = setdiff(names(formals(spatialMZPlot)), "...")
+    )
+    dots <- list(...)
+    if ("colours" %in% names(dots)) {
+        if (!missing(cols) && !identical(cols, dots$colours)) {
+            stop("Supply either `cols` or `colours`, not both.", call. = FALSE)
+        }
+        cols <- dots$colours
+    }
+    for (sz_alias in intersect(c("pointSize", "size"), names(dots))) {
+        if (!missing(ptSizeFactor) && !identical(ptSizeFactor, dots[[sz_alias]])) {
+            stop("Supply either `ptSizeFactor` or `", sz_alias, "`, not both.", call. = FALSE)
+        }
+        ptSizeFactor <- dots[[sz_alias]]
+    }
     object <- .nativeSpatialObject(object)
-    values <- .mzPlotValues(object, mzs, altExp, assayName, plusminus)
+    values <- .mzPlotValues(object, mzs, altExp, assayName, plusminus, ppm = ppm)
     .plotNativeExpression(object, values,
-        images = images, crop = crop,
+        images = images, crop = crop, colors = cols,
         scale = keepScale %||% "none", minCutoff = minCutoff,
         maxCutoff = maxCutoff, ncol = ncol, combine = combine,
         pointSize = ptSizeFactor, alpha = alpha, imageAlpha = imageAlpha,
@@ -275,10 +445,12 @@ spatialMZPlot <- function(
 
 #' Plot annotated metabolites with optional optical images
 #'
-#' Matching peaks are summed using the same rules as imageMZAnnotationPlot.
-#' @inheritParams spatialMZPlot
+#' Matching peaks are summed using the same rules as [imageMZAnnotationPlot()].
 #' @inheritParams imageMZAnnotationPlot
+#' @inheritParams spatialMZPlot
 #' @return A ggplot or Plotly widget; a list when combine=FALSE.
+#' @seealso [imageMZAnnotationPlot()], [spatialMZPlot()], [annotateSM()],
+#'   [searchAnnotations()]
 #' @export
 #' @examples
 #' data(spamtp_example)
@@ -290,12 +462,32 @@ spatialMZAnnotationPlot <- function(
     minCutoff = NA, maxCutoff = NA, ncol = NULL, combine = TRUE,
     ptSizeFactor = 1.6, alpha = c(1, 1), imageAlpha = 1,
     stroke = 0.25, interactive = FALSE, information = NULL,
-    columnName = "all_IsomerNames", plotExact = TRUE) {
+    columnName = "all_IsomerNames", plotExact = TRUE,
+    cols = c("lightgrey", "firebrick1"), ...) {
     if (!is.null(information)) {
         stop(
             "information is a retired Seurat hover-data argument.",
             call. = FALSE
         )
+    }
+    .checkDots(
+        ...,
+        allowed = c("colours", "pointSize", "size"),
+        fn = "spatialMZAnnotationPlot",
+        formalNames = setdiff(names(formals(spatialMZAnnotationPlot)), "...")
+    )
+    dots <- list(...)
+    if ("colours" %in% names(dots)) {
+        if (!missing(cols) && !identical(cols, dots$colours)) {
+            stop("Supply either `cols` or `colours`, not both.", call. = FALSE)
+        }
+        cols <- dots$colours
+    }
+    for (sz_alias in intersect(c("pointSize", "size"), names(dots))) {
+        if (!missing(ptSizeFactor) && !identical(ptSizeFactor, dots[[sz_alias]])) {
+            stop("Supply either `ptSizeFactor` or `", sz_alias, "`, not both.", call. = FALSE)
+        }
+        ptSizeFactor <- dots[[sz_alias]]
     }
     object <- .nativeSpatialObject(object)
     values <- .mzPlotValues(
@@ -303,7 +495,7 @@ spatialMZAnnotationPlot <- function(
         metabolites, columnName, plotExact
     )
     .plotNativeExpression(object, values,
-        images = images, crop = crop,
+        images = images, crop = crop, colors = cols,
         scale = keepScale %||% "none", minCutoff = minCutoff,
         maxCutoff = maxCutoff, ncol = ncol, combine = combine,
         pointSize = ptSizeFactor, alpha = alpha, imageAlpha = imageAlpha,
@@ -336,7 +528,13 @@ spatialMZAnnotationPlot <- function(
 #' @param labelAdj,labelOffset Vertical and horizontal text justification.
 #' @param labelCol Text colour.
 #' @param nlabelsToShow Maximum annotations displayed per feature.
+#' @param ppm Maximum relative mass error in parts per million for `mzLabels`
+#'   lookups (default = `50`; use `Inf` for unbounded lookup). Passed to
+#'   [findNearestMZ()].
+#' @param ... Optional plotting alias (`colours` for `cols`); unused or retired
+#'   arguments raise an error with a rename hint.
 #' @return A ggplot.
+#' @seealso [findNearestMZ()], [mzViolinPlot()], [mzBoxPlot()], [mzRidgePlot()]
 #' @export
 #' @examples
 #' data(spamtp_example)
@@ -347,8 +545,24 @@ massIntensityPlot <- function(
     assayName = "counts", labelAnnotations = FALSE, annotationColumn = "all_IsomerNames",
     mzLabels = NULL, metaboliteLabels = NULL, xlab = "m/z", ylab = "intensity",
     massRange = NULL, yLim = NULL, labelCex = 5, labelAdj = -1,
-    labelOffset = 0, labelCol = "#eb4034", nlabelsToShow = NULL
+    labelOffset = 0, labelCol = "#eb4034", nlabelsToShow = NULL, ppm = 50, ...
 ) {
+    .checkDots(
+        ...,
+        allowed = "colours",
+        fn = "massIntensityPlot",
+        formalNames = setdiff(names(formals(massIntensityPlot)), "...")
+    )
+    dots <- list(...)
+    if ("colours" %in% names(dots)) {
+        if (!missing(cols) && !identical(cols, dots$colours)) {
+            stop("Supply either `cols` or `colours`, not both.", call. = FALSE)
+        }
+        cols <- dots$colours
+    }
+    if (!is.numeric(ppm) || length(ppm) != 1L || is.na(ppm) || ppm < 0) {
+        stop("`ppm` must be a single non-negative number (or Inf).", call. = FALSE)
+    }
     data <- .nativeSpatialObject(data)
     expression <- .nativeExpression(data, altExp, assayName)
     metadata <- .featureMetadata(data, altExp)
@@ -374,11 +588,8 @@ massIntensityPlot <- function(
         if (!is.numeric(mzLabels) || any(!is.finite(mzLabels))) {
             stop("mzLabels must be finite numeric masses.", call. = FALSE)
         }
-        selected <- vapply(
-            mzLabels,
-            function(mass) which.min(abs(masses - mass)),
-            integer(1)
-        )
+        matched_ids <- findNearestMZ(data, mzLabels, altExp = altExp, ppm = ppm)
+        selected <- match(matched_ids, rownames(expression))
     }
     if (!is.null(metaboliteLabels)) {
         selected <- unique(unlist(lapply(metaboliteLabels, function(metabolite) {
@@ -404,7 +615,10 @@ massIntensityPlot <- function(
                 labels[selected] <- labels_to_show(labels[selected], n = nlabelsToShow)
             }
         } else {
-            labels[selected] <- paste0("m/z ", format(masses[selected], trim = TRUE))
+            labels[selected] <- paste0(
+                "m/z ",
+                format(round(masses[selected], 4), trim = TRUE, scientific = FALSE)
+            )
         }
     }
     frames <- lapply(unique(groups), function(group) {
@@ -478,6 +692,8 @@ massIntensityPlot <- function(
 #' @param downscaleImage Optional positive integer raster sampling stride.
 #' @param sampleId Sample ID; required when data contains multiple samples.
 #' @return A Plotly widget.
+#' @seealso [plotSpatialFeature()], [spatialMZPlot()],
+#'   [interactiveSpatialPlot()]
 #' @export
 #' @examples
 #' data(spamtp_example)
@@ -586,6 +802,7 @@ plot3DFeature <- function(
 #' @param image Optional image ID from imgData.
 #' @param sampleId Optional sample ID. NULL displays separate sample panels.
 #' @return A Shiny application object; use shiny::runApp to launch.
+#' @seealso [spatialMZPlot()], [imageMZPlot()], [massIntensityPlot()]
 #' @export
 #' @examples
 #' data(spamtp_example)

@@ -180,7 +180,12 @@ buildGeneMappingIndex <- function(
     organism = "Homo sapiens", offline = FALSE
 ) {
     if (!identical(organism, "Homo sapiens")) {
-        stop("HGNC gene mapping requires organism = 'Homo sapiens'; no orthology conversion is performed.",
+        stop(
+            "HGNC gene mapping requires organism = 'Homo sapiens' (got '",
+            organism,
+            "'); no orthology conversion is performed. ",
+            "Set geneMapping = \"ramp\" for non-human organisms (such as Mus musculus), ",
+            "or supply a custom geneReference table.",
             call. = FALSE
         )
     }
@@ -190,10 +195,15 @@ buildGeneMappingIndex <- function(
     sourceDf <- .asDataFrameInput(sourceDf)
     if (is.null(geneReference)) {
         geneReference <- SpaMTPdb::spaMTPdbGeneReference(
-            version = geneReferenceVersion, local_dir = geneReferenceLocalDir, offline = offline
+            version = geneReferenceVersion, localDir = geneReferenceLocalDir, offline = offline
         )
     }
-    reference_provenance <- attr(geneReference, "spamtp_gene_reference")
+    reference_provenance <- if (methods::is(geneReference, "Annotated")) {
+        S4Vectors::metadata(geneReference)$spamtp_gene_reference %||%
+            attr(geneReference, "spamtp_gene_reference")
+    } else {
+        attr(geneReference, "spamtp_gene_reference")
+    }
     if (!is.null(reference_provenance$organism) &&
         !identical(reference_provenance$organism, organism)) {
         stop("Gene reference organism does not match organism.", call. = FALSE)
@@ -541,6 +551,27 @@ annotateGeneIdentifiers <- function(
     .replaceExperiment(object, experiment, altExp)
 }
 
+.inferExperimentOrganism <- function(object, altExp = NULL) {
+    if (is.null(object) || !methods::is(object, "SummarizedExperiment")) {
+        return(NULL)
+    }
+    meta_list <- list(S4Vectors::metadata(object))
+    if (!is.null(altExp) && methods::is(object, "SingleCellExperiment") &&
+        length(altExp) == 1L && !is.na(altExp) &&
+        altExp %in% SingleCellExperiment::altExpNames(object)) {
+        meta_list <- c(
+            meta_list,
+            list(S4Vectors::metadata(SingleCellExperiment::altExp(object, altExp)))
+        )
+    }
+    declared <- unique(unlist(lapply(
+        meta_list,
+        function(x) c(x$SpaMTPData$organism, x$organism)
+    )))
+    declared <- trimws(as.character(declared[!is.na(declared) & nzchar(trimws(as.character(declared)))]))
+    if (length(declared) == 1L) declared else NULL
+}
+
 .gene_check_experiment_species <- function(object, altExp, organism) {
     target <- .experimentForAssay(object, altExp)
     metadata <- list(S4Vectors::metadata(object), S4Vectors::metadata(target))
@@ -568,7 +599,12 @@ annotateGeneIdentifiers <- function(
     geneMapping <- match.arg(geneMapping)
     if (is.null(geneReference) && !is.null(database$gene_reference)) geneReference <- database$gene_reference
     official <- !is.null(attr(resources$source_df, "spamtp_database")) || is.null(database)
+    has_gene_records <- !is.null(resources$source_df) &&
+        any(!is.na(resources$source_df$rampId) & grepl("^RAMP_G_", resources$source_df$rampId))
+    auto_human <- identical(organism, "Homo sapiens") ||
+        !is.null(geneReference) || !is.null(geneIndex)
     enabled <- geneMapping == "hgnc" || (geneMapping == "auto" &&
+        has_gene_records && auto_human &&
         (official || !is.null(geneReference) || !is.null(geneIndex)))
     if (!enabled) {
         return(list(resources = resources, index = NULL))

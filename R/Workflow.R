@@ -41,13 +41,12 @@
             stop("Unknown resource input fields.", call. = FALSE)
         }
         origin <- c(list(kind = "SpaMTPData"), x)
-        if (!is.null(x$localDir)) {
-            x$local_dir <- x$localDir
-            x$localDir <- NULL
-        }
-        if (is.null(x$offline)) x$offline <- TRUE
-        x <- do.call(SpaMTPData::spaMTPData, x)
-        x <- .sanitizeExperimentMetadata(x, sampleLabel = as.character(origin$resource)[[1L]])
+        x <- loadSpaMTPData(
+            resource = x$resource,
+            version = x$version,
+            localDir = x$localDir %||% x$local_dir,
+            offline = x$offline %||% TRUE
+        )
     }
     if (!methods::is(x, "SpatialExperiment")) {
         stop("Workflow inputs must be SpatialExperiment objects or RDS/resource specifications. ",
@@ -330,13 +329,26 @@
 #' @param structure Native representation/evaluation settings: spatial, primary
 #'   (pca or spatial), neighbors, lambda, platform, external reference metadata,
 #'   kGrid, stabilityBlocks and umap. Graph PCA uses all retained observations
-#' and the same selected, scaled features as ordinary PCA. Clustering stability
-#' conditions on full-data embeddings; it is not independent-specimen
+#'   and the same selected, scaled features as ordinary PCA. Clustering stability
+#'   conditions on full-data embeddings; it is not independent-specimen
 #'   validation.
+#' @param workflowAssay Name of the assay storing normalized workflow values in
+#'   each selected modality (default `"workflow"`).
+#' @param integratedName Name of the `reducedDim()` entry storing the joint
+#'   multi-omic embedding (default `"integrated"`).
+#' @param preserveUnrelated Logical; if `TRUE` (default), retain pre-existing
+#'   `altExps()` and `reducedDims()` on the input object that are not replaced
+#'   by workflow outputs.
+#' @param overwrite Logical; if `FALSE` (default), error instead of silently
+#'   overwriting a pre-existing assay named `workflowAssay` or a pre-existing
+#'   `reducedDim()` named `integratedName`.
 #' @return A spamtp_workflow list containing object, QC, alignment/mapping
 #'   audit,
 #'   analysis, settings, stage log and session information. `outputDir` also
-#'   receives a self-contained report.html, CSV tables and workflow.rds.
+#'   receives a self-contained report.html and CSV tables (and `workflow.rds`
+#'   when rendered with `saveObject = TRUE`).
+#' @seealso [renderSpaMTPReport()], [plotSpaMTPWorkflow()],
+#'   [analyzeSpaMTPRegions()], [workflowMarkers()], [workflowMetrics()]
 #' @details Only observations passing QC in every selected modality and having
 #'   mappings in every moving modality enter joint analysis. Excluded positions
 #' remain in the audit. Raw input assays are preserved. Automatic normalization
@@ -350,13 +362,13 @@
 #' @importFrom utils capture.output head str
 #' @examples
 #' data(spamtp_example)
-#' spe <- spamtp_example$experiment
+#' spe <- spamtp_example$experiment[1:4, c(1:6, 13:18)]
 #' fit <- runSpaMTPWorkflow(spe,
 #'     modalities = list(
 #'         main = list(type = "metabolomics", layer = "logcounts"),
 #'         transcriptome = list(type = "transcriptomics", layer = "logcounts")
 #'     ),
-#'     npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
+#'     npcs = 2, maxFeatures = 4, associationFeatures = 0, clusters = NULL,
 #'     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 #' )
 #' fit$stages
@@ -366,14 +378,31 @@ runSpaMTPWorkflow <- function(
     replicate = NULL, contrasts = list(), observationUnit = "spatial observation",
     coordinateUnits = NULL, npcs = 15, maxFeatures = 2000, clusters = NULL,
     associationFeatures = 20, seed = 1, title = "SpaMTP multi-omics report",
-    regions = group, native = list(), structure = list()
+    regions = group, native = list(), structure = list(),
+    workflowAssay = "workflow", integratedName = "integrated",
+    preserveUnrelated = TRUE, overwrite = FALSE
 ) {
     .wf_named(modalities, "modalities")
     modalities <- lapply(modalities, .wf_spec)
     .wf_number(npcs, "npcs", 1, TRUE)
     .wf_number(maxFeatures, "maxFeatures", 2, TRUE)
-    .wf_number(associationFeatures, "association_features", 0, TRUE)
+    .wf_number(associationFeatures, "associationFeatures", 0, TRUE)
     .wf_number(seed, "seed", 0, TRUE)
+    if (!is.character(workflowAssay) || length(workflowAssay) != 1L ||
+        is.na(workflowAssay) || !nzchar(workflowAssay)) {
+        stop("workflowAssay must be a single non-empty assay name.", call. = FALSE)
+    }
+    if (!is.character(integratedName) || length(integratedName) != 1L ||
+        is.na(integratedName) || !nzchar(integratedName)) {
+        stop("integratedName must be a single non-empty reducedDim name.", call. = FALSE)
+    }
+    if (!is.logical(preserveUnrelated) || length(preserveUnrelated) != 1L ||
+        is.na(preserveUnrelated)) {
+        stop("preserveUnrelated must be TRUE or FALSE.", call. = FALSE)
+    }
+    if (!is.logical(overwrite) || length(overwrite) != 1L || is.na(overwrite)) {
+        stop("overwrite must be TRUE or FALSE.", call. = FALSE)
+    }
     withr::local_seed(seed)
     if (length(contrasts) && is.null(group)) {
         stop("Contrasts require a group field.", call. = FALSE)
@@ -546,9 +575,60 @@ runSpaMTPWorkflow <- function(
         call. = FALSE
     )
     object <- parent[, keep, drop = FALSE]
-    # Do not carry reductions/derived altExps that no longer describe this workflow.
-    SingleCellExperiment::altExps(object) <- S4Vectors::SimpleList()
-    SingleCellExperiment::reducedDims(object) <- S4Vectors::SimpleList()
+    if (!isTRUE(overwrite) && !is.null(clusters) &&
+        "workflow_cluster" %in% colnames(SummarizedExperiment::colData(object))) {
+        stop(
+            "colData column 'workflow_cluster' already exists on the input object. ",
+            "Set overwrite = TRUE to replace it.",
+            call. = FALSE
+        )
+    }
+    if (!isTRUE(preserveUnrelated)) {
+        SingleCellExperiment::altExps(object) <- S4Vectors::SimpleList()
+        SingleCellExperiment::reducedDims(object) <- S4Vectors::SimpleList()
+    } else if (!isTRUE(overwrite)) {
+        existing_alts <- SingleCellExperiment::altExpNames(object)
+        for (name in names(modalities)) {
+            wf_red <- paste0("workflow_", name)
+            if (wf_red %in% SingleCellExperiment::reducedDimNames(object)) {
+                stop(
+                    "reducedDim '", wf_red,
+                    "' already exists on the input object. Set overwrite = TRUE to replace it.",
+                    call. = FALSE
+                )
+            }
+            if (!independent && name != reference &&
+                inherits(sources[[name]], "SingleCellExperiment") &&
+                wf_red %in% SingleCellExperiment::reducedDimNames(sources[[name]])) {
+                stop(
+                    "reducedDim '", wf_red,
+                    "' already exists in modality '", name,
+                    "'. Set overwrite = TRUE to replace it.",
+                    call. = FALSE
+                )
+            }
+            if (!is.null(modalities[[name]]$pathways)) {
+                if (identical(modalities[[name]]$type, "metabolomics")) {
+                    wf_ids <- paste0("workflow_ids_", name)
+                    if (wf_ids %in% existing_alts) {
+                        stop(
+                            "altExp '", wf_ids,
+                            "' already exists on the input object. Set overwrite = TRUE to replace it.",
+                            call. = FALSE
+                        )
+                    }
+                }
+                wf_pw <- paste0("workflow_pathways_", name)
+                if (wf_pw %in% existing_alts) {
+                    stop(
+                        "altExp '", wf_pw,
+                        "' already exists on the input object. Set overwrite = TRUE to replace it.",
+                        call. = FALSE
+                    )
+                }
+            }
+        }
+    }
     analysis <- list()
     pcas <- list()
     values <- list()
@@ -566,6 +646,9 @@ runSpaMTPWorkflow <- function(
             experiment <- object
         } else if (!independent) {
             experiment <- sources[[name]][, keep, drop = FALSE]
+            if (!isTRUE(preserveUnrelated) && inherits(experiment, "SingleCellExperiment")) {
+                SingleCellExperiment::reducedDims(experiment) <- S4Vectors::SimpleList()
+            }
         } else {
             experiment <- SingleCellExperiment::SingleCellExperiment(
                 assays = stats::setNames(list(E), spec$layer),
@@ -573,7 +656,14 @@ runSpaMTPWorkflow <- function(
                 metadata = S4Vectors::metadata(sources[[name]])
             )
         }
-        SummarizedExperiment::assay(experiment, "workflow") <- normalized
+        if (!isTRUE(overwrite) && workflowAssay %in% SummarizedExperiment::assayNames(experiment)) {
+            stop(
+                "Assay '", workflowAssay, "' already exists in modality '", name,
+                "'. Choose a different workflowAssay or set overwrite = TRUE.",
+                call. = FALSE
+            )
+        }
+        SummarizedExperiment::assay(experiment, workflowAssay) <- normalized
         if (!is.null(spec$species)) S4Vectors::metadata(experiment)$organism <- spec$species
         pcas[[name]] <- .wf_pca(normalized, npcs, maxFeatures)
         if (pcas[[name]]$status == "completed") {
@@ -586,12 +676,12 @@ runSpaMTPWorkflow <- function(
             object <- experiment
         } else {
             SingleCellExperiment::altExp(object, name) <- experiment
-        }
-        if (pcas[[name]]$status == "completed") {
-            SingleCellExperiment::reducedDim(
-                object,
-                paste0("workflow_", name)
-            ) <- pcas[[name]]$scores
+            if (pcas[[name]]$status == "completed") {
+                SingleCellExperiment::reducedDim(
+                    object,
+                    paste0("workflow_", name)
+                ) <- pcas[[name]]$scores
+            }
         }
         analysis[[name]] <- list(
             pca = pcas[[name]],
@@ -623,14 +713,36 @@ runSpaMTPWorkflow <- function(
         function(x) x$status == "completed",
         logical(1)
     ))) {
+        if (!isTRUE(overwrite) &&
+            integratedName %in% SingleCellExperiment::reducedDimNames(object)) {
+            stop(
+                "reducedDim '", integratedName,
+                "' already exists on the input object. Choose a different integratedName or set overwrite = TRUE.",
+                call. = FALSE
+            )
+        }
         order <- c(reference, setdiff(names(modalities), reference))
+        had_integrated <- "integrated" %in% SingleCellExperiment::reducedDimNames(object)
+        prev_integrated <- if (had_integrated) {
+            SingleCellExperiment::reducedDim(object, "integrated")
+        } else {
+            NULL
+        }
         object <- multiOmicIntegration(object,
             modalities = unname(assay_names[order]),
             reductionList = as.list(paste0("workflow_", order)),
             dimsList = lapply(pcas[order], function(x) seq_len(ncol(x$scores))),
-            returnIntermediate = TRUE
+            returnIntermediate = FALSE
         )
         embedding <- SingleCellExperiment::reducedDim(object, "integrated")
+        if (!identical(integratedName, "integrated")) {
+            if (had_integrated) {
+                SingleCellExperiment::reducedDim(object, "integrated") <- prev_integrated
+            } else {
+                SingleCellExperiment::reducedDim(object, "integrated") <- NULL
+            }
+            SingleCellExperiment::reducedDim(object, integratedName) <- embedding
+        }
         joint <- list(
             embedding = embedding,
             display = stats::prcomp(embedding, rank. = 2)$x[, c(1L, 2L), drop = FALSE],
@@ -743,13 +855,13 @@ runSpaMTPWorkflow <- function(
                 identity_assay <- paste0("workflow_ids_", name)
                 object <- capture(createPathwayAssay(object,
                     analyteType = "metabolites", altExp = assay,
-                    assayName = "workflow", outputExperiment = identity_assay, pathwayIndex = cfg$index, database = cfg$database,
+                    assayName = workflowAssay, outputExperiment = identity_assay, pathwayIndex = cfg$index, database = cfg$database,
                     annotationSource = cfg$annotation_source %||% "current",
                     metaboliteAmbiguity = cfg$metabolite_ambiguity %||% "exclude", verbose = FALSE
                 ))
                 target <- paste0("workflow_pathways_", name)
                 context <- .pathway_score_context(
-                    object, identity_assay, "workflow", NULL, cfg$index,
+                    object, identity_assay, workflowAssay, NULL, cfg$index,
                     "auto", NULL, NULL, "latest", NULL, spec$species %||% "custom", "latest", "auto", NULL,
                     "error", cfg$min_size %||% 5, cfg$max_size %||% 500
                 )
@@ -768,7 +880,7 @@ runSpaMTPWorkflow <- function(
                     next
                 }
                 object <- capture(createPathwayObject(object,
-                    altExp = identity_assay, assayName = "workflow",
+                    altExp = identity_assay, assayName = workflowAssay,
                     outputExperiment = target, pathwayIndex = cfg$index, organism = spec$species %||% "custom",
                     minPathSize = cfg$min_size %||% 5, maxPathSize = cfg$max_size %||% 500
                 ))
@@ -795,7 +907,7 @@ runSpaMTPWorkflow <- function(
             )
             target <- paste0("workflow_pathways_", name)
             scored <- capture(tryCatch(createPathwayObject(object,
-                altExp = assay, assayName = "workflow", outputExperiment = target,
+                altExp = assay, assayName = workflowAssay, outputExperiment = target,
                 pathwayIndex = cfg$index, organism = spec$species,
                 minPathSize = cfg$min_size %||% 5, maxPathSize = cfg$max_size %||% 500,
                 duplicateGenes = cfg$duplicate_genes %||% "error"
@@ -807,7 +919,7 @@ runSpaMTPWorkflow <- function(
             }))
             if (is.null(scored)) {
                 context <- capture(.pathway_score_context(
-                    object, assay, "workflow", NULL, cfg$index,
+                    object, assay, workflowAssay, NULL, cfg$index,
                     "auto", NULL, NULL, "latest", NULL, spec$species, "latest", "auto", NULL,
                     cfg$duplicate_genes %||% "error", cfg$min_size %||% 5, cfg$max_size %||% 500
                 ))
@@ -884,7 +996,9 @@ runSpaMTPWorkflow <- function(
         }), reference = reference, independent = independent, group = group, replicate = replicate,
         contrasts = contrasts, observation_unit = observationUnit, coordinate_units = coordinateUnits,
         npcs = npcs, max_features = maxFeatures, clusters = clusters,
-        association_features = associationFeatures, seed = seed, assay_names = assay_names
+        association_features = associationFeatures, seed = seed, assay_names = assay_names,
+        workflow_assay = workflowAssay, integrated_name = integratedName,
+        preserve_unrelated = preserveUnrelated, overwrite = overwrite
     )
     result <- structure(
         list(
@@ -901,18 +1015,238 @@ runSpaMTPWorkflow <- function(
             created = format(Sys.time(), tz = "UTC", usetz = TRUE),
             session = utils::sessionInfo(), package_version = as.character(utils::packageVersion("SpaMTP"))
         ),
-        class = "spamtp_workflow"
+        class = c("spamtp_workflow", "list")
     )
     S4Vectors::metadata(result$object)$spamtp_workflow <- list(settings = settings, stages = stages$collect())
     result <- capture(.wf_structure(result, structure))
     result <- capture(analyzeSpaMTPRegions(
         result,
         regions = regions,
-        native = native
+        native = native,
+        spatialBlocks = result$structure$config$stabilityBlocks
     ))
     result <- capture(.wf_associations(result))
     result <- capture(.wf_regional_pathways(result))
     result$warnings <- conditions$warnings
     if (!is.null(outputDir)) result$report <- renderSpaMTPReport(result, outputDir)
+    class(result) <- c("spamtp_workflow", "list")
     result
+}
+
+#' Print a concise summary of a SpaMTP workflow result
+#'
+#' Summarizes retained observations, samples, modalities, spatial alignment,
+#' joint embeddings, regional partitions, per-modality PCA/markers/Moran's *I*
+#' and pathway enrichment results, and report status without printing the raw
+#' nested matrices stored in `x`.
+#'
+#' @param x A `spamtp_workflow` object returned by [runSpaMTPWorkflow()].
+#' @param ... Unused; included for S3 [base::print()] compatibility.
+#' @return `x`, invisibly.
+#' @seealso [runSpaMTPWorkflow()], [renderSpaMTPReport()],
+#'   [plotSpaMTPWorkflow()], [workflowMarkers()], [workflowMetrics()]
+#' @export
+print.spamtp_workflow <- function(x, ...) {
+    title_str <- x$title %||% "SpaMTP multi-omics workflow"
+    obj <- x$object
+    n_obs <- if (!is.null(obj)) ncol(obj) else NA_integer_
+    n_input <- if (is.data.frame(x$retained)) nrow(x$retained) else n_obs
+    cd <- if (!is.null(obj) && methods::is(obj, "SummarizedExperiment")) {
+        SummarizedExperiment::colData(obj)
+    } else {
+        NULL
+    }
+    n_samples <- if (!is.null(cd) && "sample_id" %in% colnames(cd)) {
+        length(unique(cd$sample_id))
+    } else {
+        1L
+    }
+
+    mod_names <- names(x$settings$modalities %||% x$analysis)
+    mod_desc <- vapply(mod_names, function(m) {
+        spec <- x$settings$modalities[[m]]
+        exp_name <- x$settings$assay_names[[m]] %||% m
+        n_feat <- if (!is.null(obj)) {
+            tryCatch(
+                nrow(.experimentForAssay(obj, exp_name)),
+                error = function(e) NA_integer_
+            )
+        } else {
+            NA_integer_
+        }
+        feat_lbl <- if (is.finite(n_feat)) paste0(n_feat, " features") else "features"
+        sprintf("%s (%s, %s)", m, spec$type %||% "modality", feat_lbl)
+    }, character(1))
+
+    align_line <- if (length(x$mapping)) {
+        mv <- vapply(names(x$mapping), function(m) {
+            method_lbl <- x$alignment[[m]]$result$method %||% "registered"
+            used <- lengths(x$mapping[[m]]$matches) > 0L
+            sprintf("%s [%s, %d/%d mapped]", m, method_lbl, sum(used), length(used))
+        }, character(1))
+        paste("independent registration:", paste(mv, collapse = "; "))
+    } else {
+        "paired input container (no new registration)"
+    }
+
+    joint_line <- if (!is.null(x$joint) && !is.null(x$joint$embedding)) {
+        sprintf(
+            "completed (%d dims, '%s')",
+            ncol(x$joint$embedding),
+            x$settings$integrated_name %||% "integrated"
+        )
+    } else {
+        "not applicable / skipped"
+    }
+
+    reg_field <- x$region_analysis$field %||% x$settings$regions %||%
+        (if (!is.null(x$clustering)) "workflow_cluster" else NULL)
+    region_line <- if (!is.null(reg_field) && !is.null(cd) && reg_field %in% colnames(cd)) {
+        vals <- as.character(cd[[reg_field]])
+        vals <- vals[!is.na(vals) & nzchar(vals)]
+        sprintf("'%s' (%d groups)", reg_field, length(unique(vals)))
+    } else if (!is.null(x$clustering)) {
+        sprintf("k-means (k = %d)", as.integer(x$clustering$centers))
+    } else {
+        "none configured"
+    }
+
+    lines <- c(
+        paste0("SpaMTP workflow: ", title_str),
+        sprintf(
+            "  Observations: %s retained (of %s input) across %d sample(s)",
+            if (is.finite(n_obs)) as.character(n_obs) else "NA",
+            if (is.finite(n_input)) as.character(n_input) else "NA",
+            n_samples
+        ),
+        sprintf(
+            "  Modalities (%d): %s",
+            length(mod_names),
+            paste(mod_desc, collapse = "; ")
+        ),
+        paste0("  Alignment: ", align_line),
+        paste0("  Joint embedding: ", joint_line),
+        paste0("  Regions / clusters: ", region_line)
+    )
+
+    if (length(mod_names)) {
+        lines <- c(lines, "  Per-modality summary:")
+        for (m in mod_names) {
+            pca <- x$analysis[[m]]$pca
+            pca_str <- if (identical(pca$status, "completed") && !is.null(pca$scores)) {
+                sprintf("PCA (%d PCs, %d var features)", ncol(pca$scores), length(pca$features))
+            } else {
+                "PCA skipped"
+            }
+
+            mk <- x$region_analysis$modalities[[m]]$markers
+            mk_str <- if (identical(mk$status, "completed") && is.data.frame(mk$DEMs)) {
+                sprintf(
+                    "markers (%d rows, %d regions)",
+                    nrow(mk$DEMs),
+                    length(unique(mk$DEMs$group))
+                )
+            } else {
+                "markers skipped"
+            }
+
+            tests <- x$analysis[[m]]$comparisons$tests
+            done_tests <- Filter(function(t) identical(t$status, "completed"), tests %||% list())
+            if (length(done_tests)) {
+                n_de_sig <- sum(vapply(done_tests, function(t) {
+                    if (is.data.frame(t$table) && "adj.P.Val" %in% names(t$table)) {
+                        sum(t$table$adj.P.Val < 0.05, na.rm = TRUE)
+                    } else {
+                        0L
+                    }
+                }, integer(1)))
+                mk_str <- paste0(
+                    mk_str,
+                    sprintf("; %d DE contrast(s) (%d FDR < 0.05)", length(done_tests), n_de_sig)
+                )
+            }
+
+            samples <- x$native_analysis$modalities[[m]]$samples
+            moran_tabs <- Filter(
+                is.data.frame,
+                lapply(samples %||% list(), function(s) s$moran)
+            )
+            moran_str <- if (length(moran_tabs)) {
+                n_m_test <- sum(vapply(moran_tabs, nrow, integer(1)))
+                n_m_sig <- sum(vapply(moran_tabs, function(tb) {
+                    sum(tb$FDR < 0.05, na.rm = TRUE)
+                }, integer(1)))
+                sprintf("Moran's I (%d tested, %d FDR < 0.05)", n_m_test, n_m_sig)
+            } else {
+                "Moran's I not run"
+            }
+
+            pw <- x$analysis[[m]]$pathways
+            pw_str <- if (!is.null(pw$regional) && is.data.frame(pw$regional)) {
+                sprintf(
+                    "regional GSEA (%d pathways, %d padj < 0.05)",
+                    length(unique(pw$regional$pathwayRampId)),
+                    sum(pw$regional$padj < 0.05, na.rm = TRUE)
+                )
+            } else if (!is.null(pw$enrichment) && is.data.frame(pw$enrichment)) {
+                sprintf(
+                    "ORA (%d tested, %d FDR < 0.05)",
+                    nrow(pw$enrichment),
+                    sum(pw$enrichment$fdr < 0.05, na.rm = TRUE)
+                )
+            } else if (!is.null(pw$assay)) {
+                sprintf("pathway scores ('%s')", pw$assay)
+            } else if (identical(pw$status, "skipped")) {
+                "pathways skipped"
+            } else {
+                "pathways not configured"
+            }
+
+            lines <- c(
+                lines,
+                sprintf("    - %s: %s | %s", m, pca_str, mk_str),
+                sprintf("      %s | %s", moran_str, pw_str)
+            )
+        }
+    }
+
+    if (length(x$associations)) {
+        n_pairs <- sum(vapply(x$associations, nrow, integer(1)))
+        lines <- c(
+            lines,
+            sprintf(
+                "  Cross-omic associations: %d modality pair(s) (%d screened feature pairs)",
+                length(x$associations),
+                n_pairs
+            )
+        )
+    }
+    if (is.data.frame(x$joint_pathways) && nrow(x$joint_pathways)) {
+        lines <- c(
+            lines,
+            sprintf(
+                "  Joint pathways: %d tested, %d padj < 0.05",
+                length(unique(x$joint_pathways$pathwayRampId)),
+                sum(x$joint_pathways$padj < 0.05, na.rm = TRUE)
+            )
+        )
+    }
+    if (length(x$warnings)) {
+        lines <- c(
+            lines,
+            sprintf("  Warnings: %d recorded (inspect $warnings)", length(x$warnings))
+        )
+    }
+    report_str <- if (!is.null(x$report) && nzchar(x$report)) {
+        x$report
+    } else {
+        "not rendered (use renderSpaMTPReport(fit, outputDir))"
+    }
+    lines <- c(
+        lines,
+        paste0("  Report: ", report_str),
+        "  Accessors: $object, $analysis, $joint, $stages, plotSpaMTPWorkflow(), renderSpaMTPReport()"
+    )
+    cat(paste(lines, collapse = "\n"), "\n", sep = "")
+    invisible(x)
 }

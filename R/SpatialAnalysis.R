@@ -45,6 +45,8 @@
 #'   or spatial significance test.
 #' @param features Optional named list of exact target IDs, with entries
 #'   `metabolite` and/or `gene`. Selection does not change the reference vector.
+#' @param ... Unused; retired argument names raise an error with a migration
+#'   hint (see [argumentNaming]).
 #' @return A data frame with features, correlation, modality, mz, rank and,
 #'   for multiple reference groups, ident.
 #' @export
@@ -59,8 +61,13 @@
 findCorrelatedFeatures <- function(
     data, mz = NULL, gene = NULL, ident = NULL, smAltExp = NULL,
     stAltExp = NULL, smAssayName = "logcounts", stAssayName = "logcounts", nfeatures = 10,
-    covariates = NULL, features = NULL
+    covariates = NULL, features = NULL, ...
 ) {
+    .checkDots(
+        ...,
+        fn = "findCorrelatedFeatures",
+        formalNames = setdiff(names(formals(findCorrelatedFeatures)), "...")
+    )
     data <- .nativeSpatialObject(data)
     if (sum(!vapply(list(mz, gene, ident), is.null, logical(1))) != 1L) {
         stop("Supply exactly one of mz, gene, and ident.", call. = FALSE)
@@ -248,49 +255,609 @@ findCorrelatedFeatures <- function(
     invisible(NULL)
 }
 
+.sparseKnnSpatialWeights <- function(coordinates, k = 10L) {
+    n <- nrow(coordinates)
+    k_use <- min(as.integer(k), n - 1L)
+    k_query <- min(n - 1L, k_use + 12L)
+    knn <- FNN::get.knn(coordinates, k = k_query)
+    if (any(knn$nn.dist[, 1L] == 0)) {
+        stop(
+            "Pixels within a sample must have distinct coordinates.",
+            call. = FALSE
+        )
+    }
+    d_k <- knn$nn.dist[, k_use]
+    include_mask <- knn$nn.dist <= d_k * (1 + 1e-12)
+    k_max <- max(k_use, which(base::colSums(include_mask) > 0L))
+    include_sub <- include_mask[, seq_len(k_max), drop = FALSE]
+    idx_sub <- knn$nn.index[, seq_len(k_max), drop = FALSE]
+    dist_sub <- knn$nn.dist[, seq_len(k_max), drop = FALSE]
+
+    nn_index <- matrix(0L, nrow = n, ncol = k_max)
+    nn_index[include_sub] <- as.integer(idx_sub[include_sub])
+
+    w_raw <- matrix(0, nrow = n, ncol = k_max)
+    w_raw[include_sub] <- 1 / (dist_sub[include_sub]^2)
+    row_sums <- base::rowSums(w_raw)
+    row_sums[row_sums == 0] <- 1
+    nn_weight <- w_raw / row_sums
+
+    nz <- base::which(nn_index > 0L, arr.ind = TRUE)
+    W <- Matrix::sparseMatrix(
+        i = nz[, 1L],
+        j = nn_index[nz],
+        x = nn_weight[nz],
+        dims = c(n, n)
+    )
+    list(weights = W, nn_index = nn_index, nn_weight = nn_weight, k = k_use)
+}
+
+.lookupKnnWeights <- function(nn_index, nn_weight, rows_p, cols_q) {
+    out <- numeric(length(rows_p))
+    if (!length(rows_p)) {
+        return(out)
+    }
+    k_cols <- ncol(nn_index)
+    for (cc in seq_len(k_cols)) {
+        hit <- nn_index[rows_p, cc] == cols_q
+        if (any(hit)) {
+            out[hit] <- nn_weight[rows_p[hit], cc]
+        }
+    }
+    out
+}
+
+.besagSchedule <- function(n_perm) {
+    raw_steps <- c(25L, 55L, 170L)
+    batches <- integer()
+    rem <- as.integer(n_perm)
+    for (st in raw_steps) {
+        if (rem <= 0L) break
+        take <- min(st, rem)
+        batches <- c(batches, take)
+        rem <- rem - take
+    }
+    if (rem > 0L) {
+        batches <- c(batches, rem)
+    }
+    cum_m <- cumsum(batches)
+    hard_cap <- as.integer(floor(0.08 * (n_perm + 1L))) + 1L
+    stops <- vapply(seq_along(batches), function(idx) {
+        if (idx == length(batches)) {
+            return(as.integer(n_perm + 1L))
+        }
+        m_here <- cum_m[[idx]]
+        h_stat <- as.integer(ceiling(
+            0.05 * m_here + 3.8 * sqrt(0.05 * 0.95 * m_here) + 3
+        ))
+        max(8L, min(hard_cap, h_stat))
+    }, integer(1))
+    list(batches = batches, stops = stops)
+}
+
+.buildSparsePairs <- function(shifted_sp, sd_inv_sp) {
+    m_sp <- nrow(shifted_sp)
+    X_shift_sc <- shifted_sp * sd_inv_sp
+    nz_rc <- base::which(shifted_sp > 0, arr.ind = TRUE)
+    nz_rc <- nz_rc[order(nz_rc[, 1L]), , drop = FALSE]
+    feat_id <- nz_rc[, 1L]
+    pix_id <- nz_rc[, 2L]
+    val_nz <- X_shift_sc[nz_rc]
+    counts_f <- tabulate(feat_id, nbins = m_sp)
+    n2 <- counts_f * counts_f
+    starts <- cumsum(c(1L, counts_f[-length(counts_f)]))
+    seq_0 <- sequence(n2, from = 0L)
+    rep_c <- rep.int(counts_f, n2)
+    rep_s <- rep.int(starts, n2)
+    pair_f <- rep.int(seq_len(m_sp), n2)
+    idx_a <- rep_s + (seq_0 %/% rep_c)
+    idx_b <- rep_s + (seq_0 %% rep_c)
+    keep_off <- idx_a != idx_b
+    list(
+        nz_f = feat_id,
+        nz_pix = pix_id,
+        nz_val = val_nz,
+        pair_f = pair_f[keep_off],
+        u_pix = pix_id[idx_a[keep_off]],
+        v_pix = pix_id[idx_b[keep_off]],
+        uv_wt = val_nz[idx_a[keep_off]] * val_nz[idx_b[keep_off]]
+    )
+}
+
+.rowMinsBase <- function(mat) {
+    if (!nrow(mat) || !ncol(mat)) return(numeric(nrow(mat)))
+    mat[base::cbind(seq_len(nrow(mat)), max.col(-mat, ties.method = "first"))]
+}
+
+.moranExceedances <- function(ip_mat, obs_vec, ei, alternative) {
+    # ip_mat has dimensions (m_features x b_n)
+    if (identical(alternative, "greater")) {
+        tol <- 1e-12 * pmax(1, abs(obs_vec))
+        base::rowSums(ip_mat >= (obs_vec - tol))
+    } else {
+        target_dev <- abs(obs_vec - ei)
+        tol <- 1e-12 * pmax(1, target_dev)
+        base::rowSums(abs(ip_mat - ei) >= (target_dev - tol))
+    }
+}
+
+.moranAnalyticP <- function(obs, ei, sdi, alternative) {
+    pv <- rep(NA_real_, length(obs))
+    ok_sd <- is.finite(sdi)
+    if (any(ok_sd)) {
+        if (identical(alternative, "greater")) {
+            pv[ok_sd] <- stats::pnorm(
+                obs[ok_sd],
+                mean = ei,
+                sd = sdi[ok_sd],
+                lower.tail = FALSE
+            )
+        } else {
+            pv[ok_sd] <- 2 * stats::pnorm(
+                -abs(obs[ok_sd] - ei),
+                mean = 0,
+                sd = sdi[ok_sd]
+            )
+        }
+    }
+    pv
+}
+
+.moranPermuteSparseBatch <- function(
+    active_sp, sp_all, sp_info, alpha, const_term,
+    perms, nn_index, nn_weight, rw_cw, scale_i, obs, ei, alternative
+) {
+    b_n <- ncol(perms)
+    m_sp <- length(active_sp)
+    # Note: the inverse of a uniform random permutation of 1..n is itself a
+    # uniform random permutation of 1..n, so indexing `perms` directly avoids
+    # allocating and scattering an n x b_n inverse matrix at large n.
+    act_map <- match(sp_info$pair_f, active_sp, nomatch = 0L)
+    in_act <- act_map > 0L
+    f_act <- act_map[in_act]
+    u_act <- sp_info$u_pix[in_act]
+    v_act <- sp_info$v_pix[in_act]
+    w_act <- sp_info$uv_wt[in_act]
+    n_pairs_act <- length(f_act)
+
+    nz_map <- match(sp_info$nz_f, active_sp, nomatch = 0L)
+    in_nz <- nz_map > 0L
+    fnz_act <- nz_map[in_nz]
+    pnz_act <- sp_info$nz_pix[in_nz]
+    vnz_act <- sp_info$nz_val[in_nz]
+    n_nz_act <- length(fnz_act)
+
+    sub_step <- max(1L, min(b_n, floor(8e5 / max(1L, n_pairs_act))))
+    global_sp <- sp_all[active_sp]
+    ex_sp <- integer(m_sp)
+    b_off <- 0L
+    while (b_off < b_n) {
+        sb <- min(sub_step, b_n - b_off)
+        p_sub <- perms[, seq.int(b_off + 1L, b_off + sb), drop = FALSE]
+        u_mapped <- c(p_sub[u_act, , drop = FALSE])
+        v_mapped <- c(p_sub[v_act, , drop = FALSE])
+        w_vals <- .lookupKnnWeights(nn_index, nn_weight, u_mapped, v_mapped)
+        W_looked <- matrix(w_vals, nrow = n_pairs_act, ncol = sb) * w_act
+        quad_sub <- rowsum.default(W_looked, f_act, reorder = FALSE)
+
+        p_mapped <- c(p_sub[pnz_act, , drop = FALSE])
+        L_looked <- matrix(rw_cw[p_mapped], nrow = n_nz_act, ncol = sb) * vnz_act
+        lin_sub <- rowsum.default(L_looked, fnz_act, reorder = FALSE)
+
+        ip_sub <- scale_i * (
+            quad_sub - alpha[active_sp] * lin_sub + const_term[active_sp]
+        )
+        ex_sp <- ex_sp + .moranExceedances(ip_sub, obs[global_sp], ei, alternative)
+        b_off <- b_off + sb
+    }
+    ex_sp
+}
+
+.moranPermuteDenseBatch <- function(
+    active_dn, U, Wt, perms, scale_i, obs, ei, alternative
+) {
+    n <- nrow(perms)
+    b_n <- ncol(perms)
+    m_dn <- length(active_dn)
+    # Bound temporary matrices to ~48 MB (6e6 doubles) so parallel workers stay
+    # well within cgroup / SLURM memory limits even at n = 40k-100k pixels.
+    f_step <- min(m_dn, 16L)
+    ex_dn <- integer(m_dn)
+    f_off <- 0L
+    while (f_off < m_dn) {
+        fb <- min(f_step, m_dn - f_off)
+        sub_idx <- seq.int(f_off + 1L, f_off + fb)
+        feat_here <- active_dn[sub_idx]
+        U_sub <- U[, feat_here, drop = FALSE]
+        p_step <- max(1L, min(b_n, floor(max(32L, floor(6e6 / n)) / fb)))
+        ex_here <- integer(fb)
+        b_done <- 0L
+        while (b_done < b_n) {
+            sb <- min(p_step, b_n - b_done)
+            p_sub <- perms[, seq.int(b_done + 1L, b_done + sb), drop = FALSE]
+            U_big <- if (sb == 1L && fb == 1L) {
+                matrix(U_sub[p_sub[, 1L], 1L], nrow = n, ncol = 1L)
+            } else if (sb == 1L) {
+                U_sub[p_sub[, 1L], , drop = FALSE]
+            } else {
+                matrix(U_sub[c(p_sub), , drop = FALSE], nrow = n, ncol = sb * fb)
+            }
+            WU_big <- base::as.matrix(Matrix::crossprod(Wt, U_big))
+            quad_dn <- base::colSums(U_big * WU_big)
+            ip_dn <- base::t.default(scale_i * matrix(quad_dn, nrow = sb, ncol = fb))
+            ex_here <- ex_here + .moranExceedances(
+                ip_dn, obs[feat_here], ei, alternative
+            )
+            b_done <- b_done + sb
+        }
+        ex_dn[sub_idx] <- ex_here
+        f_off <- f_off + fb
+    }
+    ex_dn
+}
+
+.moranBlockWorker <- function(item, precomp) {
+    mat_sub <- item$mat
+    m_block <- nrow(mat_sub)
+    observed <- rep(NA_real_, m_block)
+    p_value <- rep(NA_real_, m_block)
+    if (!m_block) {
+        return(rbind(observed = observed, p.value = p_value))
+    }
+
+    n <- precomp$n
+    Wt <- precomp$Wt
+    ei <- precomp$ei
+    scale_i <- precomp$scale_i
+    A <- precomp$A
+    B <- precomp$B
+    denom_var <- precomp$denom_var
+    ei_sq <- precomp$ei_sq
+    alternative <- precomp$alternative
+
+    rows <- seq_len(m_block)
+    finite <- base::rowSums(!is.finite(mat_sub)) == 0L
+    if (!any(finite)) {
+        return(rbind(observed = observed, p.value = p_value))
+    }
+    mat_sub <- mat_sub[finite, , drop = FALSE]
+    rows <- rows[finite]
+    r_min <- .rowMinsBase(mat_sub)
+    shifted_r <- mat_sub - r_min
+    n_pos <- base::rowSums(shifted_r > 0)
+    detected <- n_pos >= precomp$eff_min_detected
+    if (!any(detected)) {
+        return(rbind(observed = observed, p.value = p_value))
+    }
+    shifted_r <- shifted_r[detected, , drop = FALSE]
+    rows <- rows[detected]
+    n_pos <- n_pos[detected]
+
+    mu_shift <- base::rowMeans(shifted_r)
+    centered_r <- shifted_r - mu_shift
+    v <- base::rowSums(centered_r * centered_r)
+    varying <- is.finite(v) & v > 0
+    if (!any(varying)) {
+        return(rbind(observed = observed, p.value = p_value))
+    }
+    shifted_r <- shifted_r[varying, , drop = FALSE]
+    centered_r <- centered_r[varying, , drop = FALSE]
+    mu_shift <- mu_shift[varying]
+    v <- v[varying]
+    rows <- rows[varying]
+    n_pos <- n_pos[varying]
+
+    sd_inv <- 1 / sqrt(v)
+    U <- base::t.default(centered_r * sd_inv)
+    WU <- base::as.matrix(Matrix::crossprod(Wt, U))
+    obs <- scale_i * base::colSums(U * WU)
+    kurt <- n * base::colSums(U^4)
+    var_i <- (A - kurt * B) / denom_var - ei_sq
+    sdi <- ifelse(is.finite(var_i) & var_i > 0, sqrt(var_i), NA_real_)
+    pv_analytic <- .moranAnalyticP(obs, ei, sdi, alternative)
+
+    if (identical(precomp$pValueMethod, "analytic")) {
+        observed[rows] <- obs
+        p_value[rows] <- pv_analytic
+        return(rbind(observed = observed, p.value = p_value))
+    }
+
+    n_perm <- precomp$n_perm
+    schedule <- precomp$schedule
+    m_valid <- length(rows)
+    pv_block <- rep(NA_real_, m_valid)
+    # Pre-screen low-kurtosis non-sparse features clearly in the null bulk
+    # (p > 0.10, P(Bin(999, 0.10) <= 49) = 5.4e-9) or extreme upper tail
+    # (p < 1e-4 / (n_perm + 1), zero expected exceedances).
+    # Sparse or high-kurtosis features are ALWAYS evaluated by exact permutation.
+    well_behaved <- (n >= 100L) & (n_pos >= 50L) & is.finite(kurt) &
+        (kurt <= 12) & is.finite(pv_analytic)
+    screened_bulk <- well_behaved & (pv_analytic > 0.10)
+    screened_floor <- well_behaved & (n >= 200L) & (kurt <= 10) &
+        (pv_analytic < (1e-4 / (n_perm + 1)))
+    if (any(screened_bulk)) {
+        pv_block[screened_bulk] <- pv_analytic[screened_bulk]
+    }
+    if (any(screened_floor)) {
+        pv_block[screened_floor] <- 1 / (n_perm + 1)
+    }
+
+    perm_targets <- base::which(!(screened_bulk | screened_floor))
+    if (length(perm_targets)) {
+        n_pos_p <- n_pos[perm_targets]
+        use_pairs <- precomp$has_knn & (n_pos_p >= 2L) & (n_pos_p <= 24L)
+        sp_all <- perm_targets[use_pairs]
+        dn_all <- perm_targets[!use_pairs]
+        sp_info <- alpha <- const_term <- NULL
+        if (length(sp_all)) {
+            sp_info <- .buildSparsePairs(
+                shifted_r[sp_all, , drop = FALSE],
+                sd_inv[sp_all]
+            )
+            alpha <- mu_shift[sp_all] * sd_inv[sp_all]
+            const_term <- (alpha^2) * precomp$S0
+        }
+
+        exceed <- integer(m_valid)
+        done <- integer(m_valid)
+        withr::with_seed(
+            item$seed,
+            {
+                active_sp <- seq_along(sp_all)
+                active_dn <- dn_all
+                for (step_idx in seq_along(schedule$batches)) {
+                    if (!length(active_sp) && !length(active_dn)) break
+                    b_n <- schedule$batches[[step_idx]]
+                    stop_here <- schedule$stops[[step_idx]]
+                    perms <- replicate(b_n, sample.int(n))
+                    if (!is.matrix(perms)) {
+                        perms <- matrix(perms, nrow = n, ncol = b_n)
+                    }
+
+                    if (length(active_sp)) {
+                        global_sp <- sp_all[active_sp]
+                        ex_sp <- .moranPermuteSparseBatch(
+                            active_sp, sp_all, sp_info, alpha, const_term,
+                            perms, precomp$nn_index, precomp$nn_weight,
+                            precomp$rw_cw, scale_i, obs, ei, alternative
+                        )
+                        exceed[global_sp] <- exceed[global_sp] + ex_sp
+                        done[global_sp] <- done[global_sp] + b_n
+                        active_sp <- active_sp[exceed[global_sp] < stop_here]
+                    }
+
+                    if (length(active_dn)) {
+                        ex_dn <- .moranPermuteDenseBatch(
+                            active_dn, U, Wt, perms, scale_i,
+                            obs, ei, alternative
+                        )
+                        exceed[active_dn] <- exceed[active_dn] + ex_dn
+                        done[active_dn] <- done[active_dn] + b_n
+                        active_dn <- active_dn[exceed[active_dn] < stop_here]
+                    }
+                }
+            },
+            .rng_kind = "Mersenne-Twister",
+            .rng_normal_kind = "Inversion",
+            .rng_sample_kind = "Rejection"
+        )
+        pv_block[perm_targets] <- (exceed[perm_targets] + 1) / (done[perm_targets] + 1)
+    }
+
+    observed[rows] <- obs
+    p_value[rows] <- pv_block
+    rbind(observed = observed, p.value = p_value)
+}
+
+.sparseMoranI <- function(
+    expression,
+    retained,
+    W,
+    alternative = c("greater", "two.sided"),
+    pValueMethod = c("permutation", "analytic"),
+    nPermutations = 999L,
+    minDetected = 5L,
+    seed = 1L,
+    nn_index = NULL,
+    nn_weight = NULL,
+    BPPARAM = BiocParallel::SerialParam()
+) {
+    alternative <- match.arg(alternative)
+    pValueMethod <- match.arg(pValueMethod)
+    n <- ncol(W)
+    eff_min_detected <- if (n < 2L * minDetected) {
+        min(as.integer(minDetected), max(2L, as.integer(floor(n / 2))))
+    } else {
+        as.integer(minDetected)
+    }
+    n_features <- nrow(expression)
+    if (!n_features) {
+        return(rbind(observed = numeric(0), p.value = numeric(0)))
+    }
+
+    S0 <- sum(W)
+    ei <- -1 / (n - 1)
+    scale_i <- n / S0
+    Wt <- Matrix::t(W)
+    W_sym <- W + Wt
+    S1 <- 0.5 * sum(W_sym * W_sym)
+    rw_cw <- Matrix::rowSums(W) + Matrix::colSums(W)
+    S2 <- sum(rw_cw^2)
+    S0_sq <- S0^2
+    denom_var <- (n - 1) * (n - 2) * (n - 3) * S0_sq
+    A <- n * ((n^2 - 3 * n + 3) * S1 - n * S2 + 3 * S0_sq)
+    B <- n * (n - 1) * S1 - 2 * n * S2 + 6 * S0_sq
+    ei_sq <- 1 / ((n - 1)^2)
+    rm(W_sym)
+
+    n_perm <- as.integer(nPermutations)
+    precomp <- list(
+        n = n,
+        eff_min_detected = eff_min_detected,
+        S0 = S0,
+        ei = ei,
+        scale_i = scale_i,
+        Wt = Wt,
+        rw_cw = rw_cw,
+        denom_var = denom_var,
+        A = A,
+        B = B,
+        ei_sq = ei_sq,
+        alternative = alternative,
+        pValueMethod = pValueMethod,
+        n_perm = n_perm,
+        schedule = if (identical(pValueMethod, "permutation")) .besagSchedule(n_perm) else NULL,
+        has_knn = !is.null(nn_index) && !is.null(nn_weight),
+        nn_index = nn_index,
+        nn_weight = nn_weight
+    )
+
+    # Fixed 64-feature block partition independent of bpnworkers(BPPARAM):
+    # guarantees identical observed statistics and Monte Carlo p-values across
+    # SerialParam and multi-worker MulticoreParam/SnowParam, while sending
+    # compact plain numeric matrices (<= 64 x n) to workers.
+    fixed_block_size <- 64L
+    blocks <- split(
+        seq_len(n_features),
+        ceiling(seq_len(n_features) / fixed_block_size)
+    )
+    seed_int <- as.integer(seed)
+    work_items <- lapply(seq_along(blocks), function(b) {
+        rows_b <- blocks[[b]]
+        list(
+            mat = base::as.matrix(expression[rows_b, retained, drop = FALSE]),
+            seed = as.integer(
+                (as.double(seed_int) + (b - 1L)) %% .Machine$integer.max
+            )
+        )
+    })
+
+    n_workers <- BiocParallel::bpnworkers(BPPARAM)
+    block_results <- if (n_workers > 1L && length(work_items) > 1L) {
+        withr::with_seed(
+            seed_int,
+            BiocParallel::bplapply(
+                work_items,
+                .moranBlockWorker,
+                precomp = precomp,
+                BPPARAM = BPPARAM
+            )
+        )
+    } else {
+        lapply(work_items, .moranBlockWorker, precomp = precomp)
+    }
+    do.call(base::cbind, block_results)
+}
+
 #' Find spatially variable metabolites using Moran's I
 #'
 #' Screens measured features within a single tissue section for global spatial
-#' autocorrelation using `ape::Moran.I()` with row-standardized inverse squared
-#' Euclidean distance weights. Samples are analysed separately and constant
-#' features return `NA`.
+#' autocorrelation using Moran's *I* with row-standardized sparse
+#' k-nearest-neighbour inverse squared Euclidean distance weights and Monte
+#' Carlo spatial permutation or normal-approximation p-values. Samples and
+#' experiments (`"main"` vs `altExp`) are stored separately so sequential runs
+#' never overwrite earlier results; constant or ultra-sparse features return
+#' `NA`.
 #'
 #' @details
-#' **Statistic and null hypothesis:** For each finite, non-constant feature in
-#' the selected `sampleId`, computes global Moran's *I* (`MoransI_observed`)
-#' using inverse squared Euclidean distance weights (`w_ij = 1 / d_ij^2`, zero
-#' diagonal, row-standardized internally by `ape::Moran.I()`). Tests the
-#' two-sided null hypothesis of complete spatial randomness (zero linear
-#' spatial autocorrelation) via `ape::Moran.I()`'s normal approximation
-#' (`MoransI_p.value`).
+#' **Statistic and null hypothesis:** For each finite feature in the selected
+#' `sampleId` with at least `minDetected` non-minimum observations, builds a
+#' sparse row-standardized inverse squared Euclidean distance weight matrix over
+#' the `k` nearest spatial neighbours of each pixel (`k` is clamped to `n - 1`
+#' when a sample has `<= k` pixels) via `FNN::get.knn()` and
+#' `Matrix::sparseMatrix()`, and computes global Moran's *I*
+#' (`MoransI_observed`) in `O(n * k)` memory and time. By default
+#' (`alternative = "greater"`, `pValueMethod = "permutation"`), tests the
+#' one-sided null hypothesis of complete spatial randomness against positive
+#' spatial autocorrelation (`I > E[I]`) via Monte Carlo spatial coordinate
+#' permutations (`nPermutations = 999L`, with Besag-Clifford sequential stopping
+#' for clearly non-significant features while evaluating all `nPermutations` for
+#' tail candidates), avoiding normal-approximation anti-conservatism on sparse
+#' MSI peaks. Setting `pValueMethod = "analytic"` uses the Cliff-Ord
+#' randomization variance normal approximation (`lower.tail = FALSE`, avoiding
+#' `1 - p` underflow).
 #'
-#' **Multiple testing:** Benjamini-Hochberg adjustment (`MoransI_p.adjust`) is
-#' applied across all tested features in the selected experiment and
-#' `sampleId`. Features are ranked by ascending `MoransI_p.value` and then
-#' descending `abs(MoransI_observed)`.
+#' **Per-sample and per-experiment storage:** Each run stores a `DataFrame` of
+#' per-feature results in `S4Vectors::metadata(target)$moransi_by_sample[[sampleId]]`
+#' on the selected experiment (`object` for the primary experiment, or
+#' `SingleCellExperiment::altExp(object, altExp)` for an alternative experiment)
+#' so sequential analyses across tissue sections or `altExp` modalities never
+#' overwrite earlier results. The latest run's columns are also written to
+#' `rowData()` of the selected experiment, and `metadata(target)$moransi`
+#' records run settings and all analysed `samples`. Retrieve any sample's and
+#' modality's top features with
+#' `getSpatiallyVariableMetabolites(object, altExp = ..., sampleId = ...)`.
 #'
-#' **Assumptions and caveats:** Defaults to `"logcounts"` because the normal
-#' approximation in `ape::Moran.I()` is sensitive to heavy right-skew, extreme
-#' intensity hotspots, and zero-inflation on untransformed counts. Requires at
+#' **Multiple testing and Monte Carlo p-value floor:** Benjamini-Hochberg
+#' adjustment (`MoransI_p.adjust`) is applied across all `m` tested features in
+#' the selected experiment and `sampleId`. Under `pValueMethod = "permutation"`,
+#' exact Monte Carlo p-values `(exceed + 1) / (done + 1)` have a discrete floor
+#' of `1 / (nPermutations + 1)` (`0.001` at `nPermutations = 999L`). Across `m`
+#' tested features, Benjamini-Hochberg `MoransI_p.adjust` can reach target FDR
+#' `q` only when at least `ceiling(m / ((nPermutations + 1) * q))` features
+#' attain that floor (for example, at least 40 of 2,000 tested features for
+#' `BH <= 0.05` at `nPermutations = 999L`). Increase `nPermutations` (for
+#' example `9999L`) or set `pValueMethod = "analytic"` when finer tail
+#' resolution is required on small candidate sets. Features are ranked by
+#' ascending `MoransI_p.value` and then descending `MoransI_observed` (for
+#' `alternative = "greater"`) or descending `abs(MoransI_observed)` (for
+#' `alternative = "two.sided"`).
+#'
+#' **Runtime scaling:** Spatial neighbour search and sparse weight construction
+#' scale as `O(n log n + n * k)` in `O(n * k)` memory (never allocating a dense
+#' `n x n` matrix). Under `pValueMethod = "permutation"`, ultra-sparse features
+#' (`<= 24` non-minimum pixels) evaluate permutations via `O(m_+^2 * k)` sparse kNN index
+#' lookups, low-kurtosis bulk null (`p > 0.10`) or extreme upper-tail features
+#' are screened analytically using exact Cliff-Ord randomization moments, and
+#' remaining candidate features use graduated Besag-Clifford sequential stopping across
+#' L3-cache-bounded blocks; pass a multi-worker `BPPARAM` (for example
+#' `BiocParallel::MulticoreParam(4)`) to parallelize across feature blocks on
+#' large `40k`-`100k` pixel sections.
+#'
+#' **Assumptions and caveats:** Defaults to `"logcounts"` to reduce sensitivity
+#' to heavy right-skew and extreme single-pixel intensity hotspots. Requires at
 #' least four pixels with distinct finite 2D coordinates in one tissue sample.
-#' When `maxSpots` subsamples a large section (default `5000`), effective
-#' spatial density changes and the sampled pixel IDs are recorded in
-#' `metadata(object)$moransi$pixels`. Results are exploratory single-section
-#' screens and do not establish biological-replicate reproducibility across
-#' specimens.
+#' Features with fewer than `minDetected` non-minimum values (clamped to
+#' `min(minDetected, max(2L, floor(n / 2)))` only when `n < 2 * minDetected`)
+#' receive `NA` statistics and p-values. When `maxSpots` subsamples a large
+#' section, effective spatial density changes and the sampled pixel IDs are
+#' recorded in `metadata(target)$moransi$pixels`. Results are exploratory
+#' single-section screens and do not establish biological-replicate
+#' reproducibility across specimens.
 #' @param object A SpatialExperiment or aligned MSImagingExperiment.
 #' @param altExp Alternative experiment name, or `NULL` (default) / `"main"`
 #'   for the primary experiment. See [experimentAccess].
 #' @param assayName Assay containing expression values (default = `"logcounts"`).
 #'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param nfeatures Maximum variable features selected.
-#' @param maxSpots Maximum pixels for the dense distance matrix; NULL uses all.
-#' @param seed Random seed for sampling; caller RNG state is restored.
+#' @param maxSpots Optional maximum pixels to sample per section; `NULL`
+#'   (default) uses all pixels with sparse kNN weights.
+#' @param seed Random seed for pixel subsampling and spatial permutations;
+#'   caller RNG state is restored.
 #' @param verbose Show progress messages.
-#' @param sampleId A sample_id in colData. Required for multiple samples.
-#' @return A SpatialExperiment with statistics, BH-adjusted p-values, flags and
-#'   ranks in rowData of the selected experiment. Settings and sampled pixel
-#'   IDs are stored in metadata(object)$moransi.
+#' @param sampleId A `sample_id` in `colData`. Required for multiple samples.
+#' @param k Positive integer number of spatial nearest neighbours for sparse
+#'   inverse-squared-distance weights (default = `10L`, clamped to `n - 1`).
+#' @param alternative Alternative hypothesis: `"greater"` (default, positive
+#'   spatial autocorrelation `I > E[I]`) or `"two.sided"`.
+#' @param pValueMethod Method for p-value calculation: `"permutation"` (default,
+#'   Monte Carlo spatial coordinate permutation) or `"analytic"` (normal
+#'   approximation under randomization variance).
+#' @param nPermutations Positive integer maximum number of spatial coordinate
+#'   permutations when `pValueMethod = "permutation"` (default = `999L`;
+#'   minimum attainable permutation p-value is `1 / (nPermutations + 1)`).
+#' @param minDetected Minimum number of non-minimum pixel observations required
+#'   to test a feature (default = `5L`; clamped on tiny fixtures with fewer than
+#'   `2 * minDetected` pixels).
+#' @param BPPARAM BiocParallel execution parameters used to parallelize feature
+#'   blocks when `BiocParallel::bpnworkers(BPPARAM) > 1L` (default =
+#'   `BiocParallel::SerialParam()`).
+#' @param ... Unused; retired argument names (such as `max_spots` or `assay`)
+#'   raise an error with a migration hint (see [argumentNaming]).
+#' @return A SpatialExperiment with per-sample Moran's *I* tables stored in
+#'   `metadata(target)$moransi_by_sample[[sampleId]]` of the selected
+#'   experiment, latest-run statistics in `rowData()` of the selected
+#'   experiment, and run metadata in `metadata(target)$moransi`.
 #' @export
 #' @examples
 #' x <- SpatialExperiment::SpatialExperiment(
@@ -299,14 +866,31 @@ findCorrelatedFeatures <- function(
 #'     spatialCoords = cbind(x = 1:6, y = 0),
 #'     colData = S4Vectors::DataFrame(row.names = paste0("p", 1:6))
 #' )
-#' if (requireNamespace("ape", quietly = TRUE)) {
-#'     x <- findSpatiallyVariableMetabolites(x)
-#'     getSpatiallyVariableMetabolites(x)
-#' }
+#' x <- findSpatiallyVariableMetabolites(x)
+#' getSpatiallyVariableMetabolites(x)
 findSpatiallyVariableMetabolites <- function(
     object, altExp = NULL, assayName = "logcounts", nfeatures = 2000,
-    maxSpots = 5000, seed = 1, verbose = TRUE, sampleId = NULL
+    maxSpots = NULL, seed = 1, verbose = TRUE, sampleId = NULL, k = 10L,
+    alternative = c("greater", "two.sided"),
+    pValueMethod = c("permutation", "analytic"),
+    nPermutations = 999L,
+    minDetected = 5L,
+    BPPARAM = BiocParallel::SerialParam(),
+    ...
 ) {
+    raw_arg_names <- names(as.list(sys.call())[-1L])
+    if (!is.null(raw_arg_names) && "assay" %in% raw_arg_names) {
+        stop(
+            "Unused argument(s) in findSpatiallyVariableMetabolites(): assay. ",
+            "Use `altExp` instead of `assay`.",
+            call. = FALSE
+        )
+    }
+    .checkDots(
+        ...,
+        fn = "findSpatiallyVariableMetabolites",
+        formalNames = setdiff(names(formals(findSpatiallyVariableMetabolites)), "...")
+    )
     if (!is.null(maxSpots) &&
         (!is.numeric(maxSpots) || length(maxSpots) != 1L ||
             !is.finite(maxSpots) || maxSpots < 2 || maxSpots != floor(maxSpots))) {
@@ -316,7 +900,15 @@ findSpatiallyVariableMetabolites <- function(
         abs(seed) > .Machine$integer.max) {
         stop("seed must be one finite number.", call. = FALSE)
     }
+    if (!methods::is(BPPARAM, "BiocParallelParam")) {
+        stop("BPPARAM must be a BiocParallelParam object.", call. = FALSE)
+    }
     .validateFeatureCount(nfeatures, "nfeatures")
+    .validateFeatureCount(k, "k")
+    alternative <- match.arg(alternative)
+    pValueMethod <- match.arg(pValueMethod)
+    .validateFeatureCount(nPermutations, "nPermutations")
+    .validateFeatureCount(minDetected, "minDetected")
     object <- .nativeSpatialObject(object)
     expression <- .assayData(object, altExp, assayName)
     coordinates <- SpatialExperiment::spatialCoords(object)
@@ -350,71 +942,144 @@ findSpatiallyVariableMetabolites <- function(
             call. = FALSE
         )
     }
-    distances <- as.matrix(stats::dist(coordinates))
-    if (any(distances[upper.tri(distances)] == 0)) {
-        stop(
-            "Pixels within a sample must have distinct coordinates.",
-            call. = FALSE
-        )
-    }
-    weights <- 1 / distances^2
-    diag(weights) <- 0
-    verbose_message("Computing Moran's I with inverse-square distance weights.",
+    spatial_weights <- .sparseKnnSpatialWeights(coordinates, k = k)
+    verbose_message(
+        paste0(
+            "Computing Moran's I with sparse ", spatial_weights$k,
+            "-NN inverse-square distance weights (", pValueMethod, ")."
+        ),
         verbose = verbose
     )
-    statistics <- vapply(seq_len(nrow(expression)), function(index) {
-        values <- as.numeric(expression[index, retained])
-        if (any(!is.finite(values)) || stats::sd(values) == 0) {
-            return(c(observed = NA_real_, p.value = NA_real_))
-        }
-        .requireSuggested("ape")
-        result <- ape::Moran.I(values, weights)
-        c(observed = result$observed, p.value = result$p.value)
-    }, c(observed = 0, p.value = 0))
+    statistics <- .sparseMoranI(
+        expression,
+        retained,
+        spatial_weights$weights,
+        alternative = alternative,
+        pValueMethod = pValueMethod,
+        nPermutations = nPermutations,
+        minDetected = minDetected,
+        seed = as.integer(seed),
+        nn_index = spatial_weights$nn_index,
+        nn_weight = spatial_weights$nn_weight,
+        BPPARAM = BPPARAM
+    )
     valid <- which(is.finite(statistics["observed", ]) &
         is.finite(statistics["p.value", ]))
+    tie_stat <- if (identical(alternative, "greater")) {
+        -statistics["observed", valid]
+    } else {
+        -abs(statistics["observed", valid])
+    }
     ordered <- valid[order(
         statistics["p.value", valid],
-        -abs(statistics["observed", valid])
+        tie_stat
     )]
     ranks <- rep(NA_integer_, nrow(expression))
     ranks[ordered] <- seq_along(ordered)
+    p_adj <- stats::p.adjust(unname(statistics["p.value", ]), "BH")
+    is_var <- !is.na(ranks) & ranks <= nfeatures
+
     object <- .updateRowData(
         object,
         list(
             MoransI_observed = unname(statistics["observed", ]),
             MoransI_p.value = unname(statistics["p.value", ]),
-            MoransI_p.adjust = stats::p.adjust(unname(statistics["p.value", ]), "BH"),
+            MoransI_p.adjust = p_adj,
             moransi.spatially.variable.rank = ranks,
-            moransi.spatially.variable = !is.na(ranks) & ranks <= nfeatures
+            moransi.spatially.variable = is_var
         ),
         assay = altExp
     )
-    S4Vectors::metadata(object)$moransi <- list(
-        backend = "ape::Moran.I", weights = "row-standardized inverse squared Euclidean distance",
-        sample_id = sampleId, altExp = altExp %||% "main", layer = assayName,
-        pixels = colnames(object)[retained], seed = seed
+
+    is_alt <- !is.null(altExp) &&
+        inherits(object, "SingleCellExperiment") &&
+        altExp %in% SingleCellExperiment::altExpNames(object)
+    exp_key <- if (is_alt) altExp else "main"
+    sample_table <- S4Vectors::DataFrame(
+        MoransI_observed = unname(statistics["observed", ]),
+        MoransI_p.value = unname(statistics["p.value", ]),
+        MoransI_p.adjust = p_adj,
+        moransi.spatially.variable.rank = ranks,
+        moransi.spatially.variable = is_var,
+        row.names = rownames(expression)
     )
-    object
+    run_info <- list(
+        backend = "sparse_knn_moran_i",
+        weights = "row-standardized sparse kNN inverse squared Euclidean distance",
+        k = spatial_weights$k,
+        alternative = alternative,
+        p_value_method = pValueMethod,
+        n_permutations = if (identical(pValueMethod, "permutation")) as.integer(nPermutations) else NA_integer_,
+        min_detected = as.integer(minDetected),
+        sample_id = sampleId,
+        altExp = exp_key,
+        layer = assayName,
+        pixels = colnames(object)[retained],
+        seed = seed
+    )
+    S4Vectors::metadata(sample_table) <- run_info
+    target_experiment <- .experimentForAssay(object, altExp)
+    by_sample <- S4Vectors::metadata(target_experiment)$moransi_by_sample %||% list()
+    by_sample[[sampleId]] <- sample_table
+    S4Vectors::metadata(target_experiment)$moransi_by_sample <- by_sample
+    run_info$samples <- names(by_sample)
+    S4Vectors::metadata(target_experiment)$moransi <- run_info
+    .replaceExperiment(object, target_experiment, altExp)
 }
 
 #' Get the top spatially variable metabolites
 #' @param object A SpatialExperiment returned by
-#'   findSpatiallyVariableMetabolites.
+#'   [findSpatiallyVariableMetabolites()].
 #' @param altExp Alternative experiment containing results, or `NULL` (default)
 #'   / `"main"` for the primary experiment. See [experimentAccess].
 #' @param n Maximum number of feature names.
+#' @param sampleId Optional `sample_id` to retrieve from
+#'   `metadata(target)$moransi_by_sample` of the selected experiment. When
+#'   `NULL` (default), reads the latest-run columns in `rowData()` of `altExp`.
+#' @param ... Unused; retired argument names raise an error with a migration
+#'   hint (see [argumentNaming]).
 #' @return Feature names in Moran's I rank order, excluding untested features.
 #' @export
 #' @examples
 #' data(spamtp_example)
 #' spe <- spamtp_example$experiment
-#' if (requireNamespace("ape", quietly = TRUE)) {
-#'     spe <- findSpatiallyVariableMetabolites(spe, nfeatures = 3, verbose = FALSE)
-#'     getSpatiallyVariableMetabolites(spe, n = 3)
-#' }
-getSpatiallyVariableMetabolites <- function(object, altExp = NULL, n = 10) {
+#' spe <- findSpatiallyVariableMetabolites(spe, nfeatures = 3, verbose = FALSE)
+#' getSpatiallyVariableMetabolites(spe, n = 3)
+getSpatiallyVariableMetabolites <- function(
+    object, altExp = NULL, n = 10, sampleId = NULL, ...
+) {
+    .checkDots(
+        ...,
+        fn = "getSpatiallyVariableMetabolites",
+        formalNames = setdiff(names(formals(getSpatiallyVariableMetabolites)), "...")
+    )
     .validateFeatureCount(n, "n")
+    if (!is.null(sampleId)) {
+        if (!is.character(sampleId) || length(sampleId) != 1L ||
+            is.na(sampleId) || !nzchar(sampleId)) {
+            stop("sampleId must be NULL or one sample identifier.", call. = FALSE)
+        }
+        target_experiment <- .experimentForAssay(object, altExp)
+        by_sample <- S4Vectors::metadata(target_experiment)$moransi_by_sample
+        if (is.null(by_sample) || !sampleId %in% names(by_sample)) {
+            available <- if (length(by_sample)) paste(names(by_sample), collapse = ", ") else "<none>"
+            exp_label <- if (is.null(altExp)) "main" else altExp
+            alt_arg <- if (!is.null(altExp)) sprintf("altExp = \"%s\", ", altExp) else ""
+            stop(
+                "No stored Moran's I results for sampleId `", sampleId,
+                "` in experiment `", exp_label,
+                "`. Analysed samples: ", available,
+                ". Run findSpatiallyVariableMetabolites(object, ",
+                alt_arg,
+                "sampleId = \"", sampleId, "\") first.",
+                call. = FALSE
+            )
+        }
+        tbl <- by_sample[[sampleId]]
+        ranks <- tbl$moransi.spatially.variable.rank
+        tested <- which(!is.na(ranks))
+        return(utils::head(rownames(tbl)[tested[order(ranks[tested])]], n))
+    }
     metadata <- .featureMetadata(object, altExp)
     ranks <- metadata$moransi.spatially.variable.rank
     if (is.null(ranks)) {

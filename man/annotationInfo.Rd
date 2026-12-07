@@ -10,8 +10,9 @@ annotationInfo(object)
 \item{object}{A SingleCellExperiment, including SpatialExperiment.}
 }
 \value{
-A named list containing annotation schema, engine, RaMP version,
-provenance, and candidate count where available.
+A named list (class \code{spamtp_annotation_info}) containing annotation
+schema, engine, RaMP version, resolved \code{raw_mz_column}, \code{maldi_matrix},
+active \code{adducts}, provenance, and candidate count where available.
 }
 \description{
 Reports whether downstream pathway functions will use the current indexed,

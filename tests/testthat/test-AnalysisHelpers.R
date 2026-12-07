@@ -16,9 +16,16 @@ annotatedFixture <- function() {
     )
 }
 
-test_that("findNearestMZ matches each target mass", {
+test_that("findNearestMZ matches each target mass within ppm tolerance", {
     object <- nativeFixture()
-    expect_identical(findNearestMZ(object, c(201, 99, 290)), c("b", "a", "constant"))
+    expect_identical(findNearestMZ(object, c(200.005, 99.998, 300.01)), c("b", "a", "constant"))
+    expect_identical(findNearestMZ(object, c(201, 99, 290), ppm = Inf), c("b", "a", "constant"))
+    expect_error(findNearestMZ(object, c(201, 99, 290)), "within 50 ppm")
+    expect_identical(
+        findNearestMZ(object, c(200.005, 250, 300.01), ppm = 50, action = "na"),
+        c("b", NA_character_, "constant")
+    )
+    expect_error(findNearestMZ(object, 200, ppm = -1), "non-negative")
     expect_error(findNearestMZ(object, NA_real_), "finite")
     expect_error(findNearestMZ(object, "100"), "finite")
 })
@@ -401,4 +408,75 @@ test_that("marker statistics become complete feature-by-region rank matrices", {
     expect_equal(markerRanks(markers, "mean_auc")["f3", "B"], 0.8)
     expect_error(markerRanks(markers, "absent"), "numeric column")
     expect_error(markerRanks(list()), "findAllDEMs")
+})
+
+test_that("loadSpaMTPData maps camelCase options to both snake_case and camelCase SpaMTPData", {
+    skip_if_not_installed("SpaMTPData")
+    captured_snake <- NULL
+    testthat::local_mocked_bindings(
+        spaMTPData = function(
+            resource, version = "latest", local_dir = NULL, hub = NULL,
+            metadata = FALSE, offline = FALSE, fallback_url = TRUE,
+            cache_dir = NULL, timeout = 1800, retries = 3L, verify = TRUE
+        ) {
+            captured_snake <<- list(
+                local_dir = local_dir,
+                cache_dir = cache_dir,
+                fallback_url = fallback_url,
+                timeout = timeout,
+                retries = retries
+            )
+            data.frame(resource = resource, version = version)
+        },
+        .package = "SpaMTPData"
+    )
+    res1 <- loadSpaMTPData(
+        "mouse_brain_dhb_striatum",
+        localDir = "/tmp/stage",
+        cacheDir = "/tmp/cache",
+        fallbackUrl = FALSE,
+        timeout = 60,
+        retries = 2L,
+        metadata = TRUE
+    )
+    expect_identical(res1$resource, "mouse_brain_dhb_striatum")
+    expect_identical(captured_snake$local_dir, "/tmp/stage")
+    expect_identical(captured_snake$cache_dir, "/tmp/cache")
+    expect_false(captured_snake$fallback_url)
+    expect_equal(captured_snake$timeout, 60)
+    expect_identical(captured_snake$retries, 2L)
+
+    captured_camel <- NULL
+    testthat::local_mocked_bindings(
+        spaMTPData = function(
+            resource, version = "latest", localDir = NULL, hub = NULL,
+            metadata = FALSE, offline = FALSE, fallbackUrl = TRUE,
+            cacheDir = NULL, timeout = 1800, retries = 3L, verify = TRUE
+        ) {
+            captured_camel <<- list(
+                localDir = localDir,
+                cacheDir = cacheDir,
+                fallbackUrl = fallbackUrl,
+                timeout = timeout,
+                retries = retries
+            )
+            data.frame(resource = resource, version = version)
+        },
+        .package = "SpaMTPData"
+    )
+    res2 <- loadSpaMTPData(
+        "mouse_brain_dhb_striatum",
+        localDir = "/tmp/stage2",
+        cacheDir = "/tmp/cache2",
+        fallbackUrl = FALSE,
+        timeout = 90,
+        retries = 4L,
+        metadata = TRUE
+    )
+    expect_identical(res2$resource, "mouse_brain_dhb_striatum")
+    expect_identical(captured_camel$localDir, "/tmp/stage2")
+    expect_identical(captured_camel$cacheDir, "/tmp/cache2")
+    expect_false(captured_camel$fallbackUrl)
+    expect_equal(captured_camel$timeout, 90)
+    expect_identical(captured_camel$retries, 4L)
 })

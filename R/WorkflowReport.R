@@ -189,7 +189,7 @@
 
 .wf_validate_report <- function(
     result, outputDir, maxPoints, previewFeatures,
-    previewPoints, tableRows, interactive
+    previewPoints, tableRows, interactive, saveObject = FALSE
 ) {
     if (!inherits(result, "spamtp_workflow") || !identical(result$schema_version, 1L)) {
         stop(
@@ -197,12 +197,17 @@
             call. = FALSE
         )
     }
-    .wf_number(maxPoints, "max_points", 3, TRUE)
-    .wf_number(previewFeatures, "preview_features", 1, TRUE)
-    .wf_number(previewPoints, "preview_points", 3, TRUE)
-    .wf_number(tableRows, "table_rows", 1, TRUE)
+    .wf_number(maxPoints, "maxPoints", 3, TRUE)
+    .wf_number(previewFeatures, "previewFeatures", 1, TRUE)
+    .wf_number(previewPoints, "previewPoints", 3, TRUE)
+    if (!(is.numeric(tableRows) && length(tableRows) == 1L && is.infinite(tableRows) && tableRows > 0)) {
+        .wf_number(tableRows, "tableRows", 1, TRUE)
+    }
     if (!is.logical(interactive) || length(interactive) != 1 || is.na(interactive)) {
         stop("interactive must be TRUE or FALSE.", call. = FALSE)
+    }
+    if (!is.logical(saveObject) || length(saveObject) != 1L || is.na(saveObject)) {
+        stop("saveObject must be TRUE or FALSE.", call. = FALSE)
     }
     if (!is.character(outputDir) || length(outputDir) != 1L || !nzchar(outputDir)) {
         stop("outputDir must be a directory path.", call. = FALSE)
@@ -319,7 +324,7 @@
 }
 
 .wf_write_report_records <- function(
-    result, staging, html, plots, tableIndex
+    result, staging, html, plots, tableIndex, saveObject = FALSE
 ) {
     writeLines(html, file.path(staging, "report.html"), useBytes = TRUE)
     utils::write.csv(
@@ -338,7 +343,9 @@
         file.path(staging, "figure_index.csv"),
         row.names = FALSE
     )
-    saveRDS(result, file.path(staging, "workflow.rds"))
+    if (isTRUE(saveObject)) {
+        saveRDS(result, file.path(staging, "workflow.rds"))
+    }
     writeLines(c(
         "Core analysis session:", capture.output(result$session),
         "", "Report rendering session:", capture.output(utils::sessionInfo())
@@ -353,44 +360,55 @@
 #' Render a portable, self-contained multi-omics report
 #'
 #' The HTML embeds PNG figures and styles and needs no network, Pandoc or R
-#' session to view. Full tables, mapping weights, processing settings and the
-#' analysed object are also saved for reproducibility. Existing files are never
-#' overwritten. A report is published to `outputDir` only after rendering
-#' succeeds.
+#' session to view. Ranked CSV tables, mapping weights, processing settings and
+#' optionally the analysed object (`workflow.rds`) are saved for
+#' reproducibility. Existing files are never overwritten. A report is published
+#' to `outputDir` only after rendering succeeds.
 #' @param result A spamtp_workflow result from runSpaMTPWorkflow.
 #' @param outputDir New or empty output directory.
 #' @param maxPoints Maximum observations displayed per scatter plot. Analyses
-#'   and exported tables are not subsampled.
+#'   are not subsampled.
 #' @param interactive Embed an offline region/DE explorer using local
 #'   JavaScript.
 #' @param previewFeatures Maximum feature profiles embedded in the explorer.
 #' @param previewPoints Maximum spatial/distribution observations embedded.
-#' @param tableRows Maximum preloaded ranked rows per region or contrast.
-#'   Full tables are exported independently of this preview limit.
+#' @param tableRows Maximum preloaded ranked rows per region or contrast and
+#'   maximum rows written per exported CSV table (default = `1000` to keep
+#'   report directories bounded; pass `tableRows = Inf` to export uncapped CSV
+#'   tables).
+#' @param saveObject Logical; write `workflow.rds` into `outputDir` (default =
+#'   `FALSE`, skipping the large serialized workflow copy because `result` is
+#'   already in memory). Set `saveObject = TRUE` to bundle `workflow.rds` inside
+#'   `outputDir`.
 #' @return Absolute path to report.html, invisibly.
+#' @seealso [runSpaMTPWorkflow()], [plotSpaMTPWorkflow()],
+#'   [analyzeSpaMTPRegions()]
 #' @export
 #' @examples
 #' data(spamtp_example)
-#' spe <- spamtp_example$experiment
+#' spe <- spamtp_example$experiment[1:4, c(1:6, 13:18)]
 #' fit <- runSpaMTPWorkflow(spe,
 #'     modalities = list(
-#'         main = list(type = "metabolomics", layer = "logcounts"),
-#'         transcriptome = list(type = "transcriptomics", layer = "logcounts")
+#'         main = list(type = "metabolomics", layer = "logcounts")
 #'     ),
-#'     npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
+#'     npcs = 2, maxFeatures = 4, associationFeatures = 0, clusters = NULL,
 #'     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 #' )
 #' folder <- tempfile("report-")
-#' report <- renderSpaMTPReport(fit, folder, interactive = FALSE, maxPoints = 24)
+#' report <- renderSpaMTPReport(
+#'     fit, folder, interactive = FALSE, maxPoints = 12
+#' )
 #' basename(report)
 #' unlink(folder, recursive = TRUE)
 renderSpaMTPReport <- function(
     result, outputDir, maxPoints = 5000,
-    interactive = TRUE, previewFeatures = 180, previewPoints = min(maxPoints, 2000), tableRows = 1000
+    interactive = TRUE, previewFeatures = 180,
+    previewPoints = min(maxPoints, 2000), tableRows = 1000,
+    saveObject = FALSE
 ) {
     .wf_validate_report(
         result, outputDir, maxPoints, previewFeatures,
-        previewPoints, tableRows, interactive
+        previewPoints, tableRows, interactive, saveObject = saveObject
     )
     dir.create(dirname(outputDir), recursive = TRUE, showWarnings = FALSE)
     outputDir <- file.path(
@@ -403,19 +421,30 @@ renderSpaMTPReport <- function(
     dir.create(file.path(staging, "tables"))
     dir.create(file.path(staging, "figures"))
     table_index <- .workflowRecords(c("label", "file", "rows"))
-    table <- function(data, label, preview = data) {
+    table <- function(data, label, preview = data, totalRows = NULL) {
         data <- as.data.frame(data)
+        full_rows <- totalRows %||% nrow(data)
+        exported <- if (is.finite(tableRows) && nrow(data) > tableRows) {
+            utils::head(data, as.integer(tableRows))
+        } else {
+            data
+        }
         path <- sprintf("tables/%03d.csv", table_index$count() + 1L)
         utils::write.csv(
-            .wf_flatten(data),
+            .wf_flatten(exported),
             file.path(staging, path),
             row.names = FALSE,
             na = ""
         )
-        table_index$add(label, path, nrow(data))
+        table_index$add(label, path, nrow(exported))
+        dl_label <- if (nrow(exported) < full_rows) {
+            paste0("Download CSV (", nrow(exported), " of ", full_rows, " rows)")
+        } else {
+            paste0("Download complete CSV (", nrow(exported), " rows)")
+        }
         paste0(
-            "<h3>", .wf_escape(label), "</h3><p><a href=\"", path, "\">Download complete CSV (",
-            nrow(data), " rows)</a></p>", .wf_html_table(preview)
+            "<h3>", .wf_escape(label), "</h3><p><a href=\"", path, "\">",
+            dl_label, "</a></p>", .wf_html_table(preview)
         )
     }
     basic <- .wf_report_plots(result, maxPoints)
@@ -509,7 +538,11 @@ renderSpaMTPReport <- function(
             }, character(1)), collapse = "")
         )
     } else {
-        "<p>Pairing was supplied by the input alternative experiments. This run did not estimate or validate a registration. Provenance from the input is retained in workflow.rds.</p>"
+        if (isTRUE(saveObject)) {
+            "<p>Pairing was supplied by the input alternative experiments. This run did not estimate or validate a registration. Provenance from the input is retained in workflow.rds.</p>"
+        } else {
+            "<p>Pairing was supplied by the input alternative experiments. This run did not estimate or validate a registration. Provenance from the input is retained in the workflow result object.</p>"
+        }
     }
     if (ncol(SpatialExperiment::spatialCoords(result$object)) < 2L) {
         alignmentbody <- paste0(
@@ -519,7 +552,11 @@ renderSpaMTPReport <- function(
     }
     singlebody <- paste0(
         plot_group("pca_"),
-        "<p>PCA uses variable features of each normalized modality. Feature selection and variance explained are retained in workflow.rds.</p>"
+        if (isTRUE(saveObject)) {
+            "<p>PCA uses variable features of each normalized modality. Feature selection and variance explained are retained in workflow.rds.</p>"
+        } else {
+            "<p>PCA uses variable features of each normalized modality. Feature selection and variance explained are retained in the workflow result object.</p>"
+        }
     )
     jointbody <- if (!is.null(result$joint)) {
         paste0(
@@ -533,15 +570,16 @@ renderSpaMTPReport <- function(
             plot_group("spatial")
         )
     }
-    associationbody <- paste0(
-        "<p>These are exploratory correlations across retained observations. Spatial autocorrelation, ",
-        "shared group effects and source-pixel reuse can drive them. No pixel-level P values are calculated. ",
-        "Only the configured most variable features enter this screen.</p>",
-        paste(vapply(names(result$associations), function(n) {
-            table(result$associations[[n]], n)
-        }, character(1)), collapse = "")
-    )
-    if (!is.null(result$structure)) {
+    if (is.null(result$structure)) {
+        associationbody <- paste0(
+            "<p>These are exploratory correlations across retained observations. Spatial autocorrelation, ",
+            "shared group effects and source-pixel reuse can drive them. No pixel-level P values are calculated. ",
+            "Only the configured most variable features enter this screen.</p>",
+            paste(vapply(names(result$associations), function(n) {
+                table(result$associations[[n]], paste(n, "exploratory colocalization"))
+            }, character(1)), collapse = "")
+        )
+    } else {
         singlebody <- paste0(
             "<p>", .wf_escape(result$structure$interpretation), "</p>",
             plot_group("structure_embedding"), plot_group("structure_spatial")
@@ -566,7 +604,7 @@ renderSpaMTPReport <- function(
             "<details><summary>Complete screened pairs and conditional analysis settings</summary>",
             paste(vapply(names(result$associations), function(n) {
                 paste0(
-                    table(result$associations[[n]], n),
+                    table(result$associations[[n]], paste(n, "colocalization and covariate-adjusted correlations")),
                     "<pre>", .wf_escape(paste(
                         capture.output(str(
                             attr(result$associations[[n]], "association"),
@@ -578,8 +616,9 @@ renderSpaMTPReport <- function(
             }, character(1)), collapse = ""), "</details>"
         )
     }
+    explorer_rows <- if (is.finite(tableRows)) as.integer(tableRows) else .Machine$integer.max
     regionbody <- if (interactive && !is.null(result$region_analysis)) {
-        .wf_explorer_html(result, previewPoints, previewFeatures, tableRows)
+        .wf_explorer_html(result, previewPoints, previewFeatures, explorer_rows)
     } else {
         '<p class="method-note">Interactive browsing is disabled or region summaries are absent. Use analyzeSpaMTPRegions() to add summaries to an earlier workflow result.</p>'
     }
@@ -587,14 +626,32 @@ renderSpaMTPReport <- function(
         r <- result$region_analysis$modalities[[n]]
         eligibility <- table(r$groups, paste(n, "region eligibility"))
         effects <- if (length(r$tables)) {
+            total_region_rows <- sum(vapply(r$tables, nrow, integer(1)))
+            per_region_limit <- if (is.finite(tableRows)) {
+                max(1L, ceiling(tableRows / length(r$tables)))
+            } else {
+                Inf
+            }
             combined <- do.call(
                 rbind,
                 lapply(
                     names(r$tables),
-                    function(g) data.frame(region = g, r$tables[[g]])
+                    function(g) {
+                        tab <- r$tables[[g]]
+                        ord <- if ("mean_auc" %in% names(tab) && any(is.finite(tab$mean_auc))) {
+                            order(-tab$mean_auc, -abs(tab$effect), na.last = TRUE)
+                        } else {
+                            order(-abs(tab$effect), na.last = TRUE)
+                        }
+                        tab <- tab[ord, , drop = FALSE]
+                        if (is.finite(per_region_limit) && nrow(tab) > per_region_limit) {
+                            tab <- utils::head(tab, as.integer(per_region_limit))
+                        }
+                        data.frame(region = g, tab, row.names = NULL)
+                    }
                 )
             )
-            table(combined, paste(n, "all region effects"))
+            table(combined, paste(n, "all region effects"), totalRows = total_region_rows)
         }
         c(eligibility, effects, if (r$unlabelled) {
             paste0(
@@ -734,10 +791,19 @@ renderSpaMTPReport <- function(
     for (n in names(result$analysis)) {
         a <- result$analysis[[n]]
         if (is.null(a$pathways)) {
+            sp_label <- result$settings$modalities[[n]]$species %||% "the declared species"
+            idx_hint <- if (!identical(sp_label, "Homo sapiens")) {
+                paste0(
+                    " Supply `pathways = list(index = buildPathwayIndex(database, geneMapping = \"ramp\", organism = \"",
+                    .wf_escape(sp_label), "\"))` inside `modalities` (or pass `geneMapping = \"ramp\"` / `pathwayIndex = ...` directly to `findRegionalPathways()`)."
+                )
+            } else {
+                " Supply `pathways = list(index = buildPathwayIndex(database))` inside `modalities`."
+            }
             pathwaybody <- paste0(
                 pathwaybody,
-                "<p>", .wf_escape(n), ": pathway analysis was not configured. A compatible identity and pathway index is required for ",
-                .wf_escape(result$settings$modalities[[n]]$species %||% "the declared species"), ".</p>"
+                "<p>", .wf_escape(n), ": pathway analysis was not configured for ",
+                .wf_escape(sp_label), ".", idx_hint, "</p>"
             )
         }
         if (!is.null(a$annotation)) {
@@ -776,19 +842,29 @@ renderSpaMTPReport <- function(
             }
         }
     }
+    rds_link <- if (isTRUE(saveObject)) {
+        '<a href="workflow.rds">Complete workflow RDS</a> &middot; '
+    } else {
+        "Workflow RDS omitted (saveObject = FALSE) &middot; "
+    }
+    rds_note <- if (isTRUE(saveObject)) {
+        "The RDS retains source metadata, transformations, mapping weights, pathway index provenance, "
+    } else {
+        "The workflow result object retains source metadata, transformations, mapping weights, pathway index provenance, "
+    }
     provenance <- paste0(
         "<p>Core analysis created ", .wf_escape(result$created), " &middot; SpaMTP ", .wf_escape(result$package_version),
         " &middot; seed ", result$settings$seed, "</p><p>Region/native extension: SpaMTP ",
         .wf_escape(result$region_analysis$package_version %||% "unavailable"),
         " &middot; report renderer: SpaMTP ", as.character(utils::packageVersion("SpaMTP")),
-        '</p><p><a href="workflow.rds">Complete workflow RDS</a> &middot; ',
+        "</p><p>", rds_link,
         '<a href="sessionInfo.txt">R session</a> &middot; <a href="manifest.csv">File checksums</a></p>',
         "<details><summary>Processing configuration</summary><pre>",
         .wf_escape(paste(
             capture.output(str(result$settings, max.level = 4)),
             collapse = "\n"
         )),
-        "</pre></details><p>The RDS retains source metadata, transformations, mapping weights, pathway index provenance, ",
+        "</pre></details><p>", rds_note,
         "complete mapping conflicts, analysis matrices and method settings. ",
         "Data are not sent to external services by rendering. Remote input acquisition only occurs when explicitly configured.</p>"
     )
@@ -893,10 +969,14 @@ renderSpaMTPReport <- function(
     result$report <- file.path(outputDir, "report.html")
     result$report_settings <- list(
         interactive = interactive, max_points = maxPoints,
-        preview_points = previewPoints, preview_features = previewFeatures, table_rows = tableRows,
+        preview_points = previewPoints, preview_features = previewFeatures,
+        table_rows = tableRows, save_object = saveObject,
         renderer_version = as.character(utils::packageVersion("SpaMTP"))
     )
-    .wf_write_report_records(result, staging, html, plots, table_index)
+    .wf_write_report_records(
+        result, staging, html, plots, table_index,
+        saveObject = saveObject
+    )
     .wf_publish_report(staging, outputDir)
     invisible(file.path(outputDir, "report.html"))
 }

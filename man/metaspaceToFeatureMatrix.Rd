@@ -4,7 +4,12 @@
 \alias{metaspaceToFeatureMatrix}
 \title{Convert METASPACE Images to Feature Matrix}
 \usage{
-metaspaceToFeatureMatrix(metaspaceData, transform = FALSE, verbose = TRUE)
+metaspaceToFeatureMatrix(
+  metaspaceData,
+  transform = FALSE,
+  verbose = TRUE,
+  dropOffTissue = TRUE
+)
 }
 \arguments{
 \item{metaspaceData}{A list object returned by \code{getMetaspace}.}
@@ -14,6 +19,10 @@ flattening (e.g., to align coordinate systems) (default = FALSE).}
 
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
 message will be shown, else the message will be suppressed (default = TRUE).}
+
+\item{dropOffTissue}{Logical; exclude pixels that are \code{NA} across every ion
+image (for example off-tissue pixels masked by PNG alpha = 0; default =
+\code{TRUE}).}
 }
 \value{
 A numeric matrix where rows are molecular features (m/z) and columns

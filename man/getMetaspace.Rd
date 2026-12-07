@@ -13,7 +13,14 @@ getMetaspace(
   isotopeIdx = 1,
   relative = TRUE,
   verbose = TRUE,
-  BPPARAM = BiocParallel::SerialParam(progressbar = verbose)
+  BPPARAM = BiocParallel::SerialParam(progressbar = verbose),
+  host = "https://metaspace2020.org",
+  timeout = 30,
+  retries = 3L,
+  useCache = TRUE,
+  cacheDir = NULL,
+  allowInsecure = FALSE,
+  allowCustomHost = FALSE
 )
 }
 \arguments{
@@ -41,19 +48,43 @@ TRUE).}
 
 \item{BPPARAM}{BiocParallel parameters for downloading annotation images.
 Defaults to serial execution without changing the session's parallel plan.}
+
+\item{host}{Character string specifying the METASPACE host URL (default =
+\code{"https://metaspace2020.org"}). Must use \verb{https://} unless
+\code{allowInsecure = TRUE} is set without an \code{apiKey}.}
+
+\item{timeout}{Request timeout in seconds passed to \code{httr2::req_timeout()}
+(default = \code{30}).}
+
+\item{retries}{Maximum total request attempts passed to \code{httr2::req_retry()}
+(default = \code{3L}).}
+
+\item{useCache}{Logical; cache downloaded ion-image PNGs with
+\code{BiocFileCache} (default = \code{TRUE}).}
+
+\item{cacheDir}{Optional directory for the \code{BiocFileCache} store. When
+\code{NULL}, uses \code{tools::R_user_dir("SpaMTP", which = "cache")}.}
+
+\item{allowInsecure}{Logical; permit \verb{http://} hosts for local testing when
+\code{apiKey} is \code{NULL} (default = \code{FALSE}). Ignored when \code{apiKey} is supplied.}
+
+\item{allowCustomHost}{Logical; permit sending \code{apiKey} to an HTTPS host
+outside \code{metaspace2020.org} (default = \code{FALSE}).}
 }
 \value{
 A list with \code{annotations} (data.frame) and \code{images} (list of 2D
-matrices, with NULL for unavailable images). Feature names are unique
-even when annotations have the same rounded m/z; the numeric \code{mz} column
-retains full precision.
+matrices, with \code{NULL} for unavailable or failed downloads). Feature names
+are unique even when annotations have the same rounded m/z; the numeric
+\code{mz} column retains full precision.
 }
 \description{
 The main user-facing function to download annotations and ion
 images for a METASPACE dataset.
 }
 \examples{
-# Requires the METASPACE service and an internet connection.
+client <- metaspaceClient(useCache = FALSE)
+is.function(client$get_results)
+# Querying a live METASPACE dataset requires an internet connection.
 if (interactive()) {
     result <- getMetaspace("2020-12-07_03h16m14s",
         includeImages = FALSE,

@@ -11,8 +11,9 @@
 #' @param object A SpatialExperiment with spatial coordinates and metadata.
 #' @param sampleId The sample to select regions from; required for multiple
 #'   samples.
-#' @param launch Launch the app; FALSE returns a Shiny app for embedding or
-#'   testing.
+#' @param launch Launch the app interactively (default = `TRUE`); `FALSE`
+#'   returns the Shiny app object for embedding or testing. Calling
+#'   `selectROIs(launch = TRUE)` in a non-interactive session raises an error.
 #'
 #' @return A SpatialExperiment with ROI columns (1 = selected, 0 = unselected
 #'   within sample, NA = other samples), or a Shiny app if launch is FALSE.
@@ -39,6 +40,16 @@
 #' }
 #' @export
 selectROIs <- function(object, sampleId = NULL, launch = TRUE) {
+    if (!is.logical(launch) || length(launch) != 1L || is.na(launch)) {
+        stop("launch must be TRUE or FALSE.", call. = FALSE)
+    }
+    if (isTRUE(launch) && !interactive()) {
+        stop(
+            "selectROIs(launch = TRUE) requires an interactive R session; ",
+            "set launch = FALSE to return the Shiny app object.",
+            call. = FALSE
+        )
+    }
     .requireSuggested("shiny")
     .requireSuggested("plotly")
     object <- .nativeSpatialObject(object)

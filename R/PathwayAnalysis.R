@@ -5,11 +5,13 @@
 #' identities.
 #'
 #' @param analytes Foreground analytes as a named list with elements `genes`,
-#'   `metabolites` and/or `mzs`. Identifiers are matched case-insensitively to
-#'   source IDs (e.g. `gene_symbol:TP53`, `hmdb:HMDB0000122`), known RaMP IDs,
-#'   then common names for otherwise unmatched queries. Duplicate mappings to
-#'   the same RaMP ID count once. m/z values may be numeric or numeric strings,
-#'   optionally prefixed with `mz-` or `mz_`.
+#'   `metabolites`, `mzs`, and/or `features` (when `object` is supplied), or a
+#'   `SummarizedExperiment` / `SpatialExperiment` accompanied by `features`.
+#'   Identifiers are matched case-insensitively to source IDs (e.g.
+#'   `gene_symbol:TP53`, `hmdb:HMDB0000122`), known RaMP IDs, then common names
+#'   for otherwise unmatched queries. Duplicate mappings to the same RaMP ID
+#'   count once. m/z values may be numeric or numeric strings, optionally
+#'   prefixed with `mz-` or `mz_`.
 #' @param maxPathSize Maximum pathway size within the analysis universe
 #'   (inclusive; default 500).
 #' @param minPathSize Minimum pathway size within the analysis universe
@@ -24,27 +26,58 @@
 #'   always emitted, including when `verbose = FALSE`.
 #' @param database Optional named resource list from [loadSpaMTPDatabase()].
 #'   Identifier analysis requires `source_df`, `analyte`, `analytehaspathway`
-#'   and `pathway`; m/z analysis additionally uses `chem_props` unless `db`
-#'   or `index` is supplied through `...`.
+#'   and `pathway`; de novo m/z annotation additionally uses `chem_props` unless
+#'   stored annotations are reused from `object` or `db`/`index` is supplied
+#'   through `...`.
 #' @param databaseVersion SpaMTPdb/RaMP version used for pathway lookup.
 #' @param databaseSource Database source; see [loadSpaMTPDatabase()].
 #' @param databaseLocalDir Optional staged SpaMTPdb resource directory.
-#' @param universe Optional measured background, in the same named-list format
-#'   as `analytes`. Supply all analytes eligible for foreground selection, not
-#'   just significant hits. Foreground and universe must specify the same
-#'   biological modalities (genes and/or compounds; `mzs` and `metabolites`
-#'   both denote compounds). All mapped foreground IDs must belong to the
-#'   mapped universe, otherwise an error is raised. Mapped background IDs
-#'   without any pathway membership still contribute to the universe size.
-#'   When `NULL`, use all pathway-linked IDs of the specified modalities in
-#'   the database, before pathway-size filtering; mapped foreground IDs without
-#'   pathway membership are then excluded with a warning.
-#' @param geneMapping `"auto"` uses HGNC identity harmonization for official
-#'   SpaMTPdb resources and for custom bundles with `gene_reference` or
-#'   `geneIndex`. `"hgnc"` requires harmonization; `"ramp"` explicitly retains
-#'   RaMP-only mapping for historical reproduction or a curated non-human
-#'   database. Custom bundles without a reference use RaMP-only mapping in auto
-#'   mode and never trigger a reference download.
+#' @param universe Measured background in the same named-list format as
+#'   `analytes`. Supply all analytes eligible for foreground selection, not
+#'   just significant hits. When `object` is supplied for an m/z or feature
+#'   query and `universe` is `NULL`, all measured m/z features of `object` are
+#'   used automatically as the measured background. Otherwise, a non-empty
+#'   `universe$mzs` is required whenever `analytes` contains `mzs`, because m/z
+#'   over-representation must be tested against the measured m/z panel rather
+#'   than the full RaMP database. All mapped foreground IDs/units must belong to
+#'   the mapped universe, otherwise an error is raised. Mapped background IDs
+#'   without any pathway membership still contribute to the universe size. For
+#'   gene or explicit metabolite-ID inputs without `object`, `NULL` uses all
+#'   pathway-linked IDs of the specified modalities in the database, before
+#'   pathway-size filtering; mapped foreground IDs without pathway membership
+#'   are then excluded with a warning.
+#' @param ambiguity Policy for m/z peaks matching multiple candidate RaMP
+#'   compounds: `"exclude"` (default) drops any m/z peak mapping to more than
+#'   one distinct `RAMP_C_*` compound before testing (emitting a warning when
+#'   more than half of mapped peaks are excluded) and collapses multiple
+#'   adducts (or combined `mzs` + `metabolites` inputs) of the same compound to
+#'   one canonical `RAMP_C_*` draw (consistent with [createPathwayAssay()]'s
+#'   default); `"empirical"` partitions mapped m/z peaks into disjoint
+#'   mummichog-style empirical neutral-mass groups (grouping co-occurring
+#'   monomeric adducts and `+1.003355 / |z|` `13C` isotope peaks without
+#'   transitive isomer chaining) and runs an exact hypergeometric test across
+#'   those empirical groups; `"permutation"` resamples foreground empirical
+#'   groups `nPermutations` times across the mapped background groups to compute
+#'   Monte Carlo p-values `(exceed + 1) / (nPermutations + 1)`; `"expand"`
+#'   retains legacy candidate-compound expansion (counting every distinct
+#'   candidate `RAMP_C_*` ID, which inflates pathway counts when peaks have
+#'   multiple isomers). All MS1 m/z modes remain approximate under unresolvable
+#'   structural-isomer ambiguity. Ignored when `analytes` has no `mzs`.
+#' @param minScore Minimum annotation score applied before pathway mapping for
+#'   `mzs` inputs (default `0.05`).
+#' @param nPermutations Positive integer number of random foreground-group
+#'   permutations used when `ambiguity = "permutation"` (default `999L`;
+#'   minimum attainable Monte Carlo p-value is `1 / (nPermutations + 1)`). To
+#'   allow Benjamini-Hochberg `fdr <= alpha` across `M` tested pathways, choose
+#'   `nPermutations >= ceiling(M / alpha) - 1` (or use exact
+#'   `ambiguity = "empirical"`).
+#' @param seed Random seed for group permutations when
+#'   `ambiguity = "permutation"` (default `1L`; caller RNG state is restored).
+#' @param geneMapping `"auto"` uses HGNC identity harmonization for human
+#'   (`"Homo sapiens"`) official SpaMTPdb resources and custom bundles with
+#'   `gene_reference` or `geneIndex`, and falls back to `"ramp"` for non-human
+#'   organisms or metabolite-only queries. `"hgnc"` requires human HGNC
+#'   harmonization; `"ramp"` explicitly retains RaMP-only mapping.
 #' @param geneIndex Optional index built from the same source table by
 #'   [buildGeneMappingIndex()]. Multiple RaMP records of a resolved HGNC gene
 #'   have their pathway memberships united and count once. Conflicting RaMP
@@ -54,49 +87,80 @@
 #'   supplied,
 #'   its gene identities and memberships must match any explicit database or
 #'   gene_index. Fingerprints prevent incompatible reuse.
+#' @param object Optional `SummarizedExperiment` or `SpatialExperiment` (already
+#'   annotated with [annotateSM()]). When supplied without extra `annotateTable`
+#'   overrides in `...`, stored [annotationCandidates()] (with their MALDI
+#'   matrix rules, ppm tolerance, and MS1 spectrum scoring) are reused directly,
+#'   all measured features of `object` provide the default `universe$mzs`, and
+#'   `organism` is inferred from `metadata(object)` when not explicitly set.
+#' @param features Foreground feature IDs or numeric m/z values in `object`
+#'   when `analytes` itself is passed as a `SummarizedExperiment` or
+#'   `SpatialExperiment`.
+#' @param altExp Optional alternative experiment name in `object` supplying m/z
+#'   features and annotations (default `NULL` for the primary experiment).
+#' @param pathwaySources Optional character vector restricting tested pathway
+#'   databases (case-insensitive: `"kegg"`, `"reactome"`, `"wikipathways"` /
+#'   `"wiki"`, `"hmdb"` / `"smpdb"`, `"pfocr"`, or `"all"`). When `NULL`
+#'   (default), non-human `organism` values automatically restrict RaMP to
+#'   curated multi-species sources (`kegg`, `reactome`, `wikipathways`),
+#'   excluding human-centric `hmdb`/SMPDB disease/drug and `pfocr` sets unless
+#'   `pathwaySources = "all"` is requested explicitly.
 #' @param ... Arguments passed to the indexed `annotateTable()` pipeline for
-#'   m/z inputs, such as `ppm`, `adducts`, `db` or `index`.
+#'   de novo m/z annotation, such as `ppm`, `adducts`, `db` or `index`.
 #'
 #' @details
 #' **Statistic and null hypothesis:** With universe size `U`, foreground size
 #' `K`, pathway size `M`, and overlap `a`, the 2x2 contingency table is
-#' `matrix(c(a, M - a, K - a, U - K - M + a), nrow = 2)`. Each pathway is
-#' tested with `stats::fisher.test()` under the hypergeometric null hypothesis
-#' that foreground membership is independent of pathway membership given fixed
-#' margins `U`, `K`, and `M` (`alternative = "greater"` tests
-#' over-representation). Memberships and identifiers are deduplicated by RaMP
-#' ID. Pathway sizes are computed after intersecting with the universe; size
-#' filtering never changes that universe. All pathways passing the size limits
-#' are tested, including zero-overlap pathways.
+#' `matrix(c(a, M - a, K - a, U - K - M + a), nrow = 2)` under the
+#' hypergeometric null hypothesis that foreground membership is independent of
+#' pathway membership given fixed margins `U`, `K`, and `M`
+#' (`alternative = "greater"` tests over-representation). Under
+#' `ambiguity = "empirical"` and `ambiguity = "permutation"`, mapped m/z peaks
+#' are first partitioned into disjoint empirical neutral-mass groups (co-eluting
+#' monomeric adducts and `13C` isotopes sharing an anchor neutral mass), setting
+#' binary pathway-by-group incidence to `1` when at least one retained candidate
+#' compound of the group belongs to the pathway; `"empirical"` evaluates exact
+#' hypergeometric p-values on those groups, whereas `"permutation"` resamples
+#' `K` groups `nPermutations` times without replacement from the `U` mapped
+#' background groups to compute `(exceed + 1) / (nPermutations + 1)`. Pathway
+#' size limits `minPathSize` and `maxPathSize` apply to tested universe units
+#' (and require at least `minPathSize` distinct measured RaMP compounds in
+#' empirical/permutation modes). All pathways passing the size limits are
+#' tested, including zero-overlap pathways.
 #'
 #' **Multiple testing:** Benjamini-Hochberg adjustment (`fdr`) is applied across
 #' the complete family of size-eligible pathways before any output `pvalCutoff`
 #' filtering. Missing display metadata does not remove a test.
 #'
-#' **Assumptions and caveats:** Fisher's exact test assumes independent draws
-#' from the analysis universe; correlated expression, co-regulated genes,
-#' multiple adducts of one compound, or shared structural isomers can violate
-#' independence and inflate significance. Unmapped input values are excluded
-#' with warnings and recorded in the `enrichment` attribute. An empty mapped
-#' universe is an error. An empty foreground gives p-values of 1 for all
-#' eligible pathways. If no pathways pass the size limits, a zero-row data
-#' frame is returned.
+#' **Assumptions and caveats:** Over-representation tests assume independent
+#' draws from the analysis universe; correlated expression, co-regulated genes,
+#' ungrouped in-source fragments, or shared structural isomers can violate
+#' independence and remain approximate for MS1 accurate-mass data. Unmapped
+#' input values are excluded with warnings and recorded in the `enrichment`
+#' attribute. An empty mapped universe is an error. An empty foreground gives
+#' p-values of 1 for all eligible pathways. If no pathways pass the size limits,
+#' a zero-row data frame is returned.
 #'
-#' For a targeted panel, provide the measured panel as `universe`; the default
-#' database background is not a substitute for the detection background.
-#' m/z foreground and background values are annotated together with identical
-#' settings. All mapped candidate RaMP IDs are retained; ambiguous mass matches
-#' are not confirmed compound identifications. In a combined analysis, genes
-#' and compounds are counted as individual RaMP IDs in a single pooled test.
+#' By default (`ambiguity = "exclude"`), multi-compound m/z peaks are dropped
+#' (warning if `> 50%` of mapped peaks are excluded) and unambiguous adducts
+#' collapse to canonical `RAMP_C_*` compounds; `ambiguity = "empirical"` and
+#' `ambiguity = "permutation"` retain ambiguous peaks as empirical adduct/isotope
+#' groups (approximate under isomer ambiguity); and `ambiguity = "expand"`
+#' retains legacy candidate-compound counting (which inflates counts on
+#' isomer-rich panels). Retained and excluded mapped peak counts are reported in
+#' `mz_peaks_retained` and `mz_peaks_excluded` (`NA` when `mzs` are not
+#' supplied). Ambiguous mass matches are not confirmed compound identifications.
 #'
 #' @return A data frame sorted by `p_val`, retaining the columns `pathway_name`,
 #'   `pathway_id`, `type`, `pathwayCategory`, `p_val`, `fdr`, `ratio`,
 #'   `analytes_in_pathways` (overlap) and `total_in_pathways` (size within the
-#'   universe). Also includes `pathwayRampId`, `foreground_analytes_number`
-#'   and `background_analytes_number`. `pathwayAllInfo = TRUE` adds member
+#'   universe). Also includes `pathwayRampId`, `foreground_analytes_number`,
+#'   `background_analytes_number`, `mz_peaks_retained`, and `mz_peaks_excluded`.
+#'   `pathwayAllInfo = TRUE` adds member
 #'   information. The `enrichment` attribute records mapped foreground and
-#'   universe IDs, unmapped inputs, excluded foreground IDs, universe source,
-#'   alternative, size limits and the number of tests before output filtering.
+#'   universe IDs, unmapped inputs, excluded foreground IDs, m/z retention
+#'   counts, universe source, alternative, size limits and the number of tests
+#'   before output filtering.
 #'   Its `geneMapping` entry contains per-input mapping status, gene groups,
 #'   excluded conflicting RaMP records and versioned reference provenance.
 #' @export
@@ -120,6 +184,10 @@ fishersPathwayAnalysis <- function(
     databaseSource = c("auto", "spamtpdb"),
     databaseLocalDir = NULL,
     universe = NULL,
+    ambiguity = c("exclude", "empirical", "permutation", "expand"),
+    minScore = 0.05,
+    nPermutations = 999L,
+    seed = 1L,
     geneMapping = c("auto", "hgnc", "ramp"),
     geneReference = NULL,
     geneIndex = NULL,
@@ -127,6 +195,10 @@ fishersPathwayAnalysis <- function(
     geneReferenceLocalDir = NULL,
     organism = "Homo sapiens",
     pathwayIndex = NULL,
+    object = NULL,
+    features = NULL,
+    altExp = NULL,
+    pathwaySources = NULL,
     ...
 ) {
     .checkDots(
@@ -134,21 +206,95 @@ fishersPathwayAnalysis <- function(
         allowed = setdiff(
             names(formals(annotateTable)),
             c(
-                "mzDf", "verbose", "databaseVersion",
+                "mzDf", "verbose", "minScore", "databaseVersion",
                 "databaseSource", "databaseLocalDir"
             )
         ),
         fn = "fishersPathwayAnalysis",
         formalNames = names(formals(fishersPathwayAnalysis))
     )
-    analytes <- .fisher_validate_input(analytes, "analytes")
+    for (flag in c("verbose", "pathwayAllInfo")) {
+        value <- get(flag)
+        if (!is.logical(value) || length(value) != 1L || is.na(value)) {
+            stop(flag, " must be TRUE or FALSE.", call. = FALSE)
+        }
+    }
+    if (is.character(ambiguity) && length(ambiguity) == 1L &&
+        identical(ambiguity, "feature")) {
+        warning(
+            "ambiguity = 'feature' is deprecated and now maps to ",
+            "ambiguity = 'exclude'; see ambiguity = 'empirical' or ",
+            "ambiguity = 'permutation' for empirical neutral-mass group ",
+            "enrichment across ambiguous m/z peaks.",
+            call. = FALSE
+        )
+        ambiguity <- "exclude"
+    }
+    if (is.character(ambiguity) && length(ambiguity) == 1L &&
+        identical(ambiguity, "component")) {
+        stop(
+            "ambiguity = 'component' has been removed because shared candidate ",
+            "isomers chain m/z peaks into one giant connected component; use ",
+            "ambiguity = 'exclude', ambiguity = 'empirical', or ",
+            "ambiguity = 'permutation'.",
+            call. = FALSE
+        )
+    }
+    ambiguity <- match.arg(ambiguity, c("exclude", "empirical", "permutation", "expand"))
+    .validateFeatureCount(nPermutations, "nPermutations")
+    if (!is.numeric(seed) || length(seed) != 1L || !is.finite(seed) ||
+        abs(seed) > .Machine$integer.max) {
+        stop("seed must be one finite number.", call. = FALSE)
+    }
+    if (!is.numeric(minScore) || length(minScore) != 1L ||
+        !is.finite(minScore) || minScore < 0) {
+        stop("minScore must be one non-negative finite number.", call. = FALSE)
+    }
+    exp_for_org <- if (methods::is(analytes, "SummarizedExperiment")) analytes else object
+    if ((missing(organism) || is.null(organism)) && !is.null(exp_for_org) &&
+        is.null(pathwayIndex)) {
+        det_org <- .inferExperimentOrganism(exp_for_org, altExp)
+        if (!is.null(det_org)) {
+            organism <- det_org
+            if (!identical(organism, "Homo sapiens")) {
+                verbose_message(
+                    paste0("Using organism '", organism, "' from object metadata."),
+                    verbose
+                )
+            }
+        }
+    }
+    if (is.null(organism)) organism <- "Homo sapiens"
+
+    resolved_exp <- .fisher_resolve_experiment_inputs(
+        analytes = analytes,
+        universe = universe,
+        object = object,
+        features = features,
+        altExp = altExp,
+        verbose = verbose
+    )
+    analytes <- .fisher_validate_input(resolved_exp$analytes, "analytes")
+    universe <- resolved_exp$universe
+    if ("mzs" %in% names(analytes)) {
+        if (is.null(universe) || !is.list(universe) || is.data.frame(universe) ||
+            is.null(universe$mzs) || !length(universe$mzs)) {
+            stop(
+                "m/z over-representation analysis requires the measured m/z panel ",
+                "in universe = list(mzs = ...) (or an annotated `object`) rather ",
+                "than the full RaMP database.",
+                call. = FALSE
+            )
+        }
+    }
     if (!is.null(universe)) {
         universe <- .fisher_validate_input(universe, "universe")
         if (!setequal(
             .fisher_modalities(analytes),
             .fisher_modalities(universe)
         )) {
-            stop("analytes and universe must specify the same biological modalities (genes and/or compounds).",
+            stop(
+                "analytes and universe must specify the same biological modalities (genes and/or compounds).",
                 call. = FALSE
             )
         }
@@ -159,7 +305,8 @@ fishersPathwayAnalysis <- function(
     }
     if (!valid_size(minPathSize) || !valid_size(maxPathSize) ||
         minPathSize > maxPathSize) {
-        stop("Pathway size limits must be positive finite integers with minPathSize <= maxPathSize.",
+        stop(
+            "Pathway size limits must be positive finite integers with minPathSize <= maxPathSize.",
             call. = FALSE
         )
     }
@@ -171,15 +318,11 @@ fishersPathwayAnalysis <- function(
             call. = FALSE
         )
     }
-    for (flag in c("verbose", "pathwayAllInfo")) {
-        value <- get(flag)
-        if (!is.logical(value) || length(value) != 1L || is.na(value)) {
-            stop(flag, " must be TRUE or FALSE.", call. = FALSE)
-        }
-    }
     args <- list(...)
+    will_reuse_annotations <- isTRUE(resolved_exp$reuse_annotations) && !length(args)
     needed <- c("source_df", "analyte", "analytehaspathway", "pathway")
-    if (length(c(analytes$mzs, universe$mzs)) && is.null(args$db) && is.null(args$index)) {
+    if (length(c(analytes$mzs, universe$mzs)) && !will_reuse_annotations &&
+        is.null(args$db) && is.null(args$index)) {
         needed <- c(needed, "chem_props")
     }
     database <- .pathway_database(database, pathwayIndex)
@@ -195,7 +338,8 @@ fishersPathwayAnalysis <- function(
     )
     for (resource in names(required)) {
         if (!all(required[[resource]] %in% names(resources[[resource]]))) {
-            stop(resource, " is missing required column(s): ",
+            stop(
+                resource, " is missing required column(s): ",
                 paste(
                     setdiff(required[[resource]], names(resources[[resource]])),
                     collapse = ", "
@@ -205,72 +349,161 @@ fishersPathwayAnalysis <- function(
         }
     }
     geneMapping <- match.arg(geneMapping)
+    has_gene_inputs <- "genes" %in% c(names(analytes), names(universe))
+    effective_gene_mapping <- if (has_gene_inputs || !is.null(pathwayIndex) ||
+        identical(geneMapping, "hgnc")) {
+        geneMapping
+    } else {
+        "ramp"
+    }
     gene_view <- .pathway_context(
         resources, database,
-        if ("genes" %in% names(analytes) || !is.null(pathwayIndex)) geneMapping else "ramp",
+        effective_gene_mapping,
         geneReference, geneIndex, geneReferenceVersion, geneReferenceLocalDir,
         organism, pathwayIndex
     )
-    resources <- gene_view$resources
+    filtered_src <- .fisher_filter_pathway_sources(
+        pathwayIndex = gene_view$pathway_index,
+        resources = gene_view$resources,
+        pathwaySources = pathwaySources,
+        organism = organism,
+        verbose = verbose
+    )
+    gene_view$pathway_index <- filtered_src$pathway_index
+    resources <- filtered_src$resources
+
     mapping <- .fisher_map_inputs(
         analytes,
         universe,
         resources,
         args,
         verbose,
-        gene_view$index
+        gene_view$index,
+        ambiguity = ambiguity,
+        minScore = minScore,
+        annExp = resolved_exp$ann_exp,
+        expMzs = resolved_exp$exp_mzs,
+        reuseAnnotations = resolved_exp$reuse_annotations,
+        needNames = pathwayAllInfo
     )
-    foreground_ids <- unique(mapping$mapped$Analyte$rampId)
-    links <- as.data.frame(resources$analytehaspathway)
-    links <- unique(links[, c("rampId", "pathwayRampId"), drop = FALSE])
-    pattern <- paste0(
-        "^RAMP_(",
-        paste(.fisher_modalities(analytes), collapse = "|"),
-        ")_"
-    )
-    links <- links[!is.na(links$rampId) & grepl(pattern, links$rampId) &
-        !is.na(links$pathwayRampId) & nzchar(links$pathwayRampId), , drop = FALSE]
-    universe_ids <- if (is.null(universe)) {
-        unique(links$rampId)
-    } else {
-        unique(mapping$mapped$universe$rampId)
-    }
-    if (!length(universe_ids)) stop("The mapped universe is empty.", call. = FALSE)
-    outside <- setdiff(foreground_ids, universe_ids)
-    if (length(outside)) {
-        if (!is.null(universe)) {
-            stop("Mapped foreground IDs are outside universe: ", paste(outside, collapse = ", "),
-                ". Supply the complete measured background.",
-                call. = FALSE
-            )
-        }
-        warning(length(outside), " mapped foreground ID(s) without pathway membership excluded from the default universe.",
+    has_mz_input <- length(c(analytes$mzs, universe$mzs)) > 0L
+    if (length(mapping$outside_mz_keys)) {
+        stop(
+            "Mapped foreground IDs are outside universe: ",
+            paste(mapping$outside_mz_keys, collapse = ", "),
+            ". Supply the complete measured background.",
             call. = FALSE
         )
-        foreground_ids <- intersect(foreground_ids, universe_ids)
     }
-    coverage <- .pathway_coverage(gene_view$pathway_index, universe_ids,
-        foregroundIds = foreground_ids, types = .fisher_modalities(analytes),
-        minSize = minPathSize, maxSize = maxPathSize
-    )
-    sets <- .pathway_sets_from_coverage(coverage)
-    M <- lengths(sets)
-    K <- length(foreground_ids)
-    U <- length(universe_ids)
-    a <- vapply(sets, function(ids) sum(ids %in% foreground_ids), integer(1))
-    verbose_message(paste0(
-        "Testing ", length(sets), " pathways; foreground = ", K,
-        ", universe = ", U, "."
-    ), verbose)
-    p <- vapply(seq_along(sets), function(i) {
-        stats::fisher.test(
-            matrix(c(
-                a[i], M[i] - a[i], K - a[i],
-                U - K - M[i] + a[i]
-            ), nrow = 2),
-            alternative = alternative
-        )$p.value
-    }, numeric(1))
+    if (has_mz_input && identical(ambiguity, "exclude") &&
+        mapping$mz_counts$universe_mapped > 0L &&
+        mapping$mz_counts$universe_excluded > 0.5 * mapping$mz_counts$universe_mapped) {
+        pct_excl <- round(
+            100 * mapping$mz_counts$universe_excluded / mapping$mz_counts$universe_mapped,
+            1
+        )
+        warning(
+            "ambiguity = 'exclude' dropped ",
+            mapping$mz_counts$universe_excluded, " of ",
+            mapping$mz_counts$universe_mapped, " mapped m/z peak(s) (",
+            pct_excl, "%; retaining ",
+            mapping$mz_counts$universe_retained, " background and ",
+            mapping$mz_counts$foreground_retained, " foreground peak(s)) ",
+            "due to multi-compound mass ambiguity. To retain coverage by ",
+            "grouping co-occurring adduct and 13C isotope peaks into ",
+            "empirical neutral-mass units, see ambiguity = 'empirical' or ",
+            "ambiguity = 'permutation' (approximate under MS1 isomer ambiguity).",
+            call. = FALSE
+        )
+    }
+    use_group_mode <- has_mz_input && ambiguity %in% c("empirical", "permutation")
+    use_permutation_mode <- has_mz_input && identical(ambiguity, "permutation")
+    if (use_group_mode) {
+        grp_res <- .fisher_group_enrichment(
+            gene_view$pathway_index,
+            mapping$mapped$universe,
+            mapping$mapped$Analyte,
+            types = .fisher_modalities(analytes),
+            minSize = minPathSize,
+            maxSize = maxPathSize,
+            alternative = alternative,
+            mode = ambiguity,
+            nPermutations = nPermutations,
+            seed = seed
+        )
+        coverage <- grp_res$coverage
+        sets <- grp_res$sets
+        M <- grp_res$M
+        K <- grp_res$K
+        U <- grp_res$U
+        a <- grp_res$a
+        p <- grp_res$p
+        universe_ids <- grp_res$universe_ids
+        foreground_ids <- grp_res$foreground_ids
+        outside <- grp_res$outside
+        if (use_permutation_mode) {
+            verbose_message(paste0(
+                "Testing ", length(sets),
+                " pathways by empirical-group permutation (",
+                nPermutations, " permutations); foreground = ", K,
+                ", universe = ", U, "."
+            ), verbose)
+        } else {
+            verbose_message(paste0(
+                "Testing ", length(sets),
+                " pathways on empirical adduct/isotope groups; foreground = ", K,
+                ", universe = ", U, "."
+            ), verbose)
+        }
+    } else {
+        foreground_ids <- unique(mapping$mapped$Analyte$rampId)
+        links <- as.data.frame(resources$analytehaspathway)
+        links <- unique(links[, c("rampId", "pathwayRampId"), drop = FALSE])
+        pattern <- paste0(
+            "^RAMP_(",
+            paste(.fisher_modalities(analytes), collapse = "|"),
+            ")_"
+        )
+        links <- links[!is.na(links$rampId) & grepl(pattern, links$rampId) &
+            !is.na(links$pathwayRampId) & nzchar(links$pathwayRampId), , drop = FALSE]
+        universe_ids <- if (is.null(universe)) {
+            unique(links$rampId)
+        } else {
+            unique(mapping$mapped$universe$rampId)
+        }
+        if (!length(universe_ids)) stop("The mapped universe is empty.", call. = FALSE)
+        outside <- setdiff(foreground_ids, universe_ids)
+        if (length(outside)) {
+            if (!is.null(universe)) {
+                stop(
+                    "Mapped foreground IDs are outside universe: ",
+                    paste(outside, collapse = ", "),
+                    ". Supply the complete measured background.",
+                    call. = FALSE
+                )
+            }
+            warning(
+                length(outside),
+                " mapped foreground ID(s) without pathway membership excluded from the default universe.",
+                call. = FALSE
+            )
+            foreground_ids <- intersect(foreground_ids, universe_ids)
+        }
+        coverage <- .pathway_coverage(gene_view$pathway_index, universe_ids,
+            foregroundIds = foreground_ids, types = .fisher_modalities(analytes),
+            minSize = minPathSize, maxSize = maxPathSize
+        )
+        sets <- .pathway_sets_from_coverage(coverage)
+        M <- lengths(sets)
+        K <- length(foreground_ids)
+        U <- length(universe_ids)
+        a <- vapply(sets, function(ids) sum(ids %in% foreground_ids), integer(1))
+        verbose_message(paste0(
+            "Testing ", length(sets), " pathways; foreground = ", K,
+            ", universe = ", U, "."
+        ), verbose)
+        p <- .fisher_exact_pvalues(a, M, K, U, alternative)
+    }
     metadata <- as.data.frame(resources$pathway)
     matched <- match(names(sets), metadata$pathwayRampId)
     field <- function(column, fallback = NA_character_) {
@@ -283,6 +516,16 @@ fishersPathwayAnalysis <- function(
         value[missing] <- rep_len(fallback, length(sets))[missing]
         value
     }
+    mz_ret_col <- if (has_mz_input) {
+        rep(as.integer(mapping$mz_counts$universe_retained), length(sets))
+    } else {
+        rep(NA_integer_, length(sets))
+    }
+    mz_excl_col <- if (has_mz_input) {
+        rep(as.integer(mapping$mz_counts$universe_excluded), length(sets))
+    } else {
+        rep(NA_integer_, length(sets))
+    }
     result <- data.frame(
         pathway_name = field("pathwayName", names(sets)),
         pathway_id = field("sourceId", names(sets)),
@@ -290,7 +533,10 @@ fishersPathwayAnalysis <- function(
         p_val = p, fdr = stats::p.adjust(p, method = "BH"), ratio = unname(a / M),
         analytes_in_pathways = unname(a), total_in_pathways = unname(M),
         pathwayRampId = names(sets), foreground_analytes_number = rep(K, length(sets)),
-        background_analytes_number = rep(U, length(sets)), stringsAsFactors = FALSE
+        background_analytes_number = rep(U, length(sets)),
+        mz_peaks_retained = mz_ret_col,
+        mz_peaks_excluded = mz_excl_col,
+        stringsAsFactors = FALSE
     )
     coverage_fields <- c(
         "database_size", "database_raw_size", "measured_size",
@@ -301,12 +547,18 @@ fishersPathwayAnalysis <- function(
         coverage[match(result$pathwayRampId, coverage$pathwayRampId), coverage_fields, drop = FALSE]
     )
     if (pathwayAllInfo) {
+        pathway_members <- if (use_group_mode) {
+            unclass(coverage$database_members[match(names(sets), coverage$pathwayRampId)])
+        } else {
+            NULL
+        }
         result <- cbind(
             result,
             .fisher_pathway_details(
                 sets,
                 foreground_ids,
-                mapping$mapped$Analyte
+                mapping$mapped$Analyte,
+                pathwayMembers = pathway_members
             )
         )
     }
@@ -319,6 +571,15 @@ fishersPathwayAnalysis <- function(
         universe_source = if (is.null(universe)) "database_pathway_members" else "measured",
         universe_ids = universe_ids, foreground_ids = foreground_ids,
         unmapped = mapping$unmapped, excluded_foreground_ids = outside,
+        ambiguity = ambiguity, min_score = minScore,
+        n_permutations = if (use_permutation_mode) as.integer(nPermutations) else NA_integer_,
+        seed = if (use_permutation_mode) as.integer(seed) else NA_integer_,
+        mz_counts = mapping$mz_counts,
+        ambiguous_mzs = mapping$ambiguous_mzs,
+        excluded_ambiguous_mzs = mapping$excluded_ambiguous_mzs,
+        organism = organism,
+        pathway_sources = pathwaySources,
+        reused_object_annotations = will_reuse_annotations,
         n_tested = length(sets), alternative = alternative,
         min_path_size = minPathSize, max_path_size = maxPathSize,
         gene_mapping = if (is.null(gene_view$index)) {
@@ -332,6 +593,56 @@ fishersPathwayAnalysis <- function(
         }
     )
     result
+}
+
+.aggregate_regional_de_by_id <- function(
+    df, idCol, method = c("max_abs", "mean")
+) {
+    method <- match.arg(method)
+    if (!nrow(df)) return(df)
+    keep <- !is.na(df[[idCol]]) & nzchar(as.character(df[[idCol]])) &
+        is.finite(df$avg_log2FC)
+    df <- df[keep, , drop = FALSE]
+    if (!nrow(df)) return(df)
+    ids <- sort(unique(as.character(df[[idCol]])))
+    feat_col <- intersect(c("mz_name", "gene", "feature"), names(df))
+    feat_order <- if (length(feat_col)) {
+        as.character(df[[feat_col[1L]]])
+    } else {
+        as.character(seq_len(nrow(df)))
+    }
+    df <- df[order(
+        as.character(df[[idCol]]),
+        -abs(df$avg_log2FC),
+        feat_order
+    ), , drop = FALSE]
+    grp <- split(
+        seq_len(nrow(df)),
+        factor(as.character(df[[idCol]]), levels = ids)
+    )
+    rep_idx <- vapply(grp, `[[`, integer(1), 1L)
+    agg_fc <- vapply(grp, function(idx) {
+        vals <- df$avg_log2FC[idx]
+        if (length(vals) == 1L) return(vals)
+        if (method == "mean") {
+            return(mean(vals, na.rm = TRUE))
+        }
+        max_mag <- max(abs(vals))
+        ties <- abs(abs(vals) - max_mag) <= 1e-12 * max(1, max_mag)
+        mean(vals[ties])
+    }, numeric(1))
+    out <- df[rep_idx, , drop = FALSE]
+    out$avg_log2FC <- unname(agg_fc)
+    rownames(out) <- NULL
+    out
+}
+
+.scale_regional_fc <- function(x) {
+    if (!length(x)) return(numeric())
+    if (length(x) == 1L) {
+        return(if (x == 0) 0 else sign(x))
+    }
+    as.numeric(scale(x, center = 0))
 }
 
 .expand_pathway_annotation_ids <- function(db3) {
@@ -362,9 +673,10 @@ fishersPathwayAnalysis <- function(
 #' @param ident A character scalar specifying the region column in cell
 #'   metadata.
 #' @param deList A list consisting of differential expression data.frames for
-#'   each input modality. Within each data.frame column names MUST include
-#'   'group' (or 'cluster'), 'feature' (or 'gene'), ('avg_log2FC' or 'logFC')
-#'   and ('p_val_adj' or 'FDR').
+#'   each input modality. Within each data.frame column names must include
+#'   `'group'` (or `'cluster'`), `'feature'` (or `'gene'`), and `'avg_log2FC'`
+#'   (or `'logFC'`). `'p_val_adj'` (or `'FDR'`) is optional unless
+#'   `pvalCutoffMets < 1` or `pvalCutoffGenes < 1`.
 #' @param analyteTypes Vector of character strings defining which analyte types
 #'   to use. Options can be c("genes"), c("metabolites") or both (default =
 #'   c("genes", "metabolites")).
@@ -475,6 +787,15 @@ fishersPathwayAnalysis <- function(
 #' or none. Pathways can still be dominated by the more densely measured
 #'   modality.
 #' @param nPermSimple Preliminary permutations for the ranks interface.
+#' @param metaboliteAmbiguity Policy for m/z features matching multiple
+#'   candidate RaMP compounds in `deList`: `"exclude"` (default) drops
+#'   multi-compound m/z features before ranking so ambiguous peaks do not copy
+#'   identical statistics onto isomers; `"expand"` retains all candidate
+#'   mappings with a warning.
+#' @param duplicateMetabolites Deterministic rule for aggregating multiple
+#'   unambiguous features (for example adducts) mapping to the same `ramp_id`
+#'   within a region in `deList`: `"max_abs"` (default, selecting the largest
+#'   magnitude `avg_log2FC` and averaging exact magnitude ties) or `"mean"`.
 #' @param BPPARAM BiocParallel execution parameters. The default uses one
 #'   worker and shows progress only when `verbose = TRUE`. An explicit
 #'   parameter object controls its own workers and progress display.
@@ -505,16 +826,41 @@ findRegionalPathways <- function(
     organism = "Homo sapiens", pathwayIndex = NULL,
     ranks = NULL, rankScale = c("rms", "none"), nPermSimple = 1000,
     regions = NULL, seed = 1234,
+    metaboliteAmbiguity = c("exclude", "expand"),
+    duplicateMetabolites = c("max_abs", "mean"),
     BPPARAM = BiocParallel::SerialParam(progressbar = verbose)
 ) {
     withr::local_seed(seed)
+    metaboliteAmbiguity <- match.arg(metaboliteAmbiguity)
+    duplicateMetabolites <- match.arg(duplicateMetabolites)
+    geneMapping <- match.arg(geneMapping)
     if (!is.null(ranks)) {
         if (!is.null(deList)) stop("Supply ranks or deList, not both.", call. = FALSE)
+        has_gene_ranks <- is.list(ranks) && ("genes" %in% names(ranks))
+        if ((missing(organism) || is.null(organism)) && is.null(pathwayIndex) &&
+            !missing(object) && !is.null(object)) {
+            det_org <- .inferExperimentOrganism(
+                object,
+                if (has_gene_ranks) stAltExp else smAltExp
+            )
+            if (!is.null(det_org)) {
+                organism <- det_org
+                if (!identical(organism, "Homo sapiens")) {
+                    verbose_message(
+                        paste0("Using organism '", organism, "' from object metadata."),
+                        verbose
+                    )
+                }
+            }
+        }
+        if (is.null(organism)) organism <- "Homo sapiens"
         if (is.null(pathwayIndex)) {
             pathwayIndex <- buildPathwayIndex(
                 database,
-                match.arg(geneMapping), geneReference, geneIndex, geneReferenceVersion,
-                geneReferenceLocalDir, organism, databaseVersion, match.arg(databaseSource), databaseLocalDir
+                geneMapping, geneReference, geneIndex, geneReferenceVersion,
+                geneReferenceLocalDir, organism, databaseVersion,
+                match.arg(databaseSource), databaseLocalDir,
+                skipGenes = !has_gene_ranks
             )
         }
         ranks <- lapply(
@@ -526,6 +872,22 @@ findRegionalPathways <- function(
             maxPathSize, match.arg(rankScale), nPermSimple, regions, BPPARAM
         ))
     }
+    if ((missing(organism) || is.null(organism)) && is.null(pathwayIndex)) {
+        det_org <- .inferExperimentOrganism(
+            object,
+            if ("genes" %in% analyteTypes) stAltExp else smAltExp
+        )
+        if (!is.null(det_org)) {
+            organism <- det_org
+            if (!identical(organism, "Homo sapiens")) {
+                verbose_message(
+                    paste0("Using organism '", organism, "' from object metadata."),
+                    verbose
+                )
+            }
+        }
+    }
+    if (is.null(organism)) organism <- "Homo sapiens"
     pvalCutoffMets <- pvalCutoffMets %||% 1
     pvalCutoffGenes <- pvalCutoffGenes %||% 1
     if (!is.numeric(pvalCutoffMets) || length(pvalCutoffMets) != 1L ||
@@ -554,9 +916,15 @@ findRegionalPathways <- function(
         source = match.arg(databaseSource),
         localDir = databaseLocalDir
     )
+    eff_reg_gene_mapping <- if ("genes" %in% analyteTypes || !is.null(pathwayIndex) ||
+        identical(geneMapping, "hgnc")) {
+        geneMapping
+    } else {
+        "ramp"
+    }
     gene_view <- .pathway_context(
         database_resources, database,
-        if ("genes" %in% analyteTypes || !is.null(pathwayIndex)) geneMapping else "ramp",
+        eff_reg_gene_mapping,
         geneReference, geneIndex, geneReferenceVersion, geneReferenceLocalDir, organism, pathwayIndex
     )
     database_resources <- gene_view$resources
@@ -613,6 +981,35 @@ findRegionalPathways <- function(
         )
         annotation_metadata <- attr(db_3, "annotation_metadata")
         annotation_metadata$pathway_pval_cutoff_mets <- pvalCutoffMets
+        annotation_metadata$metabolite_ambiguity <- metaboliteAmbiguity
+        annotation_metadata$duplicate_metabolites <- duplicateMetabolites
+        if (nrow(db_3)) {
+            if ("score" %in% names(db_3)) {
+                db_3 <- db_3[order(-db_3$score, db_3$mz_name, db_3$ramp_id), , drop = FALSE]
+            }
+            db_3 <- db_3[!duplicated(db_3[, c("mz_name", "ramp_id")]), , drop = FALSE]
+            mz_ramp <- unique(db_3[
+                !is.na(db_3$ramp_id) & grepl("^RAMP_C_", db_3$ramp_id),
+                c("mz_name", "ramp_id"),
+                drop = FALSE
+            ])
+            ramp_counts <- table(mz_ramp$mz_name)
+            ambiguous_mz_names <- names(ramp_counts)[ramp_counts > 1L]
+            if (identical(metaboliteAmbiguity, "exclude")) {
+                if (length(ambiguous_mz_names)) {
+                    db_3 <- db_3[!db_3$mz_name %in% ambiguous_mz_names, , drop = FALSE]
+                }
+                annotation_metadata$excluded_ambiguous_features <- ambiguous_mz_names
+            } else if (length(ambiguous_mz_names)) {
+                warning(
+                    "metaboliteAmbiguity = 'expand' retains ",
+                    length(ambiguous_mz_names),
+                    " ambiguous m/z feature(s) mapping to multiple RaMP compounds, ",
+                    "duplicating their statistics across isomers and creating fgsea ties.",
+                    call. = FALSE
+                )
+            }
+        }
         if (isTRUE(verbose) && length(annotation_metadata$engine)) {
             ramp_label <- annotation_metadata$ramp_version
             if (is.null(ramp_label) || is.na(ramp_label)) ramp_label <- "unknown"
@@ -640,6 +1037,7 @@ findRegionalPathways <- function(
         deList <- deList[analyteTypes]
     }
     source_de <- deList
+    db_3_measured <- db_3
     deList <- stats::setNames(vector("list", length(analyteTypes)), analyteTypes)
     for (i in seq_along(analyteTypes)) {
         verbose_message(
@@ -652,10 +1050,71 @@ findRegionalPathways <- function(
             ),
             verbose = verbose
         )
-        DE <- .standardizeRegionalDE(source_de[[i]], i)
+        de_raw <- source_de[[i]]
+        needs_pval <- (analyteTypes[i] == "metabolites" && pvalCutoffMets < 1) ||
+            (analyteTypes[i] == "genes" && pvalCutoffGenes < 1)
+        if (.isTabular(de_raw) && !needs_pval) {
+            de_df <- .asDataFrameInput(de_raw)
+            if (!any(c("p_val_adj", "FDR") %in% colnames(de_df))) {
+                de_df$p_val_adj <- rep(NA_real_, nrow(de_df))
+                de_raw <- de_df
+            }
+        }
+        DE <- .standardizeRegionalDE(de_raw, i)
+        cutoff_here <- if (analyteTypes[i] == "metabolites") pvalCutoffMets else pvalCutoffGenes
+        if (cutoff_here == 1 && nrow(DE)) {
+            all_de_features <- unique(as.character(DE$gene[!is.na(DE$gene)]))
+            ref_features <- if (analyteTypes[i] == "metabolites") {
+                sm_rn <- unique(as.character(rownames(sm_obj)))
+                sm_ramp <- unique(as.character(
+                    db_3_measured$ramp_id[!is.na(db_3_measured$ramp_id) & nzchar(db_3_measured$ramp_id)]
+                ))
+                if (!length(sm_rn) || (!any(all_de_features %in% sm_rn) &&
+                    any(all_de_features %in% sm_ramp))) {
+                    sm_ramp
+                } else {
+                    sm_rn
+                }
+            } else {
+                st_rn <- unique(as.character(rownames(st_obj)))
+                st_ramp <- .pathway_gene_ids(st_rn, gene_view$pathway_index)
+                if (!length(st_rn) || (!any(tolower(all_de_features) %in% tolower(st_rn)) &&
+                    any(all_de_features %in% st_ramp))) {
+                    st_ramp
+                } else {
+                    tolower(st_rn)
+                }
+            }
+            use_lower_ref <- analyteTypes[i] == "genes" &&
+                length(ref_features) > 0L &&
+                !all(grepl("^RAMP_G_", ref_features))
+            if (length(ref_features)) {
+                de_clusters <- intersect(as.character(cluster), unique(as.character(DE$cluster)))
+                cov_frac <- vapply(de_clusters, function(cl) {
+                    cl_feats <- unique(as.character(
+                        DE$gene[as.character(DE$cluster) == cl & !is.na(DE$gene)]
+                    ))
+                    if (use_lower_ref) cl_feats <- tolower(cl_feats)
+                    sum(cl_feats %in% ref_features) / length(ref_features)
+                }, numeric(1))
+                sparse_clusters <- de_clusters[cov_frac < 0.8]
+                if (length(sparse_clusters)) {
+                    min_pct <- round(100 * min(cov_frac[cov_frac < 0.8]), 1)
+                    warning(
+                        "deList[", i, "] (", analyteTypes[i],
+                        ") covers < 80% of measured features in object (min ",
+                        min_pct, "% in region(s): ",
+                        paste(sparse_clusters, collapse = ", "),
+                        ") while pvalCutoff = 1; pre-filtering differential tables ",
+                        "distorts the fgsea null distribution. Pass complete unfiltered regional DE tables.",
+                        call. = FALSE
+                    )
+                }
+            }
+        }
         if (analyteTypes[i] == "metabolites") {
             DE <- DE %>% dplyr::rename(mz_name = "gene")
-            db_3 <- merge(db_3, DE, by = "mz_name")
+            db_3 <- merge(db_3_measured, DE, by = "mz_name")
             deList[[analyteTypes[i]]] <- db_3
         } else {
             if (!is.null(gene_view$index)) {
@@ -683,17 +1142,23 @@ findRegionalPathways <- function(
             gene_view$pathway_index
         )
     }
-    if ("metabolites" %in% analyteTypes) measured_ids <- unique(c(measured_ids, deList[["metabolites"]]$ramp_id))
+    if ("metabolites" %in% analyteTypes) {
+        measured_met_ids <- db_3_measured$ramp_id[
+            !is.na(db_3_measured$ramp_id) & nzchar(db_3_measured$ramp_id)
+        ]
+        measured_ids <- unique(c(measured_ids, measured_met_ids))
+    }
     coverage_by_cluster <- list()
 
     pb3 <- .progressBar(length(cluster), verbose)
     per_cluster <- lapply(cluster, function(i) {
         i <- as.character(i)
         ranks <- c()
+        sub_db3_all <- NULL
         if ("metabolites" %in% analyteTypes) {
             ## metabolites
             DE_met <- deList[["metabolites"]]
-            sub_db3 <- DE_met[which(as.character(DE_met$cluster) == i), ]
+            sub_db3 <- DE_met[which(as.character(DE_met$cluster) == i), , drop = FALSE]
             if (pvalCutoffMets < 1) {
                 sub_db3 <- sub_db3[
                     !is.na(sub_db3$p_val_adj) & sub_db3$p_val_adj <= pvalCutoffMets,
@@ -701,15 +1166,18 @@ findRegionalPathways <- function(
                     drop = FALSE
                 ]
             }
-            sub_db3 <- sub_db3 %>% dplyr::filter(!duplicated(.data$ramp_id))
-            met_ranks <- scale(sub_db3$avg_log2FC, center = 0)
+            sub_db3_all <- sub_db3
+            sub_db3 <- .aggregate_regional_de_by_id(
+                sub_db3, "ramp_id", method = duplicateMetabolites
+            )
+            met_ranks <- .scale_regional_fc(sub_db3$avg_log2FC)
             names(met_ranks) <- sub_db3$ramp_id
             ranks <- c(ranks, met_ranks)
         }
         if ("genes" %in% names(deList)) {
             ## genes
             DE_rna <- deList[["genes"]]
-            sub_de_gene <- DE_rna[which(as.character(DE_rna$cluster) == i), ]
+            sub_de_gene <- DE_rna[which(as.character(DE_rna$cluster) == i), , drop = FALSE]
             if (pvalCutoffGenes < 1) {
                 sub_de_gene <- sub_de_gene[
                     !is.na(sub_de_gene$p_val_adj) & sub_de_gene$p_val_adj <= pvalCutoffGenes,
@@ -717,8 +1185,10 @@ findRegionalPathways <- function(
                     drop = FALSE
                 ]
             }
-            sub_de_gene <- sub_de_gene %>% dplyr::filter(!duplicated(.data$rampId))
-            ranks_gene_vector <- scale(sub_de_gene$avg_log2FC, center = 0)
+            sub_de_gene <- .aggregate_regional_de_by_id(
+                sub_de_gene, "rampId", method = duplicateMetabolites
+            )
+            ranks_gene_vector <- .scale_regional_fc(sub_de_gene$avg_log2FC)
             names(ranks_gene_vector) <- sub_de_gene$rampId
             # Genes and metabolites
             ranks <- c(ranks, ranks_gene_vector)
@@ -766,7 +1236,7 @@ findRegionalPathways <- function(
         additional_entry <- do.call(rbind, lapply(
             gsea_result$leadingEdge, .regionalLeadingEdge,
             analyteTypes = analyteTypes,
-            metaboliteDe = if ("metabolites" %in% analyteTypes) sub_db3 else NULL,
+            metaboliteDe = if ("metabolites" %in% analyteTypes) sub_db3_all else NULL,
             geneSource = short_source, ranks = ranks,
             geneResults = "genes" %in% names(deList)
         ))
@@ -914,10 +1384,14 @@ runRAMPGeseca <- function(
 ) {
     database <- .pathway_database(database, pathwayIndex)
     if (is.null(pathwayIndex)) {
+        compound_only <- nrow(expression) > 0L && !is.null(rownames(expression)) &&
+            all(grepl("^RAMP_C_", rownames(expression), ignore.case = TRUE))
         pathwayIndex <- buildPathwayIndex(
             database,
             match.arg(geneMapping), geneReference, geneIndex, geneReferenceVersion,
-            geneReferenceLocalDir, organism, databaseVersion, match.arg(databaseSource), databaseLocalDir
+            geneReferenceLocalDir, organism, databaseVersion,
+            match.arg(databaseSource), databaseLocalDir,
+            skipGenes = compound_only
         )
     } else {
         .pathway_context(
@@ -1037,6 +1511,19 @@ createPathwayAssay <- function(
 ) {
     .requireExperiment(object, "SingleCellExperiment")
     geneMapping <- match.arg(geneMapping)
+    if ((missing(organism) || is.null(organism)) && is.null(pathwayIndex)) {
+        det_org <- .inferExperimentOrganism(object, altExp)
+        if (!is.null(det_org)) {
+            organism <- det_org
+            if (!identical(organism, "Homo sapiens")) {
+                verbose_message(
+                    paste0("Using organism '", organism, "' from object metadata."),
+                    verbose
+                )
+            }
+        }
+    }
+    if (is.null(organism)) organism <- "Homo sapiens"
     database <- .pathway_database(database, pathwayIndex)
     if (identical(analyteType, "genes")) {
         needed <- "source_df"
@@ -1072,11 +1559,49 @@ createPathwayAssay <- function(
         )
         ids <- rownames(mapped$expression)
         node <- if (is.null(view$index)) NULL else view$index$nodes[match(ids, view$index$nodes$rampId), ]
+        gene_names <- rep(NA_character_, length(ids))
+        if (!is.null(node)) {
+            gene_names <- as.character(node$symbol)
+        }
+        if (!is.null(resources$source_df) && "commonName" %in% names(resources$source_df)) {
+            need_src <- is.na(gene_names) | !nzchar(trimws(gene_names))
+            if (any(need_src)) {
+                src_g <- resources$source_df[
+                    resources$source_df$rampId %in% ids[need_src] &
+                        !is.na(resources$source_df$commonName) &
+                        nzchar(trimws(resources$source_df$commonName)), ,
+                    drop = FALSE
+                ]
+                if (nrow(src_g)) {
+                    by_id <- split(as.character(src_g$commonName), src_g$rampId)
+                    gene_names[need_src] <- vapply(ids[need_src], function(gid) {
+                        vals <- by_id[[gid]]
+                        if (!length(vals)) NA_character_ else names(sort(table(vals), decreasing = TRUE))[[1L]]
+                    }, character(1))
+                }
+            }
+        }
+        need_orig <- is.na(gene_names) | !nzchar(trimws(gene_names))
+        if (any(need_orig)) {
+            orig_first <- vapply(
+                mapped$original_features[need_orig],
+                function(v) if (length(v)) as.character(v[[1L]]) else NA_character_,
+                character(1)
+            )
+            not_ramp <- !is.na(orig_first) & !grepl("^RAMP_G_", orig_first, ignore.case = TRUE)
+            gene_names[need_orig][not_ramp] <- sub("^[a-z_]+:", "", orig_first[not_ramp], ignore.case = TRUE)
+        }
         rd <- S4Vectors::DataFrame(rampId = ids, row.names = ids)
         if (!is.null(node)) {
             rd$gene_id <- node$gene_id
-            rd$commonName <- node$symbol
         }
+        rd$common_name <- gene_names
+        rd$commonName <- gene_names
+        rd$display_label <- ifelse(
+            !is.na(gene_names) & nzchar(trimws(gene_names)),
+            gene_names,
+            ids
+        )
         rd$original_features <- unname(mapped$original_features)
         target <- SingleCellExperiment::SingleCellExperiment(
             assays = stats::setNames(list(mapped$expression), assayName), rowData = rd
@@ -1137,8 +1662,57 @@ createPathwayAssay <- function(
         lapply(identifiers, function(id) pairs$mz_name[pairs$ramp_id == id]),
         identifiers
     )
+    met_names <- rep(NA_character_, length(identifiers))
+    if (!is.null(chem_props) &&
+        all(c("ramp_id", "chem_source_id", "common_name") %in% names(chem_props))) {
+        pref_chem <- .preferred_chemical_metadata(chem_props, identifiers)
+        if (nrow(pref_chem)) {
+            met_names <- as.character(pref_chem$common_name[match(identifiers, pref_chem$ramp_id)])
+        }
+    } else if (!is.null(chem_props) && all(c("ramp_id", "common_name") %in% names(chem_props))) {
+        met_names <- as.character(chem_props$common_name[match(identifiers, chem_props$ramp_id)])
+    }
+    if (!is.null(source_df) && "commonName" %in% names(source_df)) {
+        need_src <- is.na(met_names) | !nzchar(trimws(met_names))
+        if (any(need_src)) {
+            src_c <- source_df[
+                source_df$rampId %in% identifiers[need_src] &
+                    !is.na(source_df$commonName) &
+                    nzchar(trimws(source_df$commonName)), ,
+                drop = FALSE
+            ]
+            if (nrow(src_c)) {
+                by_cid <- split(as.character(src_c$commonName), src_c$rampId)
+                met_names[need_src] <- vapply(identifiers[need_src], function(cid) {
+                    vals <- by_cid[[cid]]
+                    if (!length(vals)) NA_character_ else names(sort(table(vals), decreasing = TRUE))[[1L]]
+                }, character(1))
+            }
+        }
+    }
+    if ("metabolite_names" %in% names(annotations)) {
+        need_ann <- is.na(met_names) | !nzchar(trimws(met_names))
+        if (any(need_ann)) {
+            ann_c <- annotations[
+                annotations$ramp_id %in% identifiers[need_ann] &
+                    !is.na(annotations$metabolite_names) &
+                    nzchar(trimws(annotations$metabolite_names)), ,
+                drop = FALSE
+            ]
+            if (nrow(ann_c)) {
+                first_ann <- sub("\\s*;.*$", "", trimws(as.character(ann_c$metabolite_names)))
+                met_names[need_ann] <- first_ann[match(identifiers[need_ann], ann_c$ramp_id)]
+            }
+        }
+    }
     pathwayMetadata <- S4Vectors::DataFrame(
         rampId = identifiers,
+        common_name = met_names,
+        display_label = ifelse(
+            !is.na(met_names) & nzchar(trimws(met_names)),
+            met_names,
+            identifiers
+        ),
         mz_name = vapply(
             original_features,
             paste,
@@ -1156,7 +1730,11 @@ createPathwayAssay <- function(
         candidate_conflicts = conflicts, aggregation = "Mean of measured features per explicit RaMP compound",
         original_features = original_features, weights = weights,
         annotation = attr(annotations, "annotation_metadata"),
-        provenance = if (is.null(pathwayIndex)) list(database_version = databaseVersion) else pathwayIndex$provenance
+        provenance = if (is.null(pathwayIndex)) {
+            list(database_version = databaseVersion, organism = organism)
+        } else {
+            pathwayIndex$provenance
+        }
     )
     SingleCellExperiment::altExp(object, outputExperiment) <- pathwayExperiment
     object
@@ -1181,9 +1759,9 @@ createPathwayAssay <- function(
 #' @param altExp Primary (`NULL` or `"main"`) or alternative experiment to score
 #'   (default = `NULL` for the primary experiment).
 #'   See [experimentAccess] for the experiment/matrix distinction.
-#' @param assayName Expression assay. If omitted for a Bioconductor container,
-#'   prefers logcounts, normcounts, then counts in the selected experiment.
-#'   See [experimentAccess] for the experiment/matrix distinction.
+#' @param assayName Expression assay name within the selected experiment
+#'   (default = `"logcounts"`). Raises an error if the requested assay is
+#'   absent; see [experimentAccess] for the experiment/matrix distinction.
 #' @param outputExperiment Name for the pathway-level `altExp()` (default =
 #'   `"pathway"`).
 #'   Scores are stored in that experiment's `pathwayScores` expression assay.
@@ -1228,12 +1806,14 @@ createPathwayObject <- function(
     duplicateGenes = c("error", "mean", "sum"), minPathSize = 1, maxPathSize = Inf
 ) {
     .requireExperiment(object, "SingleCellExperiment")
-    if (missing(assayName)) assayName <- .integrationAssay(.experimentForAssay(object, altExp))
+    infer_org <- missing(organism) || is.null(organism)
+    if (is.null(organism)) organism <- "Homo sapiens"
     context <- .pathway_score_context(
         object, altExp, assayName, database, pathwayIndex,
         match.arg(geneMapping), geneReference, geneIndex, geneReferenceVersion,
         geneReferenceLocalDir, organism, databaseVersion, match.arg(databaseSource),
-        databaseLocalDir, match.arg(duplicateGenes), minPathSize, maxPathSize
+        databaseLocalDir, match.arg(duplicateGenes), minPathSize, maxPathSize,
+        inferOrganism = infer_org
     )
     coverage <- context$coverage
     keep <- coverage$eligible | (!removeNans & coverage$used_size == 0)

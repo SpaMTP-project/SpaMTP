@@ -100,6 +100,7 @@ selected <- x[, x$region == "A"]
 colnames(SingleCellExperiment::altExp(selected, "transcriptome"))
 }
 \seealso{
-\code{\link[=asSpatialExperiment]{asSpatialExperiment()}}, \code{\link[=addTranscriptome]{addTranscriptome()}}, \code{\link[=normalizeSMData]{normalizeSMData()}},
-\code{\link[=scaleSMData]{scaleSMData()}}, \code{\link[=runMetabolicPCA]{runMetabolicPCA()}}
+\link{SpaMTP-package}, \link{argumentNaming}, \code{\link[=asSpatialExperiment]{asSpatialExperiment()}},
+\code{\link[=addTranscriptome]{addTranscriptome()}}, \code{\link[=normalizeSMData]{normalizeSMData()}}, \code{\link[=scaleSMData]{scaleSMData()}},
+\code{\link[=runMetabolicPCA]{runMetabolicPCA()}}
 }

@@ -11,7 +11,8 @@ plotSpatialLabels(
   colours = NULL,
   pointSize = 1,
   alpha = 1,
-  legendTitle = colourBy
+  legendTitle = colourBy,
+  ...
 )
 }
 \arguments{
@@ -29,6 +30,10 @@ order. NULL uses \code{grDevices::hcl.colors(n, "Dark 3")}.}
 \item{alpha}{Point opacity.}
 
 \item{legendTitle}{Title of the colour legend (default \code{colourBy}).}
+
+\item{...}{Optional plotting aliases (\code{cols} for \code{colours}, \code{size} for
+\code{pointSize}). Unused or retired arguments raise an error with a rename
+hint; see \link{argumentNaming}.}
 }
 \value{
 A \code{ggplot}.
@@ -49,4 +54,8 @@ spe <- SpatialExperiment::SpatialExperiment(
     spatialCoords = cbind(x = rep(1:3, 2), y = rep(1:2, each = 3))
 )
 plotSpatialLabels(spe, "region", shapeBy = "side", pointSize = 3)
+}
+\seealso{
+\code{\link[=plotSpatialFeature]{plotSpatialFeature()}}, \code{\link[=imageMZPlot]{imageMZPlot()}}, \code{\link[=spatialMZPlot]{spatialMZPlot()}},
+\code{\link[=getKmeanClusters]{getKmeanClusters()}}
 }

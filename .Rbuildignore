@@ -1,6 +1,10 @@
 ^LICENSE\.md$
 ^\.git
-^data-raw$
+^data-raw($|/)
+^\.local($|/)
+^tests/testthat/_problems($|/)
+^tests/testthat/_snaps($|/)
+\.lock$
 ^\.Rproj\.user($|/)
 ^.*\.Rproj$
 (^|/)\.Rhistory$

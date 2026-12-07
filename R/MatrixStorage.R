@@ -83,3 +83,107 @@
     }
     all(x >= 0, na.rm = TRUE)
 }
+
+# Classify an assay's measurement scale ("linear", "log", "scaled", or "unknown")
+# by combining standardized name patterns with a bounded empirical value check
+# that never densifies full sparse or DelayedArray matrices.
+.classifyAssayScale <- function(x = NULL, assayName = NULL) {
+    name_scale <- "unknown"
+    label <- if (is.character(assayName) && length(assayName) == 1L && !is.na(assayName)) {
+        trimws(assayName)
+    } else {
+        ""
+    }
+    if (nzchar(label)) {
+        nm <- tolower(label)
+        if (grepl("(^|[._-])(scaled|scale\\.data|zscore|z_score)($|[._-])", nm)) {
+            name_scale <- "scaled"
+        } else if (grepl("^log", nm) ||
+            grepl("(^|[._-])(log|log2|log10|log1p|ln|logcounts|lognorm|vst|rlog|clr)([0-9]*($|[._-]))?", nm)) {
+            name_scale <- "log"
+        } else if (identical(nm, "data")) {
+            name_scale <- "data_slot"
+        } else if (grepl("(^|[._-])(counts|normcounts|count|intensity|intensities|area|areas|height|heights|raw|linear|tic|cpm|tpm|fpkm|rpkm)($|[._-])", nm)) {
+            name_scale <- "linear"
+        }
+    }
+    if (is.null(x) || !length(x) || !nrow(x) || !ncol(x)) {
+        return(if (identical(name_scale, "data_slot")) "log" else name_scale)
+    }
+    r_idx <- unique(as.integer(round(seq.int(1L, nrow(x), length.out = min(nrow(x), 128L)))))
+    c_idx <- unique(as.integer(round(seq.int(1L, ncol(x), length.out = min(ncol(x), 256L)))))
+    vals <- as.numeric(base::as.matrix(x[r_idx, c_idx, drop = FALSE]))
+    vals <- vals[is.finite(vals)]
+    if (!length(vals)) {
+        return(if (identical(name_scale, "data_slot")) "log" else name_scale)
+    }
+    min_v <- min(vals)
+    max_v <- max(vals)
+    nz <- vals[vals != 0]
+    frac_nonint <- if (length(nz)) {
+        mean(abs(nz - round(nz)) >= 1e-8)
+    } else {
+        0
+    }
+    med_all <- stats::median(vals)
+    med_nz <- if (length(nz)) stats::median(nz) else 0
+
+    if (min_v < -1e-8) {
+        if (identical(name_scale, "linear")) {
+            warning(
+                "Assay `", label,
+                "` has a linear intensity name but contains negative values (min = ",
+                signif(min_v, 4), "); treating scale as 'scaled'.",
+                call. = FALSE
+            )
+            return("scaled")
+        }
+        return(if (identical(name_scale, "log")) "log" else "scaled")
+    }
+    if (identical(name_scale, "scaled")) {
+        return("scaled")
+    }
+    if (identical(name_scale, "linear")) {
+        if (length(nz) >= 8L && frac_nonint > 0.2 && max_v > 1.5 && max_v <= 30 &&
+            med_nz > 0 && (max_v / med_nz) <= 8) {
+            warning(
+                "Assay `", label,
+                "` has a linear intensity name but values appear log-compressed (continuous in [0, ",
+                signif(max_v, 4), "]); treating scale as 'log'.",
+                call. = FALSE
+            )
+            return("log")
+        }
+        return("linear")
+    }
+    if (identical(name_scale, "log")) {
+        if (max_v > 100) {
+            warning(
+                "Assay `", label,
+                "` has a log-scale name but contains values up to ",
+                signif(max_v, 4), " (> 100); treating scale as 'linear'.",
+                call. = FALSE
+            )
+            return("linear")
+        }
+        return("log")
+    }
+
+    # Unknown or ambiguous assay names (e.g. "norm", "normalised", "SCT", "exprs", "data")
+    if (max_v > 50) {
+        return("linear")
+    }
+    if (length(nz) >= 2L && frac_nonint == 0 && max_v >= 2) {
+        return("linear")
+    }
+    if (frac_nonint > 0 && max_v > 1.5 && max_v <= 35) {
+        return("log")
+    }
+    if (max_v > 0 && max_v <= 1.5 && med_all <= 0.05) {
+        return("linear")
+    }
+    if (identical(name_scale, "data_slot")) {
+        return("log")
+    }
+    "unknown"
+}

@@ -67,3 +67,7 @@ sce <- normalizeSMData(sce, "LogNormalize", verbose = FALSE)
 sce <- scaleSMData(sce)
 SummarizedExperiment::assay(sce, "scaled")
 }
+\seealso{
+\code{\link[=normalizeSMData]{normalizeSMData()}}, \code{\link[=tmmNormalize]{tmmNormalize()}}, \code{\link[=runMetabolicPCA]{runMetabolicPCA()}},
+\code{\link[=createMergedModalityAssay]{createMergedModalityAssay()}}, \link{experimentAccess}
+}

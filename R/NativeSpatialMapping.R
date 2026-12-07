@@ -149,8 +149,10 @@
 #'   spatial coordinate units; alternatively supply `stPolygons`.
 #' @param stPolygons An `sf` polygon object with a `cell` column matching
 #'   `stData`.
-#' @param dropUnmapped Remove targets without matching MSI pixels. FALSE keeps
-#'   zero-filled intensities and marks these pixels with mapped = FALSE.
+#' @param dropUnmapped Remove targets without matching MSI pixels (default =
+#'   `TRUE`). Setting `FALSE` retains all target pixels, marks unmatched targets
+#'   with `mapped = FALSE`, and fills their mapped MSI assay columns with `NA`
+#'   rather than zero.
 #' @return A SpatialExperiment with MSI assays on the target coordinates, target
 #' transcriptomes in altExp, target images and metadata, and mapping provenance.
 #' @export
@@ -167,12 +169,15 @@ mapSpatialOmics <- function(
     smPixelWidth = NULL, overlapThreshold = 0.2, annotations = TRUE,
     addMetadata = TRUE, mergeUniqueMetadata = TRUE, mapData = FALSE,
     newStAltExp = "transcriptome", newSmName = NULL, verbose = FALSE,
-    stRadius = NULL, stPolygons = NULL, dropUnmapped = FALSE
+    stRadius = NULL, stPolygons = NULL, dropUnmapped = TRUE
 ) {
     smData <- .nativeSpatialObject(smData)
     stData <- .nativeSpatialObject(stData)
     source <- .nativeCoordinates(smData)
     target <- .nativeCoordinates(stData)
+    if (!is.logical(dropUnmapped) || length(dropUnmapped) != 1L || is.na(dropUnmapped)) {
+        stop("dropUnmapped must be TRUE or FALSE.", call. = FALSE)
+    }
     if (length(overlapThreshold) != 1L || !is.finite(overlapThreshold) ||
         overlapThreshold < 0 || overlapThreshold > 1) {
         stop("overlapThreshold must be between zero and one.", call. = FALSE)
@@ -189,8 +194,13 @@ mapSpatialOmics <- function(
             call. = FALSE
         )
     }
+    mapped_flags <- lengths(mapping$matches) > 0L
     assays <- stats::setNames(lapply(selected, function(name) {
-        SummarizedExperiment::assay(experiment, name) %*% mapping$weights
+        mat <- SummarizedExperiment::assay(experiment, name) %*% mapping$weights
+        if (!isTRUE(dropUnmapped) && any(!mapped_flags)) {
+            mat[, !mapped_flags] <- NA_real_
+        }
+        mat
     }), selected)
     featureData <- SummarizedExperiment::rowData(experiment)
     if (!annotations) {
@@ -205,7 +215,7 @@ mapSpatialOmics <- function(
         function(index) source$cell[index]
     ))
     metadata$n_source_pixels <- lengths(mapping$matches)
-    metadata$mapped <- lengths(mapping$matches) > 0L
+    metadata$mapped <- mapped_flags
     if (addMetadata) {
         sourceMetadata <- SummarizedExperiment::colData(smData)
         for (name in colnames(sourceMetadata)) {
@@ -243,10 +253,10 @@ mapSpatialOmics <- function(
         S4Vectors::metadata(output)$mz_annotation <- NULL
         S4Vectors::metadata(output)$db_3 <- NULL
     }
-    if (dropUnmapped) output <- output[, output$mapped, drop = FALSE]
     verbose_message(paste(
-        "Mapped", sum(output$mapped), "of", ncol(output),
+        "Mapped", sum(mapped_flags), "of", length(mapped_flags),
         "target pixels."
     ), verbose = verbose)
+    if (isTRUE(dropUnmapped)) output <- output[, output$mapped, drop = FALSE]
     output
 }

@@ -67,8 +67,9 @@
 #' contract.
 #'
 #' @name experimentAccess
-#' @seealso [asSpatialExperiment()], [addTranscriptome()], [normalizeSMData()],
-#'   [scaleSMData()], [runMetabolicPCA()]
+#' @seealso [SpaMTP-package], [argumentNaming], [asSpatialExperiment()],
+#'   [addTranscriptome()], [normalizeSMData()], [scaleSMData()],
+#'   [runMetabolicPCA()]
 #' @examples
 #' x <- SpatialExperiment::SpatialExperiment(
 #'     assays = list(counts = rbind(a = 1:4, b = 4:1)),

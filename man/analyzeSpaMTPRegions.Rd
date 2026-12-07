@@ -27,7 +27,7 @@ max_features (50), neighbors (4), lambda (0.5). These additional bounded
 screens default FALSE; the workflow structure module runs full-observation
 Graph PCA separately and uses it in the comparative analysis.}
 
-\item{markers}{Compute native scran marker scores through findAllDEMs.}
+\item{markers}{Compute native \code{scrapper} marker scores through findAllDEMs.}
 
 \item{spatialBlocks}{Number of coordinate-only blocks per sample for marker
 sensitivity; zero disables block omission. These are not biological
@@ -53,19 +53,18 @@ labels are excluded and counted in the audit. No P values are inferred from
 pixels or random pools. Moran's I statistics are exploratory and use BH
 within the selected feature family per modality and sample; this screening
 is not a genome-wide or biological-replicate test. Marker reference means
-equally weight other eligible regions, following scran pairwise summaries.
+equally weight other eligible regions, following \code{scrapper} pairwise summaries.
 }
 \examples{
 data(spamtp_example)
-spe <- spamtp_example$experiment
+spe <- spamtp_example$experiment[1:4, c(1:6, 13:18)]
 fit <- runSpaMTPWorkflow(spe,
     modalities = list(
-        main = list(type = "metabolomics", layer = "logcounts"),
-        transcriptome = list(type = "transcriptomics", layer = "logcounts")
+        main = list(type = "metabolomics", layer = "logcounts")
     ),
-    npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
+    npcs = 2, maxFeatures = 4, associationFeatures = 0, clusters = NULL,
     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 )
 fit <- analyzeSpaMTPRegions(fit, regions = "region", spatialBlocks = 0)
-fit$region_analysis$summary
+fit$region_analysis$modalities$main$groups
 }

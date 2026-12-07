@@ -76,3 +76,7 @@ if (requireNamespace("plotly", quietly = TRUE)) {
     )
 }
 }
+\seealso{
+\code{\link[=plotSpatialFeature]{plotSpatialFeature()}}, \code{\link[=spatialMZPlot]{spatialMZPlot()}},
+\code{\link[=interactiveSpatialPlot]{interactiveSpatialPlot()}}
+}

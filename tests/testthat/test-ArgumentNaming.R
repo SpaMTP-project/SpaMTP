@@ -158,8 +158,12 @@ test_that("functions and S4 methods reject misspelt or legacy arguments in ...",
         "sampleId"
     )
     expect_error(
-        addSMImage(img_file, spe, interactive = FALSE, scale_factor = 2),
+        addSMImage(img_file, spe, launch = FALSE, scale_factor = 2),
         "scaleFactor"
+    )
+    expect_error(
+        addSMImage(img_file, spe, interactive = FALSE),
+        "launch"
     )
 
     precomputed <- multiOmicIntegration(
@@ -182,4 +186,68 @@ test_that("functions and S4 methods reject misspelt or legacy arguments in ...",
         normalizeSMData(spe, assay = "transcriptome"),
         "altExp"
     )
+    expect_error(
+        normalizeSMData(spe, normalizationtype = "LogNormalize"),
+        "normalizationType"
+    )
+    expect_error(
+        tmmNormalize(spe, idents = "region", refIdent = "left"),
+        "ident"
+    )
+    expect_error(
+        mzBoxPlot(spe, ident = "region"),
+        "groupBy"
+    )
+    expect_error(
+        plotSpatialLabels(spe, ident = "region"),
+        "colourBy"
+    )
+    expect_error(
+        findSpatiallyVariableMetabolites(spe, max_spots = 100, verbose = FALSE),
+        "maxSpots"
+    )
+})
+
+test_that("argument-renames.csv references only existing functions and formal parameters", {
+    path <- system.file("extdata", "argument-renames.csv", package = "SpaMTP")
+    expect_true(nzchar(path) && file.exists(path))
+    renames <- utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
+    expect_gt(nrow(renames), 0L)
+    expect_identical(names(renames), c("function", "previous", "current"))
+    expect_true(all(nzchar(renames[["function"]]) & nzchar(renames$previous) & nzchar(renames$current)))
+    expect_true(all(renames$previous != renames$current))
+
+    ns <- asNamespace("SpaMTP")
+    fn_names <- unique(renames[["function"]])
+    missing_fns <- fn_names[!vapply(fn_names, exists, logical(1), envir = ns, inherits = FALSE)]
+    expect_identical(missing_fns, character(0))
+
+    method_formals <- function(fn_obj) {
+        if (!methods::is(fn_obj, "standardGeneric")) {
+            return(names(formals(fn_obj)))
+        }
+        meths <- methods::findMethods(fn_obj)
+        unique(c(names(formals(fn_obj)), unlist(lapply(meths, function(m) {
+            b <- body(m)
+            if (is.call(b) && length(b) >= 2L && is.call(b[[2L]]) &&
+                identical(b[[2L]][[1L]], as.name("<-")) &&
+                identical(b[[2L]][[2L]], as.name(".local"))) {
+                names(formals(eval(b[[2L]][[3L]])))
+            } else {
+                names(formals(m))
+            }
+        }))))
+    }
+
+    stale <- character()
+    for (fn_name in fn_names) {
+        fn_obj <- get(fn_name, envir = ns, inherits = FALSE)
+        fms <- method_formals(fn_obj)
+        cur_args <- unique(renames$current[renames[["function"]] == fn_name])
+        bad <- setdiff(cur_args, fms)
+        if (length(bad)) {
+            stale <- c(stale, paste0(fn_name, ": ", paste(bad, collapse = ", ")))
+        }
+    }
+    expect_identical(stale, character(0))
 })

@@ -14,7 +14,8 @@ buildMZAnnotationIndex(
   inferStructure = c("auto", "never", "always"),
   structureBackend = c("auto", "native"),
   BPPARAM = BiocParallel::SerialParam(),
-  minStructureScore = 0.05
+  minStructureScore = 0.05,
+  includeComplex = NULL
 )
 }
 \arguments{
@@ -50,6 +51,13 @@ and \code{"always"} do not fetch a precomputed structure table.}
 
 \item{minStructureScore}{Minimum rule-specific structural prior retained
 before m/z indexing. Set to zero to rank without structure-based pruning.}
+
+\item{includeComplex}{Optional logical controlling whether complex rules
+(multiply charged ions, multimers, metal-exchange ions, ammonium adducts,
+and ESI solvent clusters) are included when \code{rules} is \code{NULL}. When \code{NULL}
+(default), named MALDI matrices use \code{FALSE} (singly charged MALDI-plausible
+preset unless explicit \code{adducts} are named) and general non-matrix mode uses
+\code{TRUE}.}
 }
 \value{
 An object of class \code{spamtp_mz_index}.

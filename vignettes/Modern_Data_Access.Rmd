@@ -129,25 +129,25 @@ The feature-level accessor `rowData(spe)$mz` stores one measured m/z per row.
 
 ## Normalized expression
 
-Raw MSI intensities vary across pixels for technical reasons—including local
-laser fluence, matrix crystal thickness and ionization efficiency—and exhibit
-right-skewed, multiplicative variance across orders of magnitude.
-`normalizeSMData(..., "LogNormalize")` addresses both effects by dividing each
-location's intensities by its total intensity (scaling to 10,000) and applying
-`log2(1 + 10000 * intensity / total_intensity)`. This assumes that pixel-to-pixel
-total-signal differences reflect technical variation rather than global
-biological shifts in total ionizable mass (an assumption that can break down on
-small targeted panels, as illustrated in the
-[introductory guide](SpaMTP_Bioconductor.html#panel-composition-sensitivity)),
-and places downstream fold differences on an approximately variance-stabilized
-log2 scale. `metadata(spe)$spamtp_normalization` records the method, source
-assay and scale factor automatically.
+MSI intensities can vary substantially between pixels due to differences in
+laser fluence, matrix deposition and ionization efficiency.
+`normalizeSMData(..., "LogNormalize")` divides each pixel's intensities by its
+total signal, scales the result to 10,000 and applies a `log2(1 + x)`
+transformation.
 
-Because 75.4% of entries in this mouse-brain MSI panel are nonzero, both
-`counts(spe)` and `logcounts(spe)` are stored as ordinary dense `matrix`
-objects rather than wasteful sparse matrices, while the much sparser paired
-Visium RNA assay (`5.5%` nonzero) remains a `dgCMatrix`. Use `class()` to
-inspect each assay's storage type.
+This normalization assumes that differences in total signal are primarily
+technical. It may be inappropriate when total ion abundance varies biologically
+between pixels, particularly in small targeted panels.
+`metadata(spe)$spamtp_normalization` records the method, source assay and scale
+factor.
+
+Because `r sprintf("%.1f%%", 100 * mean(counts(spe) != 0))` of entries in this
+mouse-brain MSI panel are nonzero, both `counts(spe)` and `logcounts(spe)` are
+stored as ordinary dense `matrix` objects rather than wasteful sparse matrices,
+while the much sparser paired Visium RNA assay
+(`r sprintf("%.1f%%", 100 * mean(counts(altExp(spe, "transcriptome")) != 0))`
+nonzero) remains a `dgCMatrix`. Use `class()` to inspect each assay's storage
+type.
 
 ```{r normalize}
 spe <- normalizeSMData(spe, "LogNormalize", verbose = FALSE)
@@ -156,14 +156,20 @@ class(logcounts(spe))
 metadata(spe)$spamtp_normalization
 ```
 
-The figure below displays the mass nearest m/z 400.14659,
-a focal feature in the original mouse-brain tutorial, with `plotExpression()`
-from [scater](https://bioconductor.org/packages/scater). `findNearestMZ()`
-returns its feature ID.
+The figure below displays the measured ion nearest m/z 400.14659 across striatal
+compartments alongside its 6-OHDA lesion-side separation using
+`plotExpression()` from [scater](https://bioconductor.org/packages/scater).
+`findNearestMZ()` returns its feature ID.
 
-```{r expression-access, fig.width=7, fig.height=4.5, out.width="760px", fig.cap="A measured mouse-brain mass feature across archived anatomical regions. Each point is one paired location; colour marks the archived lesion side. Boxes pool both sides within each region and show the median and interquartile range; whiskers extend to 1.5 times that range. The displayed mass is the measured feature nearest m/z 400.14659 from the original mouse-brain tutorial."}
+```{r expression-access, fig.width=7, fig.height=4.5, out.width="760px", fig.cap="Measured ion nearest m/z 400.14659 across striatal anatomical regions. Each point is one paired location; colour marks the intact versus 6-OHDA-lesioned side. Boxes pool both sides within each region and show the median and interquartile range; whiskers extend to 1.5 times that range."}
 feature <- findNearestMZ(spe, 400.14659)
 feature
+region_medians <- tapply(as.numeric(logcounts(spe)[feature, ]), spe$RegionLoupe, median)
+cp_side_medians <- tapply(
+    as.numeric(logcounts(spe)[feature, spe$RegionLoupe == "CP"]),
+    spe$lesion[spe$RegionLoupe == "CP"],
+    median
+)
 plotExpression(spe,
     features = feature, x = "RegionLoupe",
     colour_by = "lesion", exprs_values = "logcounts",
@@ -171,22 +177,28 @@ plotExpression(spe,
 )
 ```
 
-CP dominates this archived selection; sparse regions remain visible as
-individual points. The region labels connect the expression profile to anatomy.
-The [complete workflow](End_to_End_Workflow.html) compares lesion sides within
-the CP region and illustrates regional marker scoring and spatial sensitivity.
+Pooled across both hemispheres, regional medians show only a modest difference
+across the major striatal compartments (CP:
+`r sprintf("%.2f", region_medians[["CP"]])`, ACB:
+`r sprintf("%.2f", region_medians[["ACB"]])`, OT:
+`r sprintf("%.2f", region_medians[["OT"]])`), whereas within CP (`r sum(spe$RegionLoupe == "CP")`
+of `r format(ncol(spe), big.mark = ",")` locations) the lesioned hemisphere
+median (`r sprintf("%.2f", cp_side_medians[["lesioned"]])`) exceeds the intact
+hemisphere (`r sprintf("%.2f", cp_side_medians[["intact"]])`). Sparse regions
+remain visible as individual points. The [complete workflow](End_to_End_Workflow.html)
+compares lesion sides within CP and illustrates regional marker scoring and
+spatial sensitivity.
 
 ## Scale each feature {#scaling-and-memory-use}
 
-Different metabolite and lipid classes differ by orders of magnitude in MALDI
-ionization efficiency, so unscaled PCA or equal-weight multi-omic integration
-can be dominated by a few high-intensity ions. `scaleSMData()` centres each
-feature to zero mean and scales it to unit variance (`(x - mean) / sd`), placing
-features on a comparable scale at the cost of treating all retained features as
-equally informative (which can amplify noise in low-variance peaks). Because
-centring destroys sparsity, `scaleSMData()` computes row statistics via block
-processing and stores the `scaled` assay as a lazily evaluated `DelayedMatrix`
-rather than materialising a full dense matrix in memory.
+`scaleSMData()` centres and scales each feature to zero mean and unit variance.
+This prevents high-intensity features from dominating PCA, but may amplify
+noise in low-variance features. Use this transformation when features need to
+contribute on a comparable scale.
+
+Because centring destroys sparsity, `scaleSMData()` computes row statistics via
+block processing and stores the `scaled` assay as a lazily evaluated
+`DelayedMatrix` rather than materialising a full dense matrix in memory.
 
 ```{r delayed-scaling}
 scaled <- scaleSMData(spe)
@@ -209,8 +221,6 @@ axis names before combining data from another coordinate system.
 spatialCoordsNames(spe)
 apply(spatialCoords(spe), 2, range)
 ```
-
-The output shows the axis names and the range of each axis.
 
 ## Image storage and registration
 
@@ -239,9 +249,10 @@ imgRaster(image_example,
 
 `altExp(spe, "transcriptome")` contains the measured RNA at the same locations
 as MSI, with its own feature rows. Column subsetting keeps RNA and coordinates
-aligned; row subsetting selects features in the main MSI experiment. Selecting
-the ACB locations keeps the 2,075 MSI features and all RNA features at those
-locations.
+aligned; row subsetting selects features in the main MSI experiment. Selecting the `r sum(spe$RegionLoupe == "ACB")` ACB locations keeps all
+`r format(nrow(spe), big.mark = ",")` MSI features and
+`r format(nrow(altExp(spe, "transcriptome")), big.mark = ",")` RNA features at
+those locations.
 
 ```{r paired-access}
 altExpNames(spe)
@@ -259,11 +270,10 @@ names, each representing a verified spatial match.
 
 ## Automatic analysis provenance
 
-Resource loading, normalization and scaling record provenance automatically in
-`metadata()` without manual bookkeeping: `metadata(spe)$SpaMTPData` retains the
-dataset release and checksum, `metadata(spe)$spamtp_normalization` records the
-normalization method and scale factor, and `metadata(scaled)$spamtp_scaling`
-records the scaling inputs and storage mode.
+`SpaMTP` records resource and preprocessing information in the experiment
+metadata. The following examples show the provenance fields created during data
+loading (`SpaMTPData`), normalization (`spamtp_normalization`) and scaling
+(`spamtp_scaling`).
 
 ```{r provenance-access}
 names(metadata(spe))
@@ -274,6 +284,57 @@ metadata(scaled)$spamtp_scaling[c("input_assay", "output_assay", "delayed")]
 
 The [annotation pipeline](Metabolite_Annotation_Pipeline.html) adds candidate
 identities to `rowData()` and records annotation provenance in `metadata()`.
+
+# Cache locations, disk footprint, and offline HPC workflows {#caches-and-hpc}
+
+## Where resources are cached and how to clean them
+
+`SpaMTP` and its companion packages store downloaded tables and datasets in
+standard per-package user cache directories so repeated sessions run without
+re-downloading. Note that `loadSpaMTPData()`'s `cacheDir` is a plain
+checksum-verified file directory managed by `SpaMTPData`, whereas `SpaMTPdb`,
+`SpaMTP` and the Bioconductor Hub packages use `BiocFileCache` SQLite stores:
+
+| Package / store | Default directory | Relocation option or env var | Typical size | Clean-up command |
+|:--|:--|:--|:--|:--|
+| `SpaMTPdb` (RaMP + HGNC) | `tools::R_user_dir("SpaMTPdb", "cache")` | `options(SpaMTPdb.cache_dir = ...)` or `SPAMTPDB_CACHE_DIR` (or staged `localDir` / `SPAMTPDB_RESOURCE_DIR`) | ~26 MB (defaults) to ~52 MB (all tables) | `unlink(tools::R_user_dir("SpaMTPdb", "cache"), recursive = TRUE)` |
+| `SpaMTP` (upgraded SMILES + METASPACE) | `tools::R_user_dir("SpaMTP", "cache")` | `options(SpaMTP.smiles_cache_dir = ...)` | ~8 MB per SMILES engine version | `unlink(tools::R_user_dir("SpaMTP", "cache"), recursive = TRUE)` |
+| `SpaMTPData` (experiment archives) | `tools::R_user_dir("SpaMTPData", "cache")` | `loadSpaMTPData(..., cacheDir = ..., localDir = ...)` | ~10–545 MB per dataset (~1.05 GB full release) | `unlink(tools::R_user_dir("SpaMTPData", "cache"), recursive = TRUE)` |
+| `AnnotationHub` / `ExperimentHub` | `tools::R_user_dir("AnnotationHub", "cache")` and `tools::R_user_dir("ExperimentHub", "cache")` | `ANNOTATION_HUB_CACHE` and `EXPERIMENT_HUB_CACHE` | ~135 MB (`AnnotationHub`) + ~10 MB (`ExperimentHub`) | `BiocFileCache::cleanbfc()` or `unlink(..., recursive = TRUE)` |
+
+## Two-step offline recipe for HPC clusters
+
+On HPC clusters without internet access from compute nodes, download the
+required resources on a login node before submitting batch jobs. Set
+`offline = TRUE` when loading these resources on compute nodes:
+
+```{r hpc-offline-recipe, eval=FALSE}
+# Step 1 (login node, online): warm the user cache — including smiles_features
+SpaMTPdb::prefetchSpaMTPdb(version = "3.0.7", includeGeneReference = TRUE)
+invisible(loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0"))
+
+# Warm the SMILES engine cache once so offline workers skip structural upgrades
+db_warm <- loadSpaMTPDatabase(c("chem_props", "smiles_features"),
+    version = "3.0.7", offline = TRUE
+)
+invisible(buildMZAnnotationIndex(db_warm$chem_props,
+    polarity = "positive", maldiMatrix = "DHB"
+))
+
+# Step 2 (compute node, offline): zero network calls
+db <- loadSpaMTPDatabase(
+    c("chem_props", "smiles_features", "source_df", "analytehaspathway", "pathway"),
+    version = "3.0.7", offline = TRUE
+)
+spe_offline <- loadSpaMTPData(
+    "mouse_brain_dhb_striatum", version = "1.1.0", offline = TRUE
+)
+```
+
+For multi-user group storage, stage plain verified files into a shared read-only
+directory (`localDir` / `SPAMTPDB_RESOURCE_DIR`) rather than sharing a writable
+`BiocFileCache` SQLite directory across accounts, so concurrent compute jobs do
+not contend on user-private lock files.
 
 # Convert Seurat objects {#optional-seurat-boundary}
 
@@ -330,9 +391,9 @@ counterparts:
 :::
 
 Convert a historical object with `seuratToSpatialExperiment()` before these
-calls, then check feature IDs, paired location names and matrix scales. Recompute
-reductions and pathway results using the selected native layers; equal-weight
-embedding concatenation defines the current integration method.
+calls. After conversion, check feature identifiers, paired location names and
+assay scales, then recompute dimensionality reductions and pathway analyses
+using the appropriate native assays.
 
 
 # Session information

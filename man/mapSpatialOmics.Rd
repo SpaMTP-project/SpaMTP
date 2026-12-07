@@ -21,7 +21,7 @@ mapSpatialOmics(
   verbose = FALSE,
   stRadius = NULL,
   stPolygons = NULL,
-  dropUnmapped = FALSE
+  dropUnmapped = TRUE
 )
 }
 \arguments{
@@ -62,8 +62,10 @@ spatial coordinate units; alternatively supply \code{stPolygons}.}
 \item{stPolygons}{An \code{sf} polygon object with a \code{cell} column matching
 \code{stData}.}
 
-\item{dropUnmapped}{Remove targets without matching MSI pixels. FALSE keeps
-zero-filled intensities and marks these pixels with mapped = FALSE.}
+\item{dropUnmapped}{Remove targets without matching MSI pixels (default =
+\code{TRUE}). Setting \code{FALSE} retains all target pixels, marks unmatched targets
+with \code{mapped = FALSE}, and fills their mapped MSI assay columns with \code{NA}
+rather than zero.}
 }
 \value{
 A SpatialExperiment with MSI assays on the target coordinates, target

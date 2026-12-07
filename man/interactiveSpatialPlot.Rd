@@ -42,3 +42,6 @@ if (requireNamespace("shiny", quietly = TRUE) &&
     if (interactive()) shiny::runApp(app)
 }
 }
+\seealso{
+\code{\link[=spatialMZPlot]{spatialMZPlot()}}, \code{\link[=imageMZPlot]{imageMZPlot()}}, \code{\link[=massIntensityPlot]{massIntensityPlot()}}
+}

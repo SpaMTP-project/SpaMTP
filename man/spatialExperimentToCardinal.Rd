@@ -17,9 +17,23 @@ A Cardinal \code{MSImagingExperiment}.
 \description{
 Convert a SpatialExperiment to Cardinal
 }
+\details{
+Cardinal \code{MSImagingExperiment} requires ascending feature \code{mz}
+values and does not represent \code{reducedDims()}, \code{altExps()}, \code{colPairs()},
+\code{rowPairs()}, or \code{imgData()}, which are dropped during conversion. When
+input features are not sorted by \code{mz}, they are sorted ascending and the
+original permutation, dimnames, and \code{colData}/\code{rowData} column presence are
+recorded in \code{metadata(result)$.spamtp_roundtrip} so
+\code{\link[=cardinalToSpatialExperiment]{cardinalToSpatialExperiment()}} / \code{\link[=asSpatialExperiment]{asSpatialExperiment()}} restores them
+when converting back without changing dimensions or feature masses.
+}
 \examples{
 data(spamtp_example)
 spe <- spamtp_example$experiment
 msi <- spatialExperimentToCardinal(spe)
 Cardinal::mz(msi)
+}
+\seealso{
+\code{\link[=asCardinal]{asCardinal()}}, \code{\link[=cardinalToSpatialExperiment]{cardinalToSpatialExperiment()}},
+\code{\link[=asSpatialExperiment]{asSpatialExperiment()}}
 }

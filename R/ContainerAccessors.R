@@ -1,5 +1,19 @@
 .requireExperiment <- function(object, class = "SummarizedExperiment") {
     if (!methods::is(object, class)) {
+        if (inherits(object, "Seurat")) {
+            stop(
+                "Use a ", class, ". Convert Seurat input explicitly with ",
+                "seuratToSpatialExperiment() or seuratToSingleCellExperiment() first.",
+                call. = FALSE
+            )
+        }
+        if (is.matrix(object) || inherits(object, "Matrix") ||
+            methods::is(object, "DelayedArray")) {
+            stop(
+                "Expected a ", class, " container, not a bare matrix.",
+                call. = FALSE
+            )
+        }
         stop(
             "Use a ", class, ". Convert Seurat input explicitly with ",
             "seuratToSpatialExperiment() or seuratToSingleCellExperiment() first.",

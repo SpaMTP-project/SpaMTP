@@ -22,3 +22,6 @@ data(spamtp_example)
 spe <- spamtp_example$experiment
 pixelPlot(imageMZPlot(spe, "ion1"))
 }
+\seealso{
+\code{\link[=imageMZPlot]{imageMZPlot()}}, \code{\link[=spatialMZPlot]{spatialMZPlot()}}, \code{\link[=plotSpatialFeature]{plotSpatialFeature()}}
+}

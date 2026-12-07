@@ -18,7 +18,12 @@ spe <- runSpatialGraphPCA(spe,
     platform = "ST", verbose = FALSE
 )
 spe <- getKmeanClusters(spe, clusters = 2)
-spe <- addTranscriptome(spe, values[1:3, ])
+spe <- addTranscriptome(
+    spe,
+    SingleCellExperiment::SingleCellExperiment(
+        assays = list(counts = values[1:3, ], logcounts = log1p(values[1:3, ]))
+    )
+)
 spe <- suppressWarnings(multiOmicIntegration(spe,
     dimsList = list(1:2, 1:2), verbose = FALSE
 ))

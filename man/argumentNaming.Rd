@@ -29,6 +29,9 @@ function-by-function mapping is shipped as \code{extdata/argument-renames.csv}.\
    \code{normalisation.type} \tab \code{normalizationType} \cr
    \code{DE.list} \tab \code{deList} \cr
    \code{logFC_threshold} \tab \code{foldChangeThreshold} \cr
+   \code{fdr}, \code{target_fdr}, \code{targetFdr} \tab \code{diagnostic}, \code{targetDecoyRatio} \cr
+   \code{interactive} (\code{addSMImage()}) \tab \code{launch} \cr
+   \code{database} (\code{refineLipids()}) \tab \code{grammar} \cr
 }
 
 
@@ -53,5 +56,5 @@ migration <- read.csv(system.file("extdata", "argument-renames.csv",
 subset(migration, `function` == "findAllDEMs")
 }
 \seealso{
-\link{experimentAccess}, \link{findAllDEMs}, \link{demsHeatmap}
+\link{SpaMTP-package}, \link{experimentAccess}, \code{\link[=findAllDEMs]{findAllDEMs()}}, \code{\link[=demsHeatmap]{demsHeatmap()}}
 }

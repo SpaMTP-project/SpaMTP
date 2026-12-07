@@ -349,3 +349,35 @@ test_that("detached SpaMTPData RNA retains species protection at the public boun
     index <- buildGeneMappingIndex(db$source_df, db$gene_reference)
     expect_error(annotateGeneIdentifiers(detached, index = index), "Experiment species.*Mus musculus")
 })
+
+test_that("buildGeneMappingIndex accepts DataFrame geneReference metadata and passes camelCase localDir", {
+    db <- gene_mapping_fixture()
+    ref_df <- S4Vectors::DataFrame(db$gene_reference)
+    S4Vectors::metadata(ref_df)$spamtp_gene_reference <- list(
+        version = "2026-01",
+        organism = "Homo sapiens"
+    )
+    idx <- buildGeneMappingIndex(db$source_df, geneReference = ref_df)
+    expect_identical(idx$provenance$reference$version, "2026-01")
+    expect_false(idx$provenance$custom_reference)
+
+    skip_if_not_installed("SpaMTPdb")
+    captured <- NULL
+    testthat::local_mocked_bindings(
+        spaMTPdbGeneReference = function(version = "latest", localDir = NULL,
+                                         offline = FALSE, ...) {
+            captured <<- list(version = version, localDir = localDir, offline = offline)
+            ref_df
+        },
+        .package = "SpaMTPdb"
+    )
+    idx2 <- buildGeneMappingIndex(
+        db$source_df,
+        geneReference = NULL,
+        geneReferenceVersion = "2026-01",
+        geneReferenceLocalDir = "/tmp/hgnc-local",
+        offline = TRUE
+    )
+    expect_identical(captured$localDir, "/tmp/hgnc-local")
+    expect_identical(idx2$provenance$reference$version, "2026-01")
+})

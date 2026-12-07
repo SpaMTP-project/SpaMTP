@@ -44,8 +44,9 @@ defining most significant results (default = 0.05).}
 for filtering significant results (default = 0.5).}
 
 \item{orderBy}{Ranking column: \code{FDR}, \code{logFC}, \code{mean_auc} or \code{mean_cohen}.
-Descriptive native marker results default to \code{mean_auc}; other inputs use
-\code{FDR}. FDR ranking is unavailable for descriptive marker results.}
+Tables without an \code{FDR} / \code{p_val_adj} column (such as descriptive
+\code{method = "markers"} outputs) automatically fall back to \code{mean_auc} (or
+\code{logFC}) and skip \code{fdrThreshold} filtering.}
 
 \item{scale}{A character string indicating if the values should be centered
 and scaled in either the row direction or the column direction, or none.

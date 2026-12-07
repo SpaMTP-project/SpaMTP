@@ -60,7 +60,10 @@
         # Identical inputs need no sorting or duplicate removal. Changed inputs
         # still use the order-independent identity check, including old indexes
         # without a recorded raw fingerprint.
-        unchanged <- identical(
+        # Pointer-fast identity check before hashing multi-million-row tables
+        same_ptr <- identical(resources$analytehaspathway, index$raw_resources$analytehaspathway) &&
+            identical(resources$pathway, index$raw_resources$pathway)
+        unchanged <- same_ptr || identical(
             .pathway_raw_fingerprint(resources),
             index$provenance$raw_membership_fingerprint
         )
@@ -224,6 +227,9 @@
 #'   source_df for gene harmonization. NULL retrieves these from SpaMTPdb.
 #' @inheritParams fishersPathwayAnalysis
 #' @inheritParams buildGeneMappingIndex
+#' @param skipGenes Logical; when `TRUE`, skips loading and reconciling the
+#'   human HGNC gene identity index for metabolite-only analyses unless
+#'   `geneMapping = "hgnc"` is explicitly requested (default `FALSE`).
 #' @return A spamtp_pathway_index containing canonical and raw member sets,
 #'   conflicting members, metadata, gene_index and resource fingerprints.
 #'   Database size means unique analyte identities after reconciliation and
@@ -240,10 +246,20 @@ buildPathwayIndex <- function(
     geneReference = NULL, geneIndex = NULL, geneReferenceVersion = "latest",
     geneReferenceLocalDir = NULL, organism = "Homo sapiens",
     databaseVersion = "latest", databaseSource = c("auto", "spamtpdb"),
-    databaseLocalDir = NULL
+    databaseLocalDir = NULL, skipGenes = FALSE
 ) {
+    geneMapping <- match.arg(geneMapping)
+    effective_mapping <- if (isTRUE(skipGenes) && identical(geneMapping, "auto") &&
+        is.null(geneReference) && is.null(geneIndex)) {
+        "ramp"
+    } else {
+        geneMapping
+    }
     needed <- c("analytehaspathway", "pathway")
-    if (is.null(database) || "source_df" %in% names(database)) needed <- c(needed, "source_df")
+    if ((is.null(database) && !isTRUE(skipGenes)) ||
+        (!is.null(database) && "source_df" %in% names(database))) {
+        needed <- c(needed, "source_df")
+    }
     resources <- .spamtp_db_bundle(needed, database,
         version = databaseVersion,
         source = match.arg(databaseSource), localDir = databaseLocalDir
@@ -258,39 +274,83 @@ buildPathwayIndex <- function(
         )
     }
     .pathway_context(
-        resources, database, match.arg(geneMapping), geneReference,
+        resources, database, effective_mapping, geneReference,
         geneIndex, geneReferenceVersion, geneReferenceLocalDir, organism
     )$pathway_index
 }
 
+.countPathwayMembers <- function(sets, types = NULL) {
+    n_sets <- length(sets)
+    if (!n_sets) {
+        return(integer(0))
+    }
+    set_lens <- lengths(sets)
+    if (is.null(types)) {
+        return(as.integer(set_lens))
+    }
+    values <- unlist(sets, use.names = FALSE)
+    if (!length(values)) {
+        return(integer(n_sets))
+    }
+    keep <- if (length(types) == 1L && types[[1L]] %in% c("G", "C")) {
+        startsWith(values, paste0("RAMP_", types[[1L]], "_"))
+    } else if (setequal(types, c("G", "C"))) {
+        startsWith(values, "RAMP_G_") | startsWith(values, "RAMP_C_")
+    } else {
+        grepl(paste0("^RAMP_(", paste(types, collapse = "|"), ")_"), values)
+    }
+    if (all(keep)) {
+        return(as.integer(set_lens))
+    }
+    tabulate(rep.int(seq_len(n_sets), set_lens)[keep], nbins = n_sets)
+}
+
 .pathway_coverage <- function(
     index, measuredIds, usedIds = measuredIds,
-    foregroundIds = character(), types = c("G", "C"), minSize = 1, maxSize = Inf
+    foregroundIds = character(), types = c("G", "C"), minSize = 1, maxSize = Inf,
+    computeUsed = TRUE
 ) {
     members <- .filterPathwayMembers(index$members, types = types)
-    raw <- .filterPathwayMembers(index$raw_members, types = types)
+    raw_len <- .countPathwayMembers(index$raw_members, types = types)
     measured <- .filterPathwayMembers(members, measuredIds)
-    used <- .filterPathwayMembers(measured, usedIds)
-    foreground <- .filterPathwayMembers(measured, foregroundIds)
+    empty_sets <- stats::setNames(rep(list(character()), length(members)), names(members))
+    used <- if (!isTRUE(computeUsed)) {
+        empty_sets
+    } else if (identical(usedIds, measuredIds)) {
+        measured
+    } else {
+        .filterPathwayMembers(measured, usedIds)
+    }
+    foreground <- if (length(foregroundIds)) {
+        .filterPathwayMembers(measured, foregroundIds)
+    } else {
+        empty_sets
+    }
+    conflicts_filt <- if (any(lengths(index$conflicting_members) > 0L)) {
+        .filterPathwayMembers(index$conflicting_members, types = types)
+    } else {
+        empty_sets
+    }
+    mem_len <- lengths(members)
+    meas_len <- lengths(measured)
+    used_len <- lengths(used)
     coverage <- index$metadata
-    coverage$database_size <- lengths(members)
-    coverage$database_raw_size <- lengths(raw)
-    coverage$measured_size <- lengths(measured)
+    coverage$database_size <- mem_len
+    coverage$database_raw_size <- raw_len
+    coverage$measured_size <- meas_len
     coverage$coverage_fraction <- ifelse(
-        lengths(members) > 0,
-        lengths(measured) / lengths(members),
+        mem_len > 0L,
+        meas_len / mem_len,
         NA_real_
     )
-    coverage$used_size <- lengths(used)
-    coverage$eligible <- lengths(used) >= minSize & lengths(used) <= maxSize & lengths(used) > 0
+    coverage$used_size <- used_len
+    coverage$eligible <- used_len >= minSize & used_len <= maxSize & used_len > 0L
     coverage$database_members <- I(unname(members))
     coverage$measured_members <- I(unname(measured))
     coverage$used_members <- I(unname(used))
     coverage$foreground_members <- I(unname(foreground))
-    coverage$excluded_conflict_records <- I(unname(
-        .filterPathwayMembers(index$conflicting_members, types = types)
-    ))
-    coverage$excluded_conflict_count <- lengths(coverage$excluded_conflict_records)
+    coverage$excluded_conflict_records <- I(unname(conflicts_filt))
+    coverage$excluded_conflict_count <- lengths(conflicts_filt)
     attr(coverage, "pathway_index") <- index$provenance
     coverage
 }
@@ -298,21 +358,38 @@ buildPathwayIndex <- function(
 # Match the complete membership vector once instead of rebuilding a hash of
 # measured identifiers for every pathway. Empty pathways retain their positions.
 .filterPathwayMembers <- function(sets, allowed = NULL, types = NULL) {
-    if (!length(sets)) {
+    n_sets <- length(sets)
+    if (!n_sets) {
         return(sets)
     }
+    set_lens <- lengths(sets)
     values <- unlist(sets, use.names = FALSE)
-    keep <- rep(TRUE, length(values))
-    if (!is.null(types)) {
-        keep <- grepl(
-            paste0("^RAMP_(", paste(types, collapse = "|"), ")_"), values
-        )
+    if (!length(values)) {
+        return(sets)
     }
-    if (!is.null(allowed)) keep <- keep & values %in% allowed
-    group <- factor(rep(seq_along(sets), lengths(sets))[keep],
-        levels = seq_along(sets)
-    )
-    stats::setNames(unname(split(values[keep], group)), names(sets))
+    keep <- if (is.null(types)) {
+        rep(TRUE, length(values))
+    } else if (length(types) == 1L && types[[1L]] %in% c("G", "C")) {
+        startsWith(values, paste0("RAMP_", types[[1L]], "_"))
+    } else if (setequal(types, c("G", "C"))) {
+        startsWith(values, "RAMP_G_") | startsWith(values, "RAMP_C_")
+    } else {
+        grepl(paste0("^RAMP_(", paste(types, collapse = "|"), ")_"), values)
+    }
+    if (!is.null(allowed)) {
+        keep <- keep & (values %in% allowed)
+    }
+    if (all(keep)) {
+        return(sets)
+    }
+    out <- rep(list(character()), n_sets)
+    names(out) <- names(sets)
+    if (any(keep)) {
+        grp <- rep.int(seq_len(n_sets), set_lens)[keep]
+        sp <- split(values[keep], grp)
+        out[as.integer(names(sp))] <- sp
+    }
+    out
 }
 
 .pathway_sets_from_coverage <- function(coverage, eligibleOnly = TRUE) {
@@ -504,16 +581,24 @@ buildPathwayIndex <- function(
     object, altExp, assayName, database, pathwayIndex,
     geneMapping, geneReference, geneIndex, geneReferenceVersion,
     geneReferenceLocalDir, organism, databaseVersion, databaseSource,
-    databaseLocalDir, duplicateGenes, minPathSize = 1, maxPathSize = Inf
+    databaseLocalDir, duplicateGenes, minPathSize = 1, maxPathSize = Inf,
+    inferOrganism = FALSE
 ) {
     # Validate the assay before touching external resources.
     E <- .assayData(object, altExp, assayName)
+    compound_only <- nrow(E) > 0L && !is.null(rownames(E)) &&
+        all(grepl("^RAMP_C_", rownames(E), ignore.case = TRUE))
+    if (isTRUE(inferOrganism) && is.null(pathwayIndex)) {
+        det_org <- .inferExperimentOrganism(object, altExp)
+        if (!is.null(det_org)) organism <- det_org
+    }
     database <- .pathway_database(database, pathwayIndex)
     if (is.null(pathwayIndex)) {
         pathwayIndex <- buildPathwayIndex(
             database, geneMapping, geneReference,
             geneIndex, geneReferenceVersion, geneReferenceLocalDir, organism,
-            databaseVersion, databaseSource, databaseLocalDir
+            databaseVersion, databaseSource, databaseLocalDir,
+            skipGenes = compound_only
         )
     } else {
         .pathway_context(

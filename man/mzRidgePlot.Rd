@@ -18,7 +18,9 @@ mzRidgePlot(
   bins = 1000,
   logData = FALSE,
   cols = NULL,
-  verbose = FALSE
+  verbose = FALSE,
+  ppm = 50,
+  ...
 )
 }
 \arguments{
@@ -27,8 +29,9 @@ data.}
 
 \item{groupBy}{Name of the \code{colData()} column to group by (default = NULL).}
 
-\item{mzs}{Vector of characters defining which features (m/z's) to label on
-the plot. If \code{NULL} no features will be labeled (default = NULL).}
+\item{mzs}{Numeric \code{m/z} values (resolved via \code{\link[=findNearestMZ]{findNearestMZ()}} within \code{ppm})
+or character feature IDs to label on the plot. If \code{NULL}, no features are
+labeled (default = \code{NULL}).}
 
 \item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
 for the primary experiment. See \link{experimentAccess}.}
@@ -61,6 +64,13 @@ vector should match the length of unique groups (default = NULL).}
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
 message will be shown, else the message will be suppressed (default =
 FALSE).}
+
+\item{ppm}{Maximum relative mass error in parts per million for numeric \code{mzs}
+lookups (default = \code{50}; use \code{Inf} for unbounded lookup). Passed to
+\code{\link[=findNearestMZ]{findNearestMZ()}}.}
+
+\item{...}{Additional arguments; legacy aliases (such as \code{colours} or
+\code{group.by}) are validated or emit migration hints.}
 }
 \value{
 A \code{ggplot} ridge-plot object.
@@ -74,4 +84,7 @@ spe <- spamtp_example$experiment
 if (requireNamespace("ggridges", quietly = TRUE)) {
     mzRidgePlot(spe, groupBy = "region", mzs = c("ion1", "ion3"))
 }
+}
+\seealso{
+\code{\link[=mzViolinPlot]{mzViolinPlot()}}, \code{\link[=mzBoxPlot]{mzBoxPlot()}}, \code{\link[=statPlot]{statPlot()}}, \code{\link[=findNearestMZ]{findNearestMZ()}}
 }

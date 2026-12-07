@@ -233,8 +233,12 @@ checkAlignment <- function(
 #' @param scaleFactor Image pixels per spatial coordinate unit.
 #' @param transformation Optional 3 by 3 matrix mapping MSI to image coordinates
 #'   in full spatial units.
-#' @param interactive Open the manual alignment app when no matrix is supplied.
-#' @param ... Additional arguments to shiny::runApp when interactive is TRUE.
+#' @param launch Open the manual alignment Shiny app when no matrix is supplied
+#'   (default = `interactive()`). Set `FALSE` to attach the image without
+#'   launching an interactive session. Calling `addSMImage(..., launch = TRUE)`
+#'   in a non-interactive session raises an error.
+#' @param ... Additional arguments passed to `shiny::runApp()` when `launch` is
+#'   `TRUE`.
 #' @return A SpatialExperiment with an imgData entry and optionally transformed
 #'   spatialCoords. Coordinate alignment requires one tissue sample.
 #' @export
@@ -243,22 +247,39 @@ checkAlignment <- function(
 #' spe <- spamtp_example$experiment
 #' image_file <- tempfile(fileext = ".png")
 #' png::writePNG(matrix(seq(0, 1, length.out = 24), 4, 6), image_file)
-#' spe <- addSMImage(image_file, spe, interactive = FALSE)
+#' spe <- addSMImage(image_file, spe, launch = FALSE)
 #' SpatialExperiment::imgData(spe)
 #' unlink(image_file)
 addSMImage <- function(
     imagePath, object, imageId = "optical", sampleId = NULL,
     scaleFactor = 1, transformation = NULL,
-    interactive = TRUE, ...
+    launch = interactive(), ...
 ) {
     dots <- list(...)
     if (length(dots)) {
-        .requireSuggested("shiny")
+        allowed_dots <- if (requireNamespace("shiny", quietly = TRUE)) {
+            setdiff(names(formals(shiny::runApp)), "appDir")
+        } else {
+            c(
+                "port", "launch.browser", "host", "workerId",
+                "quiet", "display.mode", "test.mode"
+            )
+        }
         .checkDots(
             ...,
-            allowed = setdiff(names(formals(shiny::runApp)), "appDir"),
+            allowed = allowed_dots,
             fn = "addSMImage",
             formalNames = names(formals(addSMImage))
+        )
+    }
+    if (!is.logical(launch) || length(launch) != 1L || is.na(launch)) {
+        stop("launch must be TRUE or FALSE.", call. = FALSE)
+    }
+    if (isTRUE(launch) && !interactive()) {
+        stop(
+            "addSMImage(launch = TRUE) requires an interactive R session; ",
+            "set launch = FALSE to attach the image without launching Shiny.",
+            call. = FALSE
         )
     }
     object <- .nativeSpatialObject(object)
@@ -267,7 +288,7 @@ addSMImage <- function(
         imageSource = imagePath,
         sampleId = sampleId, imageId = imageId, scaleFactor = scaleFactor
     )
-    if (interactive && is.null(transformation)) {
+    if (isTRUE(launch) && is.null(transformation)) {
         .requireSuggested("shiny")
         transformation <- shiny::runApp(
             .alignmentApp(object, reference, imageId, showTarget = FALSE), ...

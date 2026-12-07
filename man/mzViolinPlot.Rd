@@ -18,7 +18,9 @@ mzViolinPlot(
   topCutoff = NULL,
   logData = FALSE,
   cols = NULL,
-  verbose = FALSE
+  verbose = FALSE,
+  ppm = 50,
+  ...
 )
 }
 \arguments{
@@ -27,8 +29,9 @@ data.}
 
 \item{groupBy}{Name of the \code{colData()} column to group by (default = NULL).}
 
-\item{mzs}{Vector of characters defining which features (m/z's) to label on
-the plot. If \code{NULL} no features will be labeled (default = NULL).}
+\item{mzs}{Numeric \code{m/z} values (resolved via \code{\link[=findNearestMZ]{findNearestMZ()}} within \code{ppm})
+or character feature IDs to plot. If \code{NULL}, plots per-group feature means
+across all features (default = \code{NULL}).}
 
 \item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
 for the primary experiment. See \link{experimentAccess}.}
@@ -62,6 +65,13 @@ vector should match the length of unique groups (default = NULL).}
 \item{verbose}{Boolean indicating whether to show the message. If TRUE the
 message will be shown, else the message will be suppressed (default =
 FALSE).}
+
+\item{ppm}{Maximum relative mass error in parts per million for numeric \code{mzs}
+lookups (default = \code{50}; use \code{Inf} for unbounded lookup). Passed to
+\code{\link[=findNearestMZ]{findNearestMZ()}}.}
+
+\item{...}{Optional plotting alias (\code{colours} for \code{cols}); unused or retired
+arguments raise an error with a rename hint.}
 }
 \value{
 A \code{ggplot} violin-plot object.
@@ -75,4 +85,7 @@ spe <- spamtp_example$experiment
 if (requireNamespace("scater", quietly = TRUE)) {
     mzViolinPlot(spe, groupBy = "region", mzs = c("ion1", "ion3"))
 }
+}
+\seealso{
+\code{\link[=mzBoxPlot]{mzBoxPlot()}}, \code{\link[=mzRidgePlot]{mzRidgePlot()}}, \code{\link[=statPlot]{statPlot()}}, \code{\link[=findNearestMZ]{findNearestMZ()}}
 }

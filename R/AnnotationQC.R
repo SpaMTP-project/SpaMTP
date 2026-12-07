@@ -34,9 +34,9 @@
 #' @param cutoffs Score cutoffs at which to report the estimate.
 #' @param ... Further arguments passed to [queryMZAnnotationIndex()].
 #'
-#' @return An object of class `spamtp_annotation_fdr`: a list with `curve`
-#'   (cutoff, annotated target peaks, mean annotated decoy peaks and the
-#'   decoy-to-target ratio, capped at 1, in the historical `fdr` column),
+#' @return An object of class `c("spamtp_decoy_ratio", "spamtp_annotation_fdr")`:
+#'   a list with `curve` (cutoff, annotated target peaks, mean annotated decoy
+#'   peaks and `decoy_ratio`, the decoy-to-target ratio capped at 1),
 #'   `best_scores` (best score per peak for the target and each decoy;
 #'   0 means no candidate within tolerance) and the settings.
 #'   A single `spamtp_formula_warning` summarizes unavailable formula evidence
@@ -49,14 +49,23 @@
 #'     isomers_names = c("2-hydroxyglutarate", "hexose", "GABA")
 #' )
 #' index <- buildMZAnnotationIndex(db, adducts = c("M+H", "M+Na", "M+K"))
-#' fdr <- estimateAnnotationFDR(c(149.04445, 203.05261, 250.1), index)
-#' fdr$curve[fdr$curve$cutoff %in% c(0, 0.5), ]
+#' diag <- estimateDecoyRatio(c(149.04445, 203.05261, 250.1), index)
+#' diag$curve[diag$curve$cutoff %in% c(0, 0.5), ]
 #' @export
-estimateAnnotationFDR <- function(
+estimateDecoyRatio <- function(
     observedMz, index, ppm = 5,
     ms1Spectrum = NULL, shiftsDa = NULL,
     cutoffs = seq(0, 1, by = 0.01), ...
 ) {
+    .checkDots(
+        ...,
+        allowed = c("checkFormulaMass", "checkIsotopes", "checkAdductNetwork"),
+        fn = "estimateDecoyRatio",
+        formalNames = c(
+            "observedMz", "index", "ppm",
+            "ms1Spectrum", "shiftsDa", "cutoffs"
+        )
+    )
     if (!inherits(index, "spamtp_mz_index")) {
         stop(
             "index must be created by buildMZAnnotationIndex().",
@@ -138,7 +147,7 @@ estimateAnnotationFDR <- function(
         decoy <- mean(apply(best[, -1, drop = FALSE], 2, annotated, cutoff))
         data.frame(
             cutoff = cutoff, target_peaks = target, decoy_peaks = decoy,
-            fdr = if (target > 0) min(1, decoy / target) else NA_real_
+            decoy_ratio = if (target > 0) min(1, decoy / target) else NA_real_
         )
     }))
     structure(
@@ -147,22 +156,50 @@ estimateAnnotationFDR <- function(
             best_scores = data.frame(mz = observedMz, best, check.names = FALSE),
             ppm = ppm, shifts_da = shiftsDa
         ),
-        class = "spamtp_annotation_fdr"
+        class = c("spamtp_decoy_ratio", "spamtp_annotation_fdr")
     )
 }
 
-#' @rdname estimateAnnotationFDR
-#' @param x A `spamtp_annotation_fdr` object.
-#' @method print spamtp_annotation_fdr
+#' @rdname estimateDecoyRatio
 #' @export
-print.spamtp_annotation_fdr <- function(x, ...) {
+estimateAnnotationFDR <- function(
+    observedMz, index, ppm = 5,
+    ms1Spectrum = NULL, shiftsDa = NULL,
+    cutoffs = seq(0, 1, by = 0.01), ...
+) {
+    warning(
+        "`estimateAnnotationFDR()` has been renamed to `estimateDecoyRatio()`; ",
+        "please call `estimateDecoyRatio()` instead.",
+        call. = FALSE
+    )
+    .checkDots(
+        ...,
+        allowed = c("checkFormulaMass", "checkIsotopes", "checkAdductNetwork"),
+        fn = "estimateDecoyRatio",
+        formalNames = c(
+            "observedMz", "index", "ppm",
+            "ms1Spectrum", "shiftsDa", "cutoffs"
+        )
+    )
+    estimateDecoyRatio(
+        observedMz = observedMz,
+        index = index,
+        ppm = ppm,
+        ms1Spectrum = ms1Spectrum,
+        shiftsDa = shiftsDa,
+        cutoffs = cutoffs,
+        ...
+    )
+}
+
+.print_decoy_ratio <- function(x, ...) {
     curve <- x$curve
     show <- curve[curve$cutoff %in% intersect(
         c(0, 0.05, 0.1, 0.2, 0.5),
         curve$cutoff
     ), , drop = FALSE]
     cat(
-        "SpaMTP annotation FDR (mass-shift decoys:",
+        "SpaMTP annotation decoy-to-target ratio (mass-shift decoys:",
         paste0(sprintf("%+.4g", x$shifts_da), collapse = ", "), "Da; tolerance",
         x$ppm, "ppm)\n"
     )
@@ -170,40 +207,79 @@ print.spamtp_annotation_fdr <- function(x, ...) {
     invisible(x)
 }
 
+#' @rdname estimateDecoyRatio
+#' @param x A `spamtp_decoy_ratio` (or `spamtp_annotation_fdr`) object.
+#' @method print spamtp_decoy_ratio
+#' @export
+print.spamtp_decoy_ratio <- function(x, ...) {
+    .print_decoy_ratio(x, ...)
+}
+
+#' @rdname estimateDecoyRatio
+#' @method print spamtp_annotation_fdr
+#' @export
+print.spamtp_annotation_fdr <- function(x, ...) {
+    .print_decoy_ratio(x, ...)
+}
+
 #' Choose a cutoff from the mass-shift diagnostic
 #'
 #' Finds a cutoff meeting a requested decoy-to-target match ratio. The
 #' result is a diagnostic threshold; it does not guarantee control of the
-#' false-discovery rate. See the assumptions in [estimateAnnotationFDR()].
+#' false-discovery rate. See the assumptions in [estimateDecoyRatio()].
 #'
-#' @param fdr A `spamtp_annotation_fdr` object from [estimateAnnotationFDR()].
-#' @param targetFdr Largest acceptable decoy-to-target match ratio.
+#' @param diagnostic A `spamtp_decoy_ratio` (or `spamtp_annotation_fdr`) object
+#'   from [estimateDecoyRatio()].
+#' @param targetDecoyRatio Largest acceptable decoy-to-target match ratio.
 #' @param minPeaks Smallest number of annotated target peaks a cutoff must
 #'   keep; estimates from a handful of peaks are too noisy to act on.
+#' @param ... Unused; included to emit migration hints for deprecated argument
+#'   names.
 #'
 #' @return The smallest score cutoff whose decoy-to-target ratio does not exceed
-#'   `targetFdr` while keeping at least `minPeaks` annotated peaks, or `NA`
-#'   when no cutoff qualifies.
+#'   `targetDecoyRatio` while keeping at least `minPeaks` annotated peaks, or
+#'   `NA` when no cutoff qualifies.
 #' @examples
-#' fdr <- structure(
+#' diagnostic <- structure(
 #'     list(curve = data.frame(
 #'         cutoff = c(0, 0.1, 0.5), target_peaks = c(100, 60, 10),
-#'         decoy_peaks = c(90, 20, 1), fdr = c(0.9, 1 / 3, 0.1)
+#'         decoy_peaks = c(90, 20, 1), decoy_ratio = c(0.9, 1 / 3, 0.1)
 #'     )),
-#'     class = "spamtp_annotation_fdr"
+#'     class = c("spamtp_decoy_ratio", "spamtp_annotation_fdr")
 #' )
-#' annotationScoreCutoff(fdr, targetFdr = 0.2)
+#' annotationScoreCutoff(diagnostic, targetDecoyRatio = 0.2)
 #' @export
-annotationScoreCutoff <- function(fdr, targetFdr = 0.1, minPeaks = 10) {
-    if (!inherits(fdr, "spamtp_annotation_fdr")) {
-        stop("fdr must come from estimateAnnotationFDR().", call. = FALSE)
+annotationScoreCutoff <- function(
+    diagnostic, targetDecoyRatio = 0.1, minPeaks = 10, ...
+) {
+    .checkDots(
+        ...,
+        fn = "annotationScoreCutoff",
+        formalNames = c("diagnostic", "targetDecoyRatio", "minPeaks")
+    )
+    if (!inherits(diagnostic, c("spamtp_decoy_ratio", "spamtp_annotation_fdr"))) {
+        stop(
+            "diagnostic must come from estimateDecoyRatio() (or estimateAnnotationFDR()).",
+            call. = FALSE
+        )
     }
-    ok <- is.finite(fdr$curve$fdr) & fdr$curve$fdr <= targetFdr &
-        fdr$curve$target_peaks >= max(1, minPeaks)
+    if (!is.data.frame(diagnostic$curve) || !"decoy_ratio" %in% names(diagnostic$curve)) {
+        stop(
+            "diagnostic uses an outdated schema without 'decoy_ratio'; re-run estimateDecoyRatio().",
+            call. = FALSE
+        )
+    }
+    if (!is.numeric(targetDecoyRatio) || length(targetDecoyRatio) != 1L ||
+        !is.finite(targetDecoyRatio) || targetDecoyRatio < 0) {
+        stop("targetDecoyRatio must be a single non-negative finite number.", call. = FALSE)
+    }
+    ratio <- diagnostic$curve$decoy_ratio
+    ok <- is.finite(ratio) & ratio <= targetDecoyRatio &
+        diagnostic$curve$target_peaks >= max(1, minPeaks)
     if (!any(ok)) {
         return(NA_real_)
     }
-    min(fdr$curve$cutoff[ok])
+    min(diagnostic$curve$cutoff[ok])
 }
 
 #' MALDI-plausible adduct rules
@@ -839,7 +915,7 @@ annotateAdductGroups <- function(
 #' chosen sources, for use with [buildMZAnnotationIndex()]. A smaller search
 #' space can reduce chance matches while losing relevant compounds, including
 #' lipid species absent from those pathways. Compare coverage and mass-shift
-#' diagnostics with [estimateAnnotationFDR()], and justify the database scope
+#' diagnostics with [estimateDecoyRatio()], and justify the database scope
 #' independently of the results. Pathway membership is not evidence that a
 #' compound occurs in the sample; selecting references by pathway membership
 #' also changes the background of downstream pathway analyses.

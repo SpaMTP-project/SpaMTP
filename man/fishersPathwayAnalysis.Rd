@@ -17,6 +17,10 @@ fishersPathwayAnalysis(
   databaseSource = c("auto", "spamtpdb"),
   databaseLocalDir = NULL,
   universe = NULL,
+  ambiguity = c("exclude", "empirical", "permutation", "expand"),
+  minScore = 0.05,
+  nPermutations = 999L,
+  seed = 1L,
   geneMapping = c("auto", "hgnc", "ramp"),
   geneReference = NULL,
   geneIndex = NULL,
@@ -24,16 +28,22 @@ fishersPathwayAnalysis(
   geneReferenceLocalDir = NULL,
   organism = "Homo sapiens",
   pathwayIndex = NULL,
+  object = NULL,
+  features = NULL,
+  altExp = NULL,
+  pathwaySources = NULL,
   ...
 )
 }
 \arguments{
 \item{analytes}{Foreground analytes as a named list with elements \code{genes},
-\code{metabolites} and/or \code{mzs}. Identifiers are matched case-insensitively to
-source IDs (e.g. \code{gene_symbol:TP53}, \code{hmdb:HMDB0000122}), known RaMP IDs,
-then common names for otherwise unmatched queries. Duplicate mappings to
-the same RaMP ID count once. m/z values may be numeric or numeric strings,
-optionally prefixed with \verb{mz-} or \code{mz_}.}
+\code{metabolites}, \code{mzs}, and/or \code{features} (when \code{object} is supplied), or a
+\code{SummarizedExperiment} / \code{SpatialExperiment} accompanied by \code{features}.
+Identifiers are matched case-insensitively to source IDs (e.g.
+\code{gene_symbol:TP53}, \code{hmdb:HMDB0000122}), known RaMP IDs, then common names
+for otherwise unmatched queries. Duplicate mappings to the same RaMP ID
+count once. m/z values may be numeric or numeric strings, optionally
+prefixed with \verb{mz-} or \code{mz_}.}
 
 \item{maxPathSize}{Maximum pathway size within the analysis universe
 (inclusive; default 500).}
@@ -55,8 +65,9 @@ always emitted, including when \code{verbose = FALSE}.}
 
 \item{database}{Optional named resource list from \code{\link[=loadSpaMTPDatabase]{loadSpaMTPDatabase()}}.
 Identifier analysis requires \code{source_df}, \code{analyte}, \code{analytehaspathway}
-and \code{pathway}; m/z analysis additionally uses \code{chem_props} unless \code{db}
-or \code{index} is supplied through \code{...}.}
+and \code{pathway}; de novo m/z annotation additionally uses \code{chem_props} unless
+stored annotations are reused from \code{object} or \code{db}/\code{index} is supplied
+through \code{...}.}
 
 \item{databaseVersion}{SpaMTPdb/RaMP version used for pathway lookup.}
 
@@ -64,23 +75,57 @@ or \code{index} is supplied through \code{...}.}
 
 \item{databaseLocalDir}{Optional staged SpaMTPdb resource directory.}
 
-\item{universe}{Optional measured background, in the same named-list format
-as \code{analytes}. Supply all analytes eligible for foreground selection, not
-just significant hits. Foreground and universe must specify the same
-biological modalities (genes and/or compounds; \code{mzs} and \code{metabolites}
-both denote compounds). All mapped foreground IDs must belong to the
-mapped universe, otherwise an error is raised. Mapped background IDs
-without any pathway membership still contribute to the universe size.
-When \code{NULL}, use all pathway-linked IDs of the specified modalities in
-the database, before pathway-size filtering; mapped foreground IDs without
-pathway membership are then excluded with a warning.}
+\item{universe}{Measured background in the same named-list format as
+\code{analytes}. Supply all analytes eligible for foreground selection, not
+just significant hits. When \code{object} is supplied for an m/z or feature
+query and \code{universe} is \code{NULL}, all measured m/z features of \code{object} are
+used automatically as the measured background. Otherwise, a non-empty
+\code{universe$mzs} is required whenever \code{analytes} contains \code{mzs}, because m/z
+over-representation must be tested against the measured m/z panel rather
+than the full RaMP database. All mapped foreground IDs/units must belong to
+the mapped universe, otherwise an error is raised. Mapped background IDs
+without any pathway membership still contribute to the universe size. For
+gene or explicit metabolite-ID inputs without \code{object}, \code{NULL} uses all
+pathway-linked IDs of the specified modalities in the database, before
+pathway-size filtering; mapped foreground IDs without pathway membership
+are then excluded with a warning.}
 
-\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for official
-SpaMTPdb resources and for custom bundles with \code{gene_reference} or
-\code{geneIndex}. \code{"hgnc"} requires harmonization; \code{"ramp"} explicitly retains
-RaMP-only mapping for historical reproduction or a curated non-human
-database. Custom bundles without a reference use RaMP-only mapping in auto
-mode and never trigger a reference download.}
+\item{ambiguity}{Policy for m/z peaks matching multiple candidate RaMP
+compounds: \code{"exclude"} (default) drops any m/z peak mapping to more than
+one distinct \verb{RAMP_C_*} compound before testing (emitting a warning when
+more than half of mapped peaks are excluded) and collapses multiple
+adducts (or combined \code{mzs} + \code{metabolites} inputs) of the same compound to
+one canonical \verb{RAMP_C_*} draw (consistent with \code{\link[=createPathwayAssay]{createPathwayAssay()}}'s
+default); \code{"empirical"} partitions mapped m/z peaks into disjoint
+mummichog-style empirical neutral-mass groups (grouping co-occurring
+monomeric adducts and \verb{+1.003355 / |z|} \verb{13C} isotope peaks without
+transitive isomer chaining) and runs an exact hypergeometric test across
+those empirical groups; \code{"permutation"} resamples foreground empirical
+groups \code{nPermutations} times across the mapped background groups to compute
+Monte Carlo p-values \code{(exceed + 1) / (nPermutations + 1)}; \code{"expand"}
+retains legacy candidate-compound expansion (counting every distinct
+candidate \verb{RAMP_C_*} ID, which inflates pathway counts when peaks have
+multiple isomers). All MS1 m/z modes remain approximate under unresolvable
+structural-isomer ambiguity. Ignored when \code{analytes} has no \code{mzs}.}
+
+\item{minScore}{Minimum annotation score applied before pathway mapping for
+\code{mzs} inputs (default \code{0.05}).}
+
+\item{nPermutations}{Positive integer number of random foreground-group
+permutations used when \code{ambiguity = "permutation"} (default \code{999L};
+minimum attainable Monte Carlo p-value is \code{1 / (nPermutations + 1)}). To
+allow Benjamini-Hochberg \code{fdr <= alpha} across \code{M} tested pathways, choose
+\code{nPermutations >= ceiling(M / alpha) - 1} (or use exact
+\code{ambiguity = "empirical"}).}
+
+\item{seed}{Random seed for group permutations when
+\code{ambiguity = "permutation"} (default \code{1L}; caller RNG state is restored).}
+
+\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for human
+(\code{"Homo sapiens"}) official SpaMTPdb resources and custom bundles with
+\code{gene_reference} or \code{geneIndex}, and falls back to \code{"ramp"} for non-human
+organisms or metabolite-only queries. \code{"hgnc"} requires human HGNC
+harmonization; \code{"ramp"} explicitly retains RaMP-only mapping.}
 
 \item{geneReference}{HGNC reference data frame. \code{NULL} retrieves the pinned
 reference through \code{\link[SpaMTPdb:spaMTPdbGeneReference]{SpaMTPdb::spaMTPdbGeneReference()}}. Custom references
@@ -105,18 +150,42 @@ supplied,
 its gene identities and memberships must match any explicit database or
 gene_index. Fingerprints prevent incompatible reuse.}
 
+\item{object}{Optional \code{SummarizedExperiment} or \code{SpatialExperiment} (already
+annotated with \code{\link[=annotateSM]{annotateSM()}}). When supplied without extra \code{annotateTable}
+overrides in \code{...}, stored \code{\link[=annotationCandidates]{annotationCandidates()}} (with their MALDI
+matrix rules, ppm tolerance, and MS1 spectrum scoring) are reused directly,
+all measured features of \code{object} provide the default \code{universe$mzs}, and
+\code{organism} is inferred from \code{metadata(object)} when not explicitly set.}
+
+\item{features}{Foreground feature IDs or numeric m/z values in \code{object}
+when \code{analytes} itself is passed as a \code{SummarizedExperiment} or
+\code{SpatialExperiment}.}
+
+\item{altExp}{Optional alternative experiment name in \code{object} supplying m/z
+features and annotations (default \code{NULL} for the primary experiment).}
+
+\item{pathwaySources}{Optional character vector restricting tested pathway
+databases (case-insensitive: \code{"kegg"}, \code{"reactome"}, \code{"wikipathways"} /
+\code{"wiki"}, \code{"hmdb"} / \code{"smpdb"}, \code{"pfocr"}, or \code{"all"}). When \code{NULL}
+(default), non-human \code{organism} values automatically restrict RaMP to
+curated multi-species sources (\code{kegg}, \code{reactome}, \code{wikipathways}),
+excluding human-centric \code{hmdb}/SMPDB disease/drug and \code{pfocr} sets unless
+\code{pathwaySources = "all"} is requested explicitly.}
+
 \item{...}{Arguments passed to the indexed \code{annotateTable()} pipeline for
-m/z inputs, such as \code{ppm}, \code{adducts}, \code{db} or \code{index}.}
+de novo m/z annotation, such as \code{ppm}, \code{adducts}, \code{db} or \code{index}.}
 }
 \value{
 A data frame sorted by \code{p_val}, retaining the columns \code{pathway_name},
 \code{pathway_id}, \code{type}, \code{pathwayCategory}, \code{p_val}, \code{fdr}, \code{ratio},
 \code{analytes_in_pathways} (overlap) and \code{total_in_pathways} (size within the
-universe). Also includes \code{pathwayRampId}, \code{foreground_analytes_number}
-and \code{background_analytes_number}. \code{pathwayAllInfo = TRUE} adds member
+universe). Also includes \code{pathwayRampId}, \code{foreground_analytes_number},
+\code{background_analytes_number}, \code{mz_peaks_retained}, and \code{mz_peaks_excluded}.
+\code{pathwayAllInfo = TRUE} adds member
 information. The \code{enrichment} attribute records mapped foreground and
-universe IDs, unmapped inputs, excluded foreground IDs, universe source,
-alternative, size limits and the number of tests before output filtering.
+universe IDs, unmapped inputs, excluded foreground IDs, m/z retention
+counts, universe source, alternative, size limits and the number of tests
+before output filtering.
 Its \code{geneMapping} entry contains per-input mapping status, gene groups,
 excluded conflicting RaMP records and versioned reference provenance.
 }
@@ -128,34 +197,45 @@ identities.
 \details{
 \strong{Statistic and null hypothesis:} With universe size \code{U}, foreground size
 \code{K}, pathway size \code{M}, and overlap \code{a}, the 2x2 contingency table is
-\code{matrix(c(a, M - a, K - a, U - K - M + a), nrow = 2)}. Each pathway is
-tested with \code{stats::fisher.test()} under the hypergeometric null hypothesis
-that foreground membership is independent of pathway membership given fixed
-margins \code{U}, \code{K}, and \code{M} (\code{alternative = "greater"} tests
-over-representation). Memberships and identifiers are deduplicated by RaMP
-ID. Pathway sizes are computed after intersecting with the universe; size
-filtering never changes that universe. All pathways passing the size limits
-are tested, including zero-overlap pathways.
+\code{matrix(c(a, M - a, K - a, U - K - M + a), nrow = 2)} under the
+hypergeometric null hypothesis that foreground membership is independent of
+pathway membership given fixed margins \code{U}, \code{K}, and \code{M}
+(\code{alternative = "greater"} tests over-representation). Under
+\code{ambiguity = "empirical"} and \code{ambiguity = "permutation"}, mapped m/z peaks
+are first partitioned into disjoint empirical neutral-mass groups (co-eluting
+monomeric adducts and \verb{13C} isotopes sharing an anchor neutral mass), setting
+binary pathway-by-group incidence to \code{1} when at least one retained candidate
+compound of the group belongs to the pathway; \code{"empirical"} evaluates exact
+hypergeometric p-values on those groups, whereas \code{"permutation"} resamples
+\code{K} groups \code{nPermutations} times without replacement from the \code{U} mapped
+background groups to compute \code{(exceed + 1) / (nPermutations + 1)}. Pathway
+size limits \code{minPathSize} and \code{maxPathSize} apply to tested universe units
+(and require at least \code{minPathSize} distinct measured RaMP compounds in
+empirical/permutation modes). All pathways passing the size limits are
+tested, including zero-overlap pathways.
 
 \strong{Multiple testing:} Benjamini-Hochberg adjustment (\code{fdr}) is applied across
 the complete family of size-eligible pathways before any output \code{pvalCutoff}
 filtering. Missing display metadata does not remove a test.
 
-\strong{Assumptions and caveats:} Fisher's exact test assumes independent draws
-from the analysis universe; correlated expression, co-regulated genes,
-multiple adducts of one compound, or shared structural isomers can violate
-independence and inflate significance. Unmapped input values are excluded
-with warnings and recorded in the \code{enrichment} attribute. An empty mapped
-universe is an error. An empty foreground gives p-values of 1 for all
-eligible pathways. If no pathways pass the size limits, a zero-row data
-frame is returned.
+\strong{Assumptions and caveats:} Over-representation tests assume independent
+draws from the analysis universe; correlated expression, co-regulated genes,
+ungrouped in-source fragments, or shared structural isomers can violate
+independence and remain approximate for MS1 accurate-mass data. Unmapped
+input values are excluded with warnings and recorded in the \code{enrichment}
+attribute. An empty mapped universe is an error. An empty foreground gives
+p-values of 1 for all eligible pathways. If no pathways pass the size limits,
+a zero-row data frame is returned.
 
-For a targeted panel, provide the measured panel as \code{universe}; the default
-database background is not a substitute for the detection background.
-m/z foreground and background values are annotated together with identical
-settings. All mapped candidate RaMP IDs are retained; ambiguous mass matches
-are not confirmed compound identifications. In a combined analysis, genes
-and compounds are counted as individual RaMP IDs in a single pooled test.
+By default (\code{ambiguity = "exclude"}), multi-compound m/z peaks are dropped
+(warning if \verb{> 50\%} of mapped peaks are excluded) and unambiguous adducts
+collapse to canonical \verb{RAMP_C_*} compounds; \code{ambiguity = "empirical"} and
+\code{ambiguity = "permutation"} retain ambiguous peaks as empirical adduct/isotope
+groups (approximate under isomer ambiguity); and \code{ambiguity = "expand"}
+retains legacy candidate-compound counting (which inflates counts on
+isomer-rich panels). Retained and excluded mapped peak counts are reported in
+\code{mz_peaks_retained} and \code{mz_peaks_excluded} (\code{NA} when \code{mzs} are not
+supplied). Ambiguous mass matches are not confirmed compound identifications.
 }
 \examples{
 data(spamtp_example)

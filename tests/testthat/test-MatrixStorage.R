@@ -149,7 +149,11 @@ test_that("DelayedArray and sparse checks, delayed merging, and Cardinal convers
     rna <- Matrix::Matrix(c(2, 0, 4, 6), nrow = 1, ncol = 4, sparse = TRUE,
         dimnames = list("gene1", paste0("p", 1:4)))
     spe <- addTranscriptome(spe, rna)
-    merged_obj <- createMergedModalityAssay(spe, modalities = c("main", "transcriptome"))
+    merged_obj <- createMergedModalityAssay(
+        spe,
+        modalities = c("main", "transcriptome"),
+        assayName = "counts"
+    )
     merged_assay <- SummarizedExperiment::assay(
         SingleCellExperiment::altExp(merged_obj, "merged"), "scaled"
     )
@@ -197,7 +201,7 @@ test_that("findAllDEMs handles missing sample_id in spatial blocks and guards un
         spatialCoords = cbind(x = rep(1:6, 5), y = rep(1:5, each = 6))
     )
     SummarizedExperiment::colData(spe)$sample_id <- NULL
-    expect_error(findAllDEMs(spe, "region", assayName = "counts"), "untransformed `counts`")
+    expect_error(findAllDEMs(spe, "region", assayName = "counts"), "untransformed.*counts")
     res <- findAllDEMs(spe, "region", spatialBlocks = 3, verbose = FALSE)
     expect_identical(res$status, "completed")
     expect_true(all(res$DEMs$stability_fits > 0L))
@@ -416,10 +420,8 @@ test_that("rowData and colData updates preserve CharacterList columns and mcols"
     expect_s4_class(SummarizedExperiment::rowData(f_spe)$tags, "CharacterList")
 
     # findSpatiallyVariableMetabolites preserves CharacterList
-    if (requireNamespace("ape", quietly = TRUE)) {
-        sv <- findSpatiallyVariableMetabolites(spe, nfeatures = 2, verbose = FALSE)
-        expect_s4_class(SummarizedExperiment::rowData(sv)$tags, "CharacterList")
-    }
+    sv <- findSpatiallyVariableMetabolites(spe, nfeatures = 2, verbose = FALSE)
+    expect_s4_class(SummarizedExperiment::rowData(sv)$tags, "CharacterList")
 })
 
 test_that("binSpaMTP preserves assayName and clears stale metadata; addTranscriptome guards names and accepts DelayedMatrix", {
@@ -463,4 +465,15 @@ test_that("markerRanks accepts DataFrame and input validators reject malformed a
     expect_error(flagMatrixPeaks(c(137.0238, 200.1), "DHB", ppm = "5"), "ppm must be")
     expect_error(flagIsotopePeaks(c(399.1436, 400.1466), c(100, 14), ppm = "3"), "ppm must be")
     expect_error(runSpatialGraphPCA(spe, platform = "invalid"), "Incorrect value for platform")
+
+    # R3-7: Shared .classifyAssayScale works without densifying sparse/DelayedMatrix inputs
+    lin_sp <- Matrix::sparseMatrix(i = c(1L, 2L), j = c(1L, 3L), x = c(500, 1200), dims = c(4L, 5L))
+    lin_da <- DelayedArray::DelayedArray(lin_sp)
+    expect_identical(SpaMTP:::.classifyAssayScale(lin_sp, "custom"), "linear")
+    expect_identical(SpaMTP:::.classifyAssayScale(lin_da, "custom"), "linear")
+    expect_identical(SpaMTP:::.classifyAssayScale(NULL, "raw_intensity"), "linear")
+    expect_identical(SpaMTP:::.classifyAssayScale(NULL, "log_tic"), "log")
+    expect_identical(SpaMTP:::.classifyAssayScale(NULL, "z_score"), "scaled")
+    neg_da <- DelayedArray::DelayedArray(matrix(c(-1.2, 0.5, -0.3, 1.4), 2L, 2L))
+    expect_identical(SpaMTP:::.classifyAssayScale(neg_da, "custom"), "scaled")
 })

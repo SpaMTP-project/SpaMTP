@@ -155,6 +155,38 @@
     answer
 }
 
+.scoreGroupMarkers <- function(expression, groups) {
+    raw <- scrapper::scoreMarkers(
+        expression,
+        groups = groups,
+        compute.summary.min.rank = FALSE,
+        compute.summary.median = FALSE,
+        compute.summary.max = FALSE
+    )
+    rn <- rownames(expression)
+    grp_ids <- as.character(raw$group.ids)
+    out <- lapply(grp_ids, function(g) {
+        self_avg <- as.numeric(raw$mean[, g])
+        delta_avg <- as.numeric(raw$delta.mean[[g]]$mean)
+        self_det <- as.numeric(raw$detected[, g])
+        delta_det <- as.numeric(raw$delta.detected[[g]]$mean)
+        S4Vectors::DataFrame(
+            self.average = self_avg,
+            other.average = self_avg - delta_avg,
+            self.detected = self_det,
+            other.detected = self_det - delta_det,
+            mean.logFC.cohen = as.numeric(raw$cohens.d[[g]]$mean),
+            min.logFC.cohen = as.numeric(raw$cohens.d[[g]]$min),
+            mean.AUC = as.numeric(raw$auc[[g]]$mean),
+            min.AUC = as.numeric(raw$auc[[g]]$min),
+            mean.logFC.detected = delta_det,
+            min.logFC.detected = as.numeric(raw$delta.detected[[g]]$min),
+            row.names = rn
+        )
+    })
+    stats::setNames(out, grp_ids)
+}
+
 .nativeRegionMarkers <- function(
     data, ident, altExp, assayName, minRegionSize,
     spatialBlocks, seed, annotationColumn
@@ -187,23 +219,7 @@
             reason = "Need at least two regions with minRegionSize observations."
         ))
     }
-    conditions <- new.env(parent = emptyenv())
-    conditions$deprecations <- character()
-    score <- function(expression, groups) {
-        withCallingHandlers(scran::scoreMarkers(expression, groups = groups),
-            warning = function(w) {
-                text <- conditionMessage(w)
-                if (grepl(
-                    "^'(computeMinRank|summarizeAssayByGroup)' is deprecated",
-                    text
-                )) {
-                    conditions$deprecations <- unique(c(conditions$deprecations, text))
-                    invokeRestart("muffleWarning")
-                }
-            }
-        )
-    }
-    fit <- score(E[, valid, drop = FALSE], groups = labels[valid])
+    fit <- .scoreGroupMarkers(E[, valid, drop = FALSE], groups = labels[valid])
     blocks <- .nativeSpatialBlocks(data, spatialBlocks, seed)
     valid_blocks <- unique(stats::na.omit(blocks[valid]))
     omissions <- list()
@@ -213,7 +229,7 @@
         keep <- valid & (is.na(blocks) | blocks != b)
         n <- table(factor(labels[keep], levels = groups))
         if (any(n < minRegionSize)) next
-        omissions[[b]] <- score(E[, keep, drop = FALSE], groups = labels[keep])
+        omissions[[b]] <- .scoreGroupMarkers(E[, keep, drop = FALSE], groups = labels[keep])
     }
     tables <- lapply(groups, function(g) {
         f <- as.data.frame(fit[[g]])
@@ -280,7 +296,7 @@
             status = "completed", DEMs = dems, scores = fit,
             expression = means, samples = data.frame(ident = groups, row.names = groups),
             groups = eligibility, blocks = data.frame(observation = colnames(E), block = blocks),
-            method = "scran::scoreMarkers: pairwise AUC and Cohen effect sizes, equally summarized across other eligible regions; no pixel P values",
+            method = "scrapper::scoreMarkers: pairwise AUC and Cohen effect sizes, equally summarized across other eligible regions; no pixel P values",
             provenance = list(
                 function_name = "findAllDEMs", method = "markers", ident = ident,
                 altExp = altExp, assay = altExp %||% "main", layer = assayName,
@@ -288,8 +304,8 @@
                 min_region_size = minRegionSize, spatial_blocks = spatialBlocks,
                 block_omissions = names(omissions), block_omissions_ineligible = setdiff(valid_blocks, names(omissions)),
                 stability = "Leave one coordinate-only k-means block out; region labels held fixed. Sensitivity, not independent replication or confidence intervals.",
-                seed = seed, upstream_deprecations = conditions$deprecations,
-                scran_version = as.character(utils::packageVersion("scran"))
+                seed = seed, upstream_deprecations = character(0),
+                scrapper_version = as.character(utils::packageVersion("scrapper"))
             )
         ),
         class = c("spamtp_markers", "list")

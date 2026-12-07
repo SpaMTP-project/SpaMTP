@@ -21,6 +21,9 @@
 #' | `normalisation.type` | `normalizationType` |
 #' | `DE.list` | `deList` |
 #' | `logFC_threshold` | `foldChangeThreshold` |
+#' | `fdr`, `target_fdr`, `targetFdr` | `diagnostic`, `targetDecoyRatio` |
+#' | `interactive` (`addSMImage()`) | `launch` |
+#' | `database` (`refineLipids()`) | `grammar` |
 #'
 #' The migration standardises function arguments, candidate tables and workflow
 #' configuration lists. Annotation candidate tables (`queryMZAnnotationIndex()`
@@ -37,7 +40,7 @@
 #' @return This documentation topic describes the argument convention. The
 #'   example reads a migration data frame with `function`, `previous` and
 #'   `current` columns.
-#' @seealso [experimentAccess], [findAllDEMs], [demsHeatmap]
+#' @seealso [SpaMTP-package], [experimentAccess], [findAllDEMs()], [demsHeatmap()]
 #' @examples
 #' migration <- read.csv(system.file("extdata", "argument-renames.csv",
 #'     package = "SpaMTP"), check.names = FALSE)
@@ -48,11 +51,16 @@ NULL
 .argumentNamingCache <- new.env(parent = emptyenv())
 
 .argumentRenameTable <- function() {
-    if (is.null(.argumentNamingCache$renames)) {
-        path <- system.file(
-            "extdata", "argument-renames.csv",
-            package = "SpaMTP"
-        )
+    path <- system.file(
+        "extdata", "argument-renames.csv",
+        package = "SpaMTP"
+    )
+    mtime <- if (nzchar(path) && file.exists(path)) file.mtime(path) else NA
+    if (is.null(.argumentNamingCache$renames) ||
+        !identical(.argumentNamingCache$path, path) ||
+        !identical(.argumentNamingCache$mtime, mtime)) {
+        .argumentNamingCache$path <- path
+        .argumentNamingCache$mtime <- mtime
         .argumentNamingCache$renames <- if (nzchar(path) && file.exists(path)) {
             utils::read.csv(
                 path,
@@ -83,11 +91,37 @@ NULL
         }
     }
     canonical <- function(x) tolower(gsub("[._]", "", x))
+    stem <- function(x) {
+        s <- canonical(x)
+        s <- gsub("normalis", "normaliz", s, fixed = TRUE)
+        s <- gsub("colour", "color", s, fixed = TRUE)
+        sub("s$", "", s)
+    }
     candidates <- unique(setdiff(candidates, "..."))
     if (length(candidates)) {
         matched <- candidates[canonical(candidates) == canonical(arg)]
         if (length(matched) == 1L) {
             return(matched)
+        }
+        matched_stem <- candidates[stem(candidates) == stem(arg)]
+        if (length(matched_stem) == 1L) {
+            return(matched_stem)
+        }
+        synonym_groups <- list(
+            c("colours", "cols", "color", "colors", "colpalette"),
+            c("pointsize", "size", "ptsizefactor"),
+            c("ident", "idents", "groupby", "colourby", "colorby"),
+            c("features", "feature", "mzs", "mz")
+        )
+        arg_canon <- canonical(arg)
+        cand_canon <- canonical(candidates)
+        for (grp in synonym_groups) {
+            if (arg_canon %in% grp) {
+                hits <- candidates[cand_canon %in% grp]
+                if (length(hits) == 1L) {
+                    return(hits)
+                }
+            }
         }
     }
     if (nrow(renames)) {

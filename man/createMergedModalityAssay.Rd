@@ -9,7 +9,8 @@ createMergedModalityAssay(
   modalities,
   outputExperiment = "merged",
   returnOriginal = TRUE,
-  delayed = TRUE
+  delayed = TRUE,
+  assayName = "logcounts"
 )
 }
 \arguments{
@@ -30,6 +31,12 @@ feature space.}
 and scaling are returned as lazily evaluated \code{DelayedMatrix} objects via
 block processing rather than materialising dense centred matrices in
 memory. Set \code{delayed = FALSE} to materialise an in-memory matrix.}
+
+\item{assayName}{Expression assay name(s) to centre and scale when a modality
+does not already have \code{"scaled"} or \code{"scale.data"}, or the exact assay to
+use when explicitly supplied (default = \code{"logcounts"}). Supply one name or
+one per modality. Never silently falls back to \code{"counts"}.
+See \link{experimentAccess} for the experiment/matrix distinction.}
 }
 \value{
 If \code{returnOriginal = TRUE}, the input SpatialExperiment with
@@ -42,9 +49,11 @@ Accepts paired transcriptomic, proteomic or metabolomic measurements and
 reuses existing scaled assays where available.
 }
 \details{
-Prefers the native \code{scaled} assay, then the legacy \code{scale.data} assay;
-otherwise centres and scales \code{logcounts}, \code{normcounts} or \code{counts} across
-pixels using block-processed row statistics without dense transposition.
+When \code{assayName} is omitted, prefers the native \code{scaled} assay, then the
+legacy \code{scale.data} assay, and otherwise centres and scales \code{logcounts}
+across pixels using block-processed row statistics without dense
+transposition. Supply \code{assayName} explicitly to merge a different assay (such
+as \code{"normcounts"} or \code{"counts"}).
 Constant features become zero.
 The merged values are stored as \code{scaled}, never relabelled as \code{counts}.
 
@@ -55,15 +64,15 @@ the merged values; subset features or pixels beforehand on large datasets.
 }
 \examples{
 x <- SpatialExperiment::SpatialExperiment(
-    assays = list(counts = rbind(a = 1:4, b = 4:1)),
+    assays = list(logcounts = log1p(rbind(a = 1:4, b = 4:1))),
     spatialCoords = cbind(x = 1:4, y = 0),
     colData = S4Vectors::DataFrame(row.names = paste0("p", 1:4))
 )
-rna <- matrix(c(1, 3, 2, 4),
+rna <- log1p(matrix(c(1, 3, 2, 4),
     nrow = 1,
     dimnames = list("gene1", colnames(x))
-)
-x <- addTranscriptome(x, rna)
+))
+x <- addTranscriptome(x, rna, assayName = "logcounts")
 x <- createMergedModalityAssay(x, modalities = c("main", "transcriptome"))
 merged <- SingleCellExperiment::altExp(x, "merged")
 SummarizedExperiment::assay(merged, "scaled")

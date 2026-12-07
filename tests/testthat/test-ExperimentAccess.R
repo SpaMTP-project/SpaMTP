@@ -44,6 +44,7 @@ test_that("matrix replacement changes only the requested alternative experiment"
 
 test_that("merging uses common modality selectors without double-counting aliases", {
     object <- nativeFixture()
+    object <- normalizeSMData(object, "LogNormalize", altExp = "transcriptome", verbose = FALSE)
     SingleCellExperiment::mainExpName(object) <- "MSI"
     for (alias in c("main", "primary", "Spatial", "SPM", "MSI")) {
         merged <- createMergedModalityAssay(object, c(alias, "transcriptome"))
@@ -79,6 +80,7 @@ test_that("merging uses common modality selectors without double-counting aliase
 
 test_that("native scaled values take precedence but legacy values remain readable", {
     object <- nativeFixture()
+    object <- normalizeSMData(object, "LogNormalize", altExp = "transcriptome", verbose = FALSE)
     old <- .assayData(object) + 10
     native <- .assayData(object) + 20
     SummarizedExperiment::assay(object, "scale.data") <- old

@@ -1,5 +1,7 @@
 #### Indexed and chemically constrained m/z annotation ########################
 
+.spamtp_index_cache <- new.env(parent = emptyenv())
+
 # Constants for SpaMTP-specific calculations (matrix products, QC spacings and
 # isotope patterns). Standard adduct ion masses come from MetaboCoreUtils; see
 # adductRules().
@@ -74,14 +76,14 @@ M+H-2H2O    [M+H-H4O2]+    positive 0      2          neutral_loss   M+H  FALSE 
 M+NH4       [M+NH4]+       positive 0      0          salt           M+H  FALSE   FALSE 0.9
 M+Na        [M+Na]+        positive 0      0          salt           M+Na FALSE   TRUE  0.9
 M+K         [M+K]+         positive 0      0          salt           M+K  FALSE   TRUE  0.8
-M+2H        [M+2H]2+       positive 0      0          multicharged   M+H  FALSE   FALSE 0.8
-M+H+Na      [M+H+Na]2+     positive 0      0          multicharged   M+Na FALSE   TRUE  0.7
-M+2Na       [M+2Na]2+      positive 0      0          multicharged   M+Na FALSE   TRUE  0.65
-M+H+K       [M+H+K]2+      positive 0      0          multicharged   M+K  FALSE   TRUE  0.65
-M+3H        [M+3H]3+       positive 0      0          multicharged   M+H  FALSE   FALSE 0.65
-M+2H+Na     [M+2H+Na]3+    positive 0      0          multicharged   M+Na FALSE   TRUE  0.55
-M+H+2Na     [M+H+Na2]3+    positive 0      0          multicharged   M+Na FALSE   TRUE  0.5
-M+3Na       [M+Na3]3+      positive 0      0          multicharged   M+Na FALSE   TRUE  0.45
+M+2H        [M+2H]2+       positive 0      0          multicharged   M+H  FALSE   FALSE 0.15
+M+H+Na      [M+H+Na]2+     positive 0      0          multicharged   M+Na FALSE   TRUE  0.12
+M+2Na       [M+2Na]2+      positive 0      0          multicharged   M+Na FALSE   TRUE  0.10
+M+H+K       [M+H+K]2+      positive 0      0          multicharged   M+K  FALSE   TRUE  0.10
+M+3H        [M+3H]3+       positive 0      0          multicharged   M+H  FALSE   FALSE 0.05
+M+2H+Na     [M+2H+Na]3+    positive 0      0          multicharged   M+Na FALSE   TRUE  0.04
+M+H+2Na     [M+H+Na2]3+    positive 0      0          multicharged   M+Na FALSE   TRUE  0.03
+M+3Na       [M+Na3]3+      positive 0      0          multicharged   M+Na FALSE   TRUE  0.03
 M+2Na-H     [M+2Na-H]+     positive 1      0          metal_exchange M+Na FALSE   TRUE  0.65
 M+2K-H      [M+2K-H]+      positive 1      0          metal_exchange M+K  FALSE   TRUE  0.5
 M+ACN+H     [M+C2H3N+H]+   positive 0      0          solvent        M+H  FALSE   FALSE 0.5
@@ -97,8 +99,8 @@ M+DMSO+H    [M+C2H6OS+H]+  positive 0      0          solvent        M+H  FALSE 
 2M+ACN+H    [2M+C2H3N+H]+  positive 0      0          multimer       M+H  FALSE   FALSE 0.3
 2M+ACN+Na   [2M+C2H3N+Na]+ positive 0      0          multimer       M+Na FALSE   TRUE  0.3
 M-H         [M-H]-         negative 1      0          simple         M-H  FALSE   FALSE 1
-M-2H        [M-2H]2-       negative 2      0          multicharged   M-H  FALSE   FALSE 0.8
-M-3H        [M-3H]3-       negative 3      0          multicharged   M-H  FALSE   FALSE 0.6
+M-2H        [M-2H]2-       negative 2      0          multicharged   M-H  FALSE   FALSE 0.15
+M-3H        [M-3H]3-       negative 3      0          multicharged   M-H  FALSE   FALSE 0.05
 M+Cl        [M+Cl]-        negative 0      0          salt           M-H  TRUE    FALSE 0.65
 M+Br        [M+Br]-        negative 0      0          salt           M-H  TRUE    FALSE 0.55
 M+Na-2H     [M+Na-2H]-     negative 2      0          metal_exchange M-H  FALSE   TRUE  0.6
@@ -479,6 +481,11 @@ maldiMatrixProfiles <- function(matrix = NULL) {
 #' @param includeStandard Include the validated ordinary adduct rules.
 #' @param includeMatrixProducts Include validated matrix-adduct or reactive
 #'   product rules.
+#' @param includeComplex Include multiply charged ions, multimers,
+#'   metal-exchange ions, ammonium adducts, and electrospray solvent clusters in
+#'   addition to the singly charged MALDI-plausible preset. Defaults to `FALSE`
+#'   for named MALDI matrices (`"DHB"`, `"CHCA"`, `"9AA"`, `"DAN"`, `"FMP10"`,
+#'   etc.) and `TRUE` when `maldiMatrix` is `"none"`.
 #'
 #' @return A validated adduct/reaction rule data frame accepted by
 #'   [buildMZAnnotationIndex()].
@@ -488,14 +495,37 @@ maldiMatrixProfiles <- function(matrix = NULL) {
 maldiMatrixRules <- function(
     maldiMatrix, polarity = NULL,
     includeStandard = TRUE,
-    includeMatrixProducts = TRUE
+    includeMatrixProducts = TRUE,
+    includeComplex = FALSE
 ) {
     matrix <- .normalise_maldi_matrix(maldiMatrix)
+    if (missing(includeComplex) && identical(matrix, "none")) {
+        includeComplex <- TRUE
+    }
+    if (!is.logical(includeComplex) || length(includeComplex) != 1L ||
+        is.na(includeComplex)) {
+        stop("includeComplex must be TRUE or FALSE.", call. = FALSE)
+    }
     profile <- maldiMatrixProfiles(matrix)
     polarity <- .resolve_maldi_polarity(polarity, matrix)
 
+    all_standard <- adductRules(polarity, includeComplex = TRUE)
+    if (!isTRUE(includeStandard)) {
+        selected_standard <- all_standard[0, , drop = FALSE]
+    } else if (isTRUE(includeComplex) || identical(matrix, "none")) {
+        selected_standard <- all_standard
+    } else if (identical(polarity, "positive")) {
+        maldi_pos <- c("M+H", "M+Na", "M+K", "M+H-H2O", "M+H-2H2O")
+        selected_standard <- all_standard[all_standard$name %in% maldi_pos, , drop = FALSE]
+    } else if (identical(polarity, "negative")) {
+        maldi_neg <- c("M-H", "M+Cl", "M-H2O-H")
+        selected_standard <- all_standard[all_standard$name %in% maldi_neg, , drop = FALSE]
+    } else {
+        selected_standard <- all_standard[all_standard$name == "M", , drop = FALSE]
+    }
+
     standard <- .decorate_matrix_rules(
-        adductRules(polarity)[if (isTRUE(includeStandard)) TRUE else FALSE, , drop = FALSE],
+        selected_standard,
         matrix, "standard_adduct", "SpaMTP validated general adduct rules"
     )
     specific <- if (isTRUE(includeMatrixProducts)) {
@@ -622,6 +652,749 @@ maldiMatrixRules <- function(
     if (length(x)) paste(x, collapse = "; ") else NA_character_
 }
 
+.smiles_needs_engine_refresh <- function(
+    smiles_vec,
+    hydroxyl_sites = NULL,
+    phosphate_acid_sites = NULL,
+    sulfonic_acid_sites = NULL,
+    is_pre_2_0 = TRUE,
+    is_pre_2_2 = TRUE
+) {
+    s <- as.character(smiles_vec)
+    valid_s <- !is.na(s) & nzchar(s)
+    if (!any(valid_s)) {
+        return(integer())
+    }
+    s_clean <- ifelse(valid_s, s, "")
+    has_dot <- grepl(".", s_clean, fixed = TRUE)
+    charged_or_dot <- grepl("[+-]|\\.", s_clean)
+    if (!isTRUE(is_pre_2_0)) {
+        if (isTRUE(is_pre_2_2)) {
+            return(which(valid_s & charged_or_dot))
+        }
+        return(integer())
+    }
+
+    no_xo <- gsub("=[OS]|\\[O\\]=|[OS]=|[/\\\\]C=C[/\\\\]", "", s_clean)
+    n_eq <- nchar(no_xo) - nchar(gsub("=", "", no_xo, fixed = TRUE))
+    kekule_cand <- grepl("[0-9%]", s_clean) & (n_eq >= 3L) & grepl("[CN]", no_xo)
+    pyrrolic <- grepl("\\[[0-9]*n[^]]*H|nH", s_clean)
+
+    has_oh <- if (!is.null(hydroxyl_sites)) {
+        !is.na(hydroxyl_sites) & hydroxyl_sites > 0
+    } else {
+        rep(TRUE, length(s_clean))
+    }
+    no_phos <- if (!is.null(phosphate_acid_sites)) {
+        is.na(phosphate_acid_sites) | phosphate_acid_sites == 0
+    } else {
+        rep(TRUE, length(s_clean))
+    }
+    no_sulf <- if (!is.null(sulfonic_acid_sites)) {
+        is.na(sulfonic_acid_sites) | sulfonic_acid_sites == 0
+    } else {
+        rep(TRUE, length(s_clean))
+    }
+    no_Ch_brackets <- gsub(
+        "\\[[0-9]*(?:C(?![a-z])|H(?![a-z]))[^]]*\\]",
+        "",
+        s_clean,
+        perl = TRUE
+    )
+    has_hetero_bracket <- grepl("[", no_Ch_brackets, fixed = TRUE)
+    het_oh <- has_hetero_bracket |
+        grepl("B|Si|As|Se|=S|OO|O\\(O|\\(O\\)O|ClO|OCl|BrO|OBr|IO|OI|FO|OF", s_clean) |
+        (grepl("S", s_clean, fixed = TRUE) & has_oh &
+            (no_sulf | !grepl("S\\(=O\\)\\(=O\\)|S\\(=O\\)=O|O=S\\(=O\\)|O=S=O", s_clean)) &
+            grepl("SO|OS|S\\(O|\\(O\\)S|S\\[O|\\[O\\]S", s_clean)) |
+        (grepl("P", s_clean, fixed = TRUE) & has_oh &
+            (no_phos | grepl("P\\(O\\)\\(O\\)O|OP\\(O\\)O", s_clean)))
+
+    n_special <- grepl("N", s_clean, fixed = TRUE) & (
+        grepl("=N|N=|#N|N#|\\[N|N\\[|NN|NO|ON|NS|SN|NP|PN|NF|FN|NCl|ClN|NBr|BrN|NI|IN", s_clean) |
+            grepl("N\\([^)]*\\)[NOSPBFI]|N[0-9%]+|[NOSPFB][0-9%]+.*N|N.*\\([NOSPFClBrI]|\\([NOSPFClBrI][^)]*\\)N", s_clean)
+    )
+
+    which(valid_s & (has_dot | charged_or_dot | kekule_cand | pyrrolic | het_oh | n_special))
+}
+
+.repair_legacy_ps_one <- function(item) {
+    g <- .parse_smiles_graph(item$smiles)
+    if (!isTRUE(g$valid)) {
+        return(list(
+            neg = item$old_neg,
+            dehydration_sites = NA_real_,
+            max_water_losses = NA_real_
+        ))
+    }
+    adj <- .smiles_adjacency(g)
+    el <- g$atoms$element
+    h_cnt <- .smiles_hydrogen_counts(g$atoms, adj)
+    ps_o <- integer()
+    for (i in which(el == "P")) {
+        nb <- adj$heavy_atoms[[i]]
+        ord <- adj$heavy_orders[[i]]
+        nb_el <- el[nb]
+        if (sum(nb_el == "O" & ord >= 1.9) >= 1L) {
+            so <- nb[nb_el == "O" & ord < 1.5]
+            ps_o <- c(ps_o, so[h_cnt[so] > 0])
+        }
+    }
+    for (i in which(el == "S")) {
+        nb <- adj$heavy_atoms[[i]]
+        ord <- adj$heavy_orders[[i]]
+        nb_el <- el[nb]
+        if (sum(nb_el == "O" & ord >= 1.9) >= 2L) {
+            so <- nb[nb_el == "O" & ord < 1.5]
+            ps_o <- c(ps_o, so[h_cnt[so] > 0])
+        }
+    }
+    old_str <- item$old_neg
+    old_ids <- if (is.na(old_str) || old_str == "none" || !nzchar(old_str)) {
+        integer()
+    } else {
+        as.integer(gsub(
+            "^[A-Za-z]+", "", strsplit(old_str, ",", fixed = TRUE)[[1L]]
+        ))
+    }
+    all_ids <- sort(unique(c(old_ids, ps_o)))
+    neg_str <- if (!length(all_ids)) {
+        "none"
+    } else {
+        paste0(el[all_ids], all_ids, collapse = ",")
+    }
+    if (isTRUE(item$need_dehyd)) {
+        dc <- .smiles_dehydration_capacity(
+            graph = g, adj = adj, aromatic = g$atoms$aromatic
+        )
+        list(
+            neg = neg_str,
+            dehydration_sites = as.numeric(dc$dehydration_sites),
+            max_water_losses = as.numeric(dc$max_water_losses)
+        )
+    } else {
+        list(
+            neg = neg_str,
+            dehydration_sites = 0,
+            max_water_losses = 0
+        )
+    }
+}
+
+.notify_stale_smiles_once <- function(sf_version, n_rows = 0L) {
+    ver_label <- if (is.null(sf_version) || !length(sf_version) ||
+        is.na(sf_version) || !nzchar(sf_version)) {
+        "unversioned (< 2.0.0)"
+    } else {
+        as.character(sf_version[[1L]])
+    }
+    show_progress <- !isFALSE(getOption("SpaMTP.smiles_upgrade_progress", TRUE))
+    if (n_rows > 5000L && show_progress) {
+        .spamtp_smiles_state$stale_notified <- TRUE
+        message(
+            "One-time upgrade of precomputed SpaMTPdb SMILES features (",
+            ver_label, " predates SMILES engine ",
+            .SPAMTP_SMILES_ENGINE_VERSION,
+            "; upgrading structural features to ",
+            .SPAMTP_SMILES_ENGINE_VERSION,
+            ", results will be cached for future sessions)..."
+        )
+    } else if (!isTRUE(.spamtp_smiles_state$stale_notified)) {
+        .spamtp_smiles_state$stale_notified <- TRUE
+        message(
+            "Precomputed SpaMTPdb smiles_features (", ver_label,
+            ") predates SMILES engine ", .SPAMTP_SMILES_ENGINE_VERSION,
+            "; upgrading structural features to ", .SPAMTP_SMILES_ENGINE_VERSION, "."
+        )
+    }
+}
+
+.upgrade_legacy_smiles_features <- function(
+    db, smiles_col, matched_rows, sf_version,
+    backend = "auto", BPPARAM = BiocParallel::SerialParam(),
+    defer_completion_msg = FALSE
+) {
+    if (!length(matched_rows)) {
+        return(db)
+    }
+    .notify_stale_smiles_once(sf_version, n_rows = nrow(db))
+
+    is_pre_2_0 <- is.null(sf_version) || !length(sf_version) ||
+        is.na(sf_version) || !nzchar(sf_version) ||
+        tryCatch(
+            base::package_version(sf_version) < base::package_version("2.0.0"),
+            error = function(e) TRUE
+        )
+    is_pre_2_2 <- is_pre_2_0 ||
+        tryCatch(
+            base::package_version(sf_version) <
+                base::package_version(.SPAMTP_SMILES_ENGINE_VERSION),
+            error = function(e) TRUE
+        )
+
+    n <- nrow(db)
+    for (dcol in c("dehydration_sites", "max_water_losses")) {
+        if (!dcol %in% names(db)) {
+            db[[dcol]] <- rep(NA_real_, n)
+        }
+    }
+
+    smiles_sub <- as.character(db[[smiles_col]][matched_rows])
+    oh_sub <- if ("hydroxyl_sites" %in% names(db)) .parseNumeric(db$hydroxyl_sites[matched_rows]) else NULL
+    p_sub <- if ("phosphate_acid_sites" %in% names(db)) .parseNumeric(db$phosphate_acid_sites[matched_rows]) else NULL
+    s_sub <- if ("sulfonic_acid_sites" %in% names(db)) .parseNumeric(db$sulfonic_acid_sites[matched_rows]) else NULL
+
+    # Step A: Vectorised P-OH / S-OH subtraction on unversioned (< 2.0.0) rows
+    if (isTRUE(is_pre_2_0) && !is.null(oh_sub) && !is.null(p_sub) && !is.null(s_sub) &&
+        all(c("alcohol_hydroxyl_sites", "weak_acidic_sites") %in% names(db))) {
+        valid_mask <- if ("structure_valid" %in% names(db)) {
+            !is.na(db$structure_valid[matched_rows]) & as.logical(db$structure_valid[matched_rows])
+        } else {
+            rep(TRUE, length(matched_rows))
+        }
+        hs_delta <- ifelse(valid_mask, pmax(0, p_sub) + pmax(0, s_sub), 0)
+        nz <- is.finite(hs_delta) & hs_delta > 0
+        if (any(nz)) {
+            fix_rows <- matched_rows[nz]
+            delta <- hs_delta[nz]
+            db$hydroxyl_sites[fix_rows] <- pmax(0, .parseNumeric(db$hydroxyl_sites[fix_rows]) - delta)
+            new_alc <- pmax(0, .parseNumeric(db$alcohol_hydroxyl_sites[fix_rows]) - delta)
+            db$alcohol_hydroxyl_sites[fix_rows] <- new_alc
+            db$weak_acidic_sites[fix_rows] <- pmax(0, .parseNumeric(db$weak_acidic_sites[fix_rows]) - delta)
+            if ("structure_evidence" %in% names(db)) {
+                ev <- as.character(db$structure_evidence[fix_rows])
+                has_ev <- !is.na(ev) & nzchar(ev)
+                if (any(has_ev)) {
+                    db$structure_evidence[fix_rows[has_ev]] <- mapply(
+                        function(txt, n_alc) {
+                            sub("alcohol-OH=[0-9]+", paste0("alcohol-OH=", as.integer(round(n_alc))), txt)
+                        },
+                        ev[has_ev],
+                        new_alc[has_ev],
+                        USE.NAMES = FALSE
+                    )
+                }
+            }
+        }
+    }
+
+    # Step B: Re-parse all SMILES matching any rule-updated motif up to 2.2.0
+    rel_refresh <- .smiles_needs_engine_refresh(
+        smiles_sub,
+        hydroxyl_sites = oh_sub,
+        phosphate_acid_sites = p_sub,
+        sulfonic_acid_sites = s_sub,
+        is_pre_2_0 = is_pre_2_0,
+        is_pre_2_2 = is_pre_2_2
+    )
+    is_refreshed_rel <- logical(length(matched_rows))
+    if (length(rel_refresh)) {
+        is_refreshed_rel[rel_refresh] <- TRUE
+        refresh_rows <- matched_rows[rel_refresh]
+        refresh_smiles <- unique(as.character(db[[smiles_col]][refresh_rows]))
+
+        if (!identical(.spamtp_smiles_state$refreshed_version, .SPAMTP_SMILES_ENGINE_VERSION)) {
+            .spamtp_smiles_state$refreshed_smiles <- NULL
+            .spamtp_smiles_state$refreshed_version <- .SPAMTP_SMILES_ENGINE_VERSION
+        }
+        cache <- .spamtp_smiles_state$refreshed_smiles
+        cached_hit <- if (is.data.frame(cache) && nrow(cache)) {
+            match(refresh_smiles, cache$smiles)
+        } else {
+            rep(NA_integer_, length(refresh_smiles))
+        }
+        missing_smiles <- refresh_smiles[is.na(cached_hit)]
+        if (length(missing_smiles)) {
+            show_progress <- (length(missing_smiles) > 1000L || nrow(db) > 5000L) &&
+                !isFALSE(getOption("SpaMTP.smiles_upgrade_progress", TRUE))
+            if (show_progress && length(missing_smiles) > 1000L) {
+                n_miss <- length(missing_smiles)
+                chunk_size <- as.integer(ceiling(n_miss / 4L))
+                chunk_ids <- ceiling(seq_len(n_miss) / chunk_size)
+                chunks <- split(missing_smiles, chunk_ids)
+                n_chunks <- length(chunks)
+                fresh_parts <- vector("list", n_chunks)
+                done_n <- 0L
+                for (ci in seq_len(n_chunks)) {
+                    part <- deconvolveSMILES(
+                        chunks[[ci]],
+                        backend = backend,
+                        strict = FALSE,
+                        BPPARAM = BPPARAM
+                    )
+                    fresh_parts[[ci]] <- part
+                    done_n <- done_n + nrow(part)
+                    pct <- as.integer(round(100 * ci / n_chunks))
+                    if (ci < n_chunks) {
+                        message(
+                            "  SMILES upgrade progress: ", pct, "% (",
+                            done_n, "/", n_miss, " structures)..."
+                        )
+                    } else if (!isTRUE(defer_completion_msg)) {
+                        message(
+                            "  SMILES upgrade progress: 100% (",
+                            done_n, "/", n_miss, " structures)."
+                        )
+                    }
+                }
+                fresh <- do.call(rbind, fresh_parts)
+                rownames(fresh) <- NULL
+            } else {
+                fresh <- deconvolveSMILES(
+                    missing_smiles,
+                    backend = backend,
+                    strict = FALSE,
+                    BPPARAM = BPPARAM
+                )
+            }
+            fresh$structure_smiles <- fresh$smiles
+            fresh$proton_bound_source <- ifelse(
+                fresh$structure_valid, "SMILES-inferred", "unavailable"
+            )
+            cache <- if (is.data.frame(cache) && nrow(cache)) {
+                rbind(cache, fresh)
+            } else {
+                fresh
+            }
+            .spamtp_smiles_state$refreshed_smiles <- cache
+        }
+        hit_row <- match(as.character(db[[smiles_col]][refresh_rows]), cache$smiles)
+        feature_cols <- setdiff(names(cache), "smiles")
+        for (col in feature_cols) {
+            if (!col %in% names(db)) {
+                template <- cache[[col]][1L]
+                template[] <- NA
+                db[[col]] <- rep(template, n)
+            }
+            db[[col]][refresh_rows] <- cache[[col]][hit_row]
+        }
+    }
+
+    # Step C: Ensure zero stale derived columns (negative_site_atoms,
+    # structure_evidence, dehydration_sites, max_water_losses) on unrefreshed rows
+    unref_rel <- which(!is_refreshed_rel)
+    if (length(unref_rel)) {
+        unref_rows <- matched_rows[unref_rel]
+        valid_u <- if ("structure_valid" %in% names(db)) {
+            !is.na(db$structure_valid[unref_rows]) & as.logical(db$structure_valid[unref_rows])
+        } else {
+            rep(FALSE, length(unref_rows))
+        }
+        if (any(valid_u)) {
+            v_rows <- unref_rows[valid_u]
+            alc_v <- if ("alcohol_hydroxyl_sites" %in% names(db)) {
+                .parseNumeric(db$alcohol_hydroxyl_sites[v_rows])
+            } else {
+                rep(NA_real_, length(v_rows))
+            }
+            p_v <- if ("phosphate_acid_sites" %in% names(db)) {
+                .parseNumeric(db$phosphate_acid_sites[v_rows])
+            } else {
+                rep(0, length(v_rows))
+            }
+            s_v <- if ("sulfonic_acid_sites" %in% names(db)) {
+                .parseNumeric(db$sulfonic_acid_sites[v_rows])
+            } else {
+                rep(0, length(v_rows))
+            }
+            has_ps_v <- isTRUE(is_pre_2_0) & (
+                (!is.na(p_v) & p_v > 0) | (!is.na(s_v) & s_v > 0)
+            )
+            if (any(has_ps_v)) {
+                ps_rows <- v_rows[has_ps_v]
+                ps_smiles <- as.character(db[[smiles_col]][ps_rows])
+                ps_old_neg <- if ("negative_site_atoms" %in% names(db)) {
+                    as.character(db$negative_site_atoms[ps_rows])
+                } else {
+                    rep("none", length(ps_rows))
+                }
+                ps_alc <- alc_v[has_ps_v]
+                need_dehyd_ps <- is.na(db$dehydration_sites[ps_rows]) &
+                    !is.na(ps_alc) & ps_alc > 0
+                items <- lapply(seq_along(ps_rows), function(k) {
+                    list(
+                        smiles = ps_smiles[[k]],
+                        old_neg = ps_old_neg[[k]],
+                        need_dehyd = need_dehyd_ps[[k]]
+                    )
+                })
+                ps_out <- BiocParallel::bplapply(
+                    items, .repair_legacy_ps_one, BPPARAM = BPPARAM
+                )
+                new_neg <- vapply(ps_out, `[[`, character(1), "neg")
+                if ("negative_site_atoms" %in% names(db)) {
+                    db$negative_site_atoms[ps_rows] <- new_neg
+                }
+                if ("structure_evidence" %in% names(db)) {
+                    ev_ps <- as.character(db$structure_evidence[ps_rows])
+                    ok_ev <- !is.na(ev_ps) & nzchar(ev_ps)
+                    if (any(ok_ev)) {
+                        db$structure_evidence[ps_rows[ok_ev]] <- mapply(
+                            function(txt, neg_lbl) {
+                                sub("negative-atoms=[^;]+", paste0("negative-atoms=", neg_lbl), txt)
+                            },
+                            ev_ps[ok_ev],
+                            new_neg[ok_ev],
+                            USE.NAMES = FALSE
+                        )
+                    }
+                }
+                miss_d_ps <- is.na(db$dehydration_sites[ps_rows])
+                if (any(miss_d_ps)) {
+                    db$dehydration_sites[ps_rows[miss_d_ps]] <- vapply(
+                        ps_out[miss_d_ps], `[[`, numeric(1), "dehydration_sites"
+                    )
+                    db$max_water_losses[ps_rows[miss_d_ps]] <- vapply(
+                        ps_out[miss_d_ps], `[[`, numeric(1), "max_water_losses"
+                    )
+                }
+            }
+
+            no_ps_rows <- v_rows[!has_ps_v]
+            if (length(no_ps_rows)) {
+                no_ps_alc <- alc_v[!has_ps_v]
+                zero_alc <- is.na(db$dehydration_sites[no_ps_rows]) &
+                    !is.na(no_ps_alc) & no_ps_alc == 0
+                if (any(zero_alc)) {
+                    db$dehydration_sites[no_ps_rows[zero_alc]] <- 0
+                    db$max_water_losses[no_ps_rows[zero_alc]] <- 0
+                }
+                pos_alc <- is.na(db$dehydration_sites[no_ps_rows]) &
+                    (is.na(no_ps_alc) | no_ps_alc > 0)
+                if (any(pos_alc)) {
+                    alc_rows <- no_ps_rows[pos_alc]
+                    alc_smiles <- unique(as.character(db[[smiles_col]][alc_rows]))
+                    if (isTRUE(defer_completion_msg) && length(alc_smiles) > 1000L &&
+                        !isFALSE(getOption("SpaMTP.smiles_upgrade_progress", TRUE))) {
+                        message(
+                            "  SMILES upgrade progress: 90% (verifying dehydration capacity for ",
+                            length(alc_smiles), " structures)..."
+                        )
+                    }
+                    dc_list <- BiocParallel::bplapply(
+                        alc_smiles, .smiles_dehydration_capacity, BPPARAM = BPPARAM
+                    )
+                    m_idx <- match(as.character(db[[smiles_col]][alc_rows]), alc_smiles)
+                    ds_u <- vapply(dc_list, function(x) as.numeric(x$dehydration_sites), numeric(1))
+                    mw_u <- vapply(dc_list, function(x) as.numeric(x$max_water_losses), numeric(1))
+                    db$dehydration_sites[alc_rows] <- ds_u[m_idx]
+                    db$max_water_losses[alc_rows] <- mw_u[m_idx]
+                }
+            }
+        }
+    }
+    db
+}
+
+.smiles_cache_dir <- function() {
+    cfg <- getOption("SpaMTP.smiles_cache_dir")
+    if (is.character(cfg) && length(cfg) == 1L &&
+        !is.na(cfg) && nzchar(trimws(cfg))) {
+        return(cfg)
+    }
+    tools::R_user_dir("SpaMTP", which = "cache")
+}
+
+.smiles_cache_writable <- function(cache_dir, create = TRUE) {
+    if (!is.character(cache_dir) || length(cache_dir) != 1L ||
+        is.na(cache_dir) || !nzchar(trimws(cache_dir))) {
+        return(FALSE)
+    }
+    if (!dir.exists(cache_dir)) {
+        if (!isTRUE(create)) return(FALSE)
+        dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
+    }
+    dir.exists(cache_dir) && file.access(cache_dir, 2) == 0L
+}
+
+.valid_upgraded_sf <- function(obj, expected_n) {
+    is.data.frame(obj) &&
+        identical(nrow(obj), as.integer(expected_n)) &&
+        identical(.smiles_features_version(obj), .SPAMTP_SMILES_ENGINE_VERSION) &&
+        all(c(
+            "negative_site_atoms", "structure_evidence",
+            "dehydration_sites", "max_water_losses"
+        ) %in% names(obj))
+}
+
+.with_smiles_cache_lock <- function(cache_dir, expr, timeout_sec = 30) {
+    if (!.smiles_cache_writable(cache_dir, create = TRUE)) {
+        return(NULL)
+    }
+    lock_dir <- file.path(cache_dir, ".spamtp_smiles_bfc.lockdir")
+    deadline <- proc.time()[["elapsed"]] + timeout_sec
+    acquired <- FALSE
+    repeat {
+        if (dir.create(lock_dir, recursive = FALSE, showWarnings = FALSE)) {
+            acquired <- TRUE
+            break
+        }
+        info <- file.info(lock_dir)
+        if (!is.na(info$mtime) &&
+            difftime(Sys.time(), info$mtime, units = "secs") > 180) {
+            unlink(lock_dir, recursive = TRUE)
+            next
+        }
+        if (proc.time()[["elapsed"]] >= deadline) break
+        Sys.sleep(0.05)
+    }
+    if (!acquired) return(NULL)
+    on.exit(unlink(lock_dir, recursive = TRUE), add = TRUE)
+    force(expr)
+}
+
+.smiles_cache_key <- function(precomputed, feature_key = NULL) {
+    if (is.null(feature_key)) {
+        feature_key <- .first_existing_column(
+            precomputed, c("smiles", "structure_smiles", "iso_smiles"),
+            required = FALSE
+        )
+    }
+    smiles_chr <- as.character(unname(precomputed[[feature_key]]))
+    col_names <- as.character(unname(names(precomputed)))
+    paste0(
+        "spamtp_sf_v", .SPAMTP_SMILES_ENGINE_VERSION,
+        "_pkg", as.character(utils::packageVersion("SpaMTP")),
+        "_n", length(smiles_chr),
+        "_", rlang::hash(list(smiles_chr, col_names))
+    )
+}
+
+.load_bfc_smiles_features <- function(rname, expected_n) {
+    if (isFALSE(getOption("SpaMTP.cache_smiles_features", TRUE))) {
+        return(NULL)
+    }
+    cache_dir <- .smiles_cache_dir()
+    sqlite_path <- file.path(cache_dir, "BiocFileCache.sqlite")
+    if (!dir.exists(cache_dir) || !file.exists(sqlite_path) ||
+        file.access(sqlite_path, 4) != 0L) {
+        return(NULL)
+    }
+    writable <- file.access(cache_dir, 2) == 0L
+    if (writable) {
+        return(tryCatch(
+            {
+                bfc <- BiocFileCache::BiocFileCache(cache_dir, ask = FALSE)
+                hits <- BiocFileCache::bfcquery(
+                    bfc, rname, field = "rname", exact = TRUE
+                )
+                if (nrow(hits) == 0L) return(NULL)
+                rids <- as.character(hits$rid)
+                paths <- unname(BiocFileCache::bfcpath(bfc, rids = rids))
+                found_val <- NULL
+                bad_rids <- character()
+                for (k in rev(seq_along(rids))) {
+                    p <- paths[[k]]
+                    cand <- if (file.exists(p) && file.access(p, 4) == 0L) {
+                        tryCatch(readRDS(p), error = function(e) NULL)
+                    } else {
+                        NULL
+                    }
+                    if (.valid_upgraded_sf(cand, expected_n)) {
+                        if (is.null(found_val)) {
+                            found_val <- cand
+                        }
+                    } else {
+                        bad_rids <- c(bad_rids, rids[[k]])
+                    }
+                }
+                if (length(bad_rids)) {
+                    .with_smiles_cache_lock(cache_dir, {
+                        bfc_clean <- BiocFileCache::BiocFileCache(
+                            cache_dir, ask = FALSE
+                        )
+                        existing <- BiocFileCache::bfcquery(
+                            bfc_clean, rname, field = "rname", exact = TRUE
+                        )
+                        to_drop <- intersect(bad_rids, as.character(existing$rid))
+                        if (length(to_drop)) {
+                            drop_paths <- unname(
+                                BiocFileCache::bfcpath(bfc_clean, rids = to_drop)
+                            )
+                            tryCatch(
+                                BiocFileCache::bfcremove(bfc_clean, rids = to_drop),
+                                error = function(e) NULL
+                            )
+                            for (dp in drop_paths) {
+                                if (file.exists(dp)) unlink(dp)
+                            }
+                        }
+                    })
+                }
+                found_val
+            },
+            error = function(e) NULL
+        ))
+    }
+
+    # Read-only cache directory: inspect sqlite copy in tempdir without writing
+    # lock files into cache_dir.
+    tryCatch(
+        {
+            tmp_ro <- tempfile("spamtp-ro-bfc-")
+            dir.create(tmp_ro, recursive = TRUE, showWarnings = FALSE)
+            on.exit(unlink(tmp_ro, recursive = TRUE), add = TRUE)
+            if (!file.copy(
+                sqlite_path,
+                file.path(tmp_ro, "BiocFileCache.sqlite"),
+                overwrite = TRUE
+            )) {
+                return(NULL)
+            }
+            bfc_ro <- BiocFileCache::BiocFileCache(tmp_ro, ask = FALSE)
+            hits <- BiocFileCache::bfcquery(
+                bfc_ro, rname, field = "rname", exact = TRUE
+            )
+            if (nrow(hits) == 0L) return(NULL)
+            rpaths <- as.character(hits$rpath)
+            for (rp in rev(rpaths)) {
+                cand_paths <- unique(c(rp, file.path(cache_dir, basename(rp))))
+                for (cp in cand_paths) {
+                    if (file.exists(cp) && file.access(cp, 4) == 0L) {
+                        val <- tryCatch(readRDS(cp), error = function(e) NULL)
+                        if (.valid_upgraded_sf(val, expected_n)) {
+                            return(val)
+                        }
+                    }
+                }
+            }
+            NULL
+        },
+        error = function(e) NULL
+    )
+}
+
+.save_bfc_smiles_features <- function(rname, df) {
+    if (isFALSE(getOption("SpaMTP.cache_smiles_features", TRUE))) {
+        return(invisible(FALSE))
+    }
+    cache_dir <- .smiles_cache_dir()
+    if (!.smiles_cache_writable(cache_dir, create = TRUE)) {
+        return(invisible(FALSE))
+    }
+    saved <- tryCatch(
+        .with_smiles_cache_lock(cache_dir, {
+            bfc <- BiocFileCache::BiocFileCache(cache_dir, ask = FALSE)
+            hits <- BiocFileCache::bfcquery(bfc, rname, field = "rname", exact = TRUE)
+            if (nrow(hits) > 0L) {
+                rids <- as.character(hits$rid)
+                paths <- unname(BiocFileCache::bfcpath(bfc, rids = rids))
+                valid_mask <- vapply(paths, function(p) {
+                    if (!file.exists(p) || file.access(p, 4) != 0L) return(FALSE)
+                    val <- tryCatch(readRDS(p), error = function(e) NULL)
+                    .valid_upgraded_sf(val, nrow(df))
+                }, logical(1))
+                if (any(valid_mask)) {
+                    keep_first <- which(valid_mask)[[1L]]
+                    drop_rids <- rids[-keep_first]
+                    if (length(drop_rids)) {
+                        drop_paths <- paths[-keep_first]
+                        tryCatch(
+                            BiocFileCache::bfcremove(bfc, rids = drop_rids),
+                            error = function(e) NULL
+                        )
+                        for (dp in drop_paths) {
+                            if (file.exists(dp)) unlink(dp)
+                        }
+                    }
+                    return(TRUE)
+                }
+                tryCatch(
+                    BiocFileCache::bfcremove(bfc, rids = rids),
+                    error = function(e) NULL
+                )
+                for (dp in paths) {
+                    if (file.exists(dp)) unlink(dp)
+                }
+            }
+            tmp_rds <- tempfile("spamtp-sf-", tmpdir = cache_dir, fileext = ".rds")
+            on.exit(if (file.exists(tmp_rds)) unlink(tmp_rds), add = TRUE)
+            saveRDS(df, tmp_rds, compress = "gzip", version = 3L)
+            BiocFileCache::bfcadd(
+                bfc, rname = rname, fpath = tmp_rds, action = "move"
+            )
+            TRUE
+        }),
+        error = function(e) FALSE
+    )
+    invisible(isTRUE(saved))
+}
+
+.ensure_current_smiles_features <- function(
+    precomputed,
+    feature_key = NULL,
+    backend = "auto",
+    BPPARAM = BiocParallel::SerialParam()
+) {
+    sf_version <- .smiles_features_version(precomputed)
+    if (is.null(feature_key)) {
+        feature_key <- .first_existing_column(
+            precomputed, c("smiles", "structure_smiles", "iso_smiles"),
+            required = FALSE
+        )
+    }
+    if (is.null(feature_key)) {
+        return(as.data.frame(.asDataFrameInput(precomputed), stringsAsFactors = FALSE))
+    }
+    n_expected <- nrow(precomputed)
+    if (!n_expected) {
+        return(as.data.frame(.asDataFrameInput(precomputed), stringsAsFactors = FALSE))
+    }
+    if (!.is_stale_smiles_version(sf_version)) {
+        df <- as.data.frame(.asDataFrameInput(precomputed), stringsAsFactors = FALSE)
+        if (!"smiles_engine_version" %in% names(df)) {
+            df$smiles_engine_version <- rep(as.character(sf_version[[1L]]), nrow(df))
+        }
+        attr(df, "spamtp_smiles_engine_version") <- as.character(sf_version[[1L]])
+        return(df)
+    }
+
+    rname <- .smiles_cache_key(precomputed, feature_key = feature_key)
+
+    if (is.null(.spamtp_smiles_state$upgraded_tables)) {
+        .spamtp_smiles_state$upgraded_tables <- new.env(parent = emptyenv())
+    }
+    mem_env <- .spamtp_smiles_state$upgraded_tables
+    if (exists(rname, envir = mem_env, inherits = FALSE)) {
+        mem_hit <- get(rname, envir = mem_env, inherits = FALSE)
+        if (.valid_upgraded_sf(mem_hit, n_expected)) {
+            return(mem_hit)
+        }
+    }
+
+    bfc_cached <- .load_bfc_smiles_features(rname, expected_n = n_expected)
+    if (.valid_upgraded_sf(bfc_cached, n_expected)) {
+        assign(rname, bfc_cached, envir = mem_env)
+        return(bfc_cached)
+    }
+
+    df <- as.data.frame(.asDataFrameInput(precomputed), stringsAsFactors = FALSE)
+    show_progress <- n_expected > 5000L &&
+        !isFALSE(getOption("SpaMTP.smiles_upgrade_progress", TRUE))
+    upgraded <- .upgrade_legacy_smiles_features(
+        df,
+        smiles_col = feature_key,
+        matched_rows = seq_len(n_expected),
+        sf_version = sf_version,
+        backend = backend,
+        BPPARAM = BPPARAM,
+        defer_completion_msg = show_progress
+    )
+    upgraded$smiles_engine_version <- rep(.SPAMTP_SMILES_ENGINE_VERSION, nrow(upgraded))
+    attr(upgraded, "spamtp_smiles_engine_version") <- .SPAMTP_SMILES_ENGINE_VERSION
+
+    assign(rname, upgraded, envir = mem_env)
+    persisted <- FALSE
+    if (nrow(upgraded) >= 64L || !is.null(getOption("SpaMTP.smiles_cache_dir"))) {
+        persisted <- isTRUE(.save_bfc_smiles_features(rname, upgraded))
+    }
+    if (show_progress) {
+        suffix <- if (persisted) " (cached)." else "."
+        message("  SMILES upgrade progress: 100%", suffix)
+    }
+    upgraded
+}
+
 .normalise_metabolite_db <- function(
     db, collapseIsomers = TRUE,
     inferStructure = c("auto", "never", "always"),
@@ -633,6 +1406,14 @@ maldiMatrixRules <- function(
         stop("db must be a data.frame, data.table, or S4Vectors::DataFrame.")
     }
     database_metadata <- attr(db, "spamtp_database", exact = TRUE)
+    input_sf_version <- .smiles_features_version(db)
+    resolved_sf_version <- if (!is.null(input_sf_version) &&
+        length(input_sf_version) == 1L && !is.na(input_sf_version) &&
+        nzchar(input_sf_version)) {
+        as.character(input_sf_version)
+    } else {
+        NA_character_
+    }
     inferStructure <- match.arg(inferStructure)
     structureBackend <- match.arg(structureBackend)
     db <- .asDataFrameInput(db)
@@ -664,61 +1445,135 @@ maldiMatrixRules <- function(
     )
     needs_precomputed <- !"structure_valid" %in% names(db) ||
         !any(!is.na(db$structure_valid) & db$structure_valid)
-    if (inferStructure == "auto" && !is.null(smiles_col) && isTRUE(needs_precomputed) &&
-        is.list(database_metadata) &&
-        identical(database_metadata$source, "spamtpdb")) {
+    runtime_limit <- getOption("SpaMTP.max_runtime_smiles", 5000L)
+    runtime_limit <- .parseInteger(runtime_limit)
+    if (length(runtime_limit) != 1L || is.na(runtime_limit) ||
+        runtime_limit < 0L) {
+        runtime_limit <- 5000L
+    }
+    from_spamtpdb <- is.list(database_metadata) &&
+        identical(database_metadata$source, "spamtpdb")
+    looks_like_ramp <- !is.null(smiles_col) && "ramp_id" %in% names(db)
+    initial_smiles_count <- if (!is.null(smiles_col)) {
+        s <- as.character(db[[smiles_col]])
+        length(unique(s[!is.na(s) & nzchar(s)]))
+    } else {
+        0L
+    }
+    try_precomputed <- inferStructure == "auto" &&
+        !is.null(smiles_col) &&
+        isTRUE(needs_precomputed) &&
+        (from_spamtpdb || looks_like_ramp)
+    if (isTRUE(try_precomputed)) {
         precomputed <- tryCatch(
-            .spamtp_db_resource(
-                "smiles_features",
-                version = database_metadata$version %||% "latest",
-                source = "spamtpdb",
-                localDir = database_metadata$local_dir,
-                offline = isTRUE(database_metadata$offline)
-            ),
-            error = function(e) NULL
+            if (from_spamtpdb) {
+                .spamtp_db_resource(
+                    "smiles_features",
+                    version = database_metadata$version %||% "latest",
+                    source = "spamtpdb",
+                    localDir = database_metadata$local_dir,
+                    offline = isTRUE(database_metadata$offline)
+                )
+            } else {
+                .spamtp_db_resource(
+                    "smiles_features",
+                    version = "latest",
+                    source = "spamtpdb",
+                    offline = TRUE
+                )
+            },
+            error = function(e) {
+                if (isTRUE(from_spamtpdb)) {
+                    warning(
+                        "Could not load precomputed SpaMTPdb smiles_features (",
+                        conditionMessage(e),
+                        "); proceeding without precomputed structure priors.",
+                        call. = FALSE
+                    )
+                }
+                NULL
+            }
         )
-        if (is.data.frame(precomputed)) {
+        if (.isTabular(precomputed)) {
+            precomputed_df <- .asDataFrameInput(precomputed)
             feature_key <- .first_existing_column(
-                precomputed, c("smiles", "structure_smiles", "iso_smiles"),
+                precomputed_df, c("smiles", "structure_smiles", "iso_smiles"),
                 required = FALSE
             )
             if (!is.null(feature_key)) {
-                feature_row <- match(
+                raw_match <- match(
                     as.character(db[[smiles_col]]),
-                    as.character(precomputed[[feature_key]])
+                    as.character(precomputed_df[[feature_key]])
                 )
-                feature_columns <- setdiff(names(precomputed), feature_key)
-                for (column in feature_columns) {
-                    if (!column %in% names(db)) {
-                        db[[column]] <- precomputed[[column]][feature_row]
+                matched_rows <- which(!is.na(raw_match))
+                matched_n <- length(matched_rows)
+                if (matched_n > 0L) {
+                    if (!from_spamtpdb) {
+                        message(
+                            "Joined precomputed SpaMTPdb smiles_features for ",
+                            format(matched_n, big.mark = ","), " of ",
+                            format(nrow(db), big.mark = ","),
+                            " rows by SMILES match (spamtp_database attribute was absent)."
+                        )
                     }
+                    # Upgrade precomputed table before joining (cached in memory
+                    # and BiocFileCache across sessions)
+                    precomputed <- .ensure_current_smiles_features(
+                        precomputed,
+                        feature_key = feature_key,
+                        backend = structureBackend,
+                        BPPARAM = BPPARAM
+                    )
+                    feature_row <- match(
+                        as.character(db[[smiles_col]]),
+                        as.character(precomputed[[feature_key]])
+                    )
+                    feature_columns <- setdiff(names(precomputed), feature_key)
+                    for (column in feature_columns) {
+                        if (!column %in% names(db)) {
+                            db[[column]] <- precomputed[[column]][feature_row]
+                        }
+                    }
+                    resolved_sf_version <- .smiles_features_version(precomputed) %||%
+                        .SPAMTP_SMILES_ENGINE_VERSION
+                    attr(db, "spamtp_smiles_engine_version") <- resolved_sf_version
                 }
             }
         }
     }
     if (!is.null(smiles_col) && inferStructure != "never") {
         has_smiles <- !is.na(db[[smiles_col]]) & nzchar(as.character(db[[smiles_col]]))
+        missing_structure <- if (inferStructure == "always" ||
+            !"structure_valid" %in% names(db)) {
+            has_smiles
+        } else {
+            has_smiles & is.na(db$structure_valid)
+        }
         should_infer <- inferStructure == "always" ||
             !"structure_valid" %in% names(db) ||
-            any(has_smiles & is.na(db$structure_valid))
+            any(missing_structure)
         if (isTRUE(should_infer)) {
             structure_count <- length(unique(as.character(
-                db[[smiles_col]][!is.na(db[[smiles_col]]) & nzchar(db[[smiles_col]])]
+                db[[smiles_col]][missing_structure]
             )))
-            runtime_limit <- getOption("SpaMTP.max_runtime_smiles", 5000L)
-            runtime_limit <- .parseInteger(runtime_limit)
-            if (length(runtime_limit) != 1L || is.na(runtime_limit) ||
-                runtime_limit < 0L) {
-                runtime_limit <- 5000L
-            }
             if (inferStructure == "auto" &&
                 structure_count > runtime_limit) {
+                attr_hint <- if (looks_like_ramp && !from_spamtpdb) {
+                    paste0(
+                        " Note: this RaMP-like table lacked attr(db, 'spamtp_database') ",
+                        "(often dropped by dplyr::filter() or as.data.frame()) and no ",
+                        "cached/local SpaMTPdb smiles_features resource was available offline."
+                    )
+                } else {
+                    ""
+                }
                 warning(
                     "Skipping runtime SMILES decomposition for ",
                     format(structure_count, big.mark = ","), " unique structures ",
                     "(SpaMTP.max_runtime_smiles = ", runtime_limit, "). Use a ",
                     "SpaMTPdb resource with precomputed structural fields, set ",
                     "inferStructure = 'always', or raise the option explicitly.",
+                    attr_hint,
                     call. = FALSE
                 )
             } else {
@@ -728,6 +1583,11 @@ maldiMatrixRules <- function(
                     overwrite = inferStructure == "always", strict = FALSE,
                     BPPARAM = BPPARAM
                 )
+                ver_after <- .smiles_features_version(db)
+                if (!is.null(ver_after) && length(ver_after) == 1L &&
+                    !is.na(ver_after) && nzchar(ver_after)) {
+                    resolved_sf_version <- as.character(ver_after)
+                }
             }
         }
     }
@@ -926,9 +1786,13 @@ maldiMatrixRules <- function(
             }
         }
     }
+    if (!any(!is.na(compounds$structure_valid) & compounds$structure_valid)) {
+        resolved_sf_version <- NA_character_
+    }
     rownames(compounds) <- NULL
     attr(compounds, "structure_records") <- structure_records
     attr(compounds, "structure_record_rows") <- structure_record_rows
+    attr(compounds, "smiles_engine_version") <- resolved_sf_version
     compounds
 }
 
@@ -943,12 +1807,65 @@ maldiMatrixRules <- function(
     }
     status <- rep("not_required", n)
     keep <- rep(TRUE, n)
-    for (j in which(rules$water_loss > 0L)) {
-        smiles <- compounds$smiles[[j]]
-        missing_prior <- !"positive_mode_score" %in% names(compounds) ||
+    w_rows <- which(rules$water_loss > 0L)
+    if (!length(w_rows)) {
+        return(list(compounds = compounds, keep = keep, status = status))
+    }
+
+    has_pos_col <- "positive_mode_score" %in% names(compounds)
+    has_alc_col <- "alcohol_hydroxyl_sites" %in% names(compounds)
+    has_form_col <- "formula" %in% names(compounds)
+    mw_vec <- compounds$max_water_losses
+    ds_vec <- compounds$dehydration_sites
+    sv_vec <- compounds$structure_valid
+    se_vec <- compounds$structure_evidence
+    sm_vec <- compounds$smiles
+    req_vec <- rules$water_loss
+
+    # Fast-path rows whose structure_valid, positive_mode_score, and max_water_losses are already finite
+    pos_ok <- if (has_pos_col) {
+        is.finite(compounds$positive_mode_score[w_rows])
+    } else {
+        rep(TRUE, length(w_rows))
+    }
+    fast_mask <- !is.na(sv_vec[w_rows]) & sv_vec[w_rows] &
+        is.finite(mw_vec[w_rows]) & pos_ok
+    if (any(fast_mask)) {
+        fw <- w_rows[fast_mask]
+        f_cap <- mw_vec[fw]
+        f_req <- req_vec[fw]
+        f_ok <- f_cap >= f_req
+        if (any(f_ok) && has_form_col) {
+            f_chk <- fw[f_ok]
+            u_fm <- unique(compounds$formula[f_chk])
+            o_cnt <- vapply(
+                u_fm,
+                function(fm) .element_count(fm, "O", formulaCache),
+                numeric(1),
+                USE.NAMES = FALSE
+            )
+            h_cnt <- vapply(
+                u_fm,
+                function(fm) .element_count(fm, "H", formulaCache),
+                numeric(1),
+                USE.NAMES = FALSE
+            )
+            m_fm <- match(compounds$formula[f_chk], u_fm)
+            o_ok <- !is.na(o_cnt[m_fm]) & o_cnt[m_fm] >= req_vec[f_chk]
+            h_ok <- !is.na(h_cnt[m_fm]) & h_cnt[m_fm] >= 2L * req_vec[f_chk]
+            f_ok[f_ok] <- o_ok & h_ok
+        }
+        keep[fw] <- f_ok
+        status[fw] <- ifelse(f_ok, "structure-compatible", "insufficient")
+    }
+
+    slow_rows <- w_rows[!fast_mask]
+    for (j in slow_rows) {
+        smiles <- sm_vec[[j]]
+        missing_prior <- !has_pos_col ||
             !is.finite(compounds$positive_mode_score[[j]])
         if (inferStructure != "never" &&
-            (!isTRUE(compounds$structure_valid[[j]]) || missing_prior) &&
+            (!isTRUE(sv_vec[[j]]) || missing_prior) &&
             !is.na(smiles) && nzchar(smiles)) {
             full_key <- paste0("full\n", smiles)
             if (!exists(full_key, envir = cache, inherits = FALSE)) {
@@ -960,18 +1877,21 @@ maldiMatrixRules <- function(
                     compounds[[column]][[j]] <- features[[column]]
                 }
             }
+            sv_vec[[j]] <- compounds$structure_valid[[j]]
+            mw_vec[[j]] <- compounds$max_water_losses[[j]]
+            ds_vec[[j]] <- compounds$dehydration_sites[[j]]
             assign(smiles, features[c("dehydration_sites", "max_water_losses")],
                 envir = cache
             )
         }
-        capacity <- compounds$max_water_losses[[j]]
+        capacity <- mw_vec[[j]]
         if (!is.finite(capacity) &&
-            isTRUE(compounds$structure_valid[[j]]) &&
-            "alcohol_hydroxyl_sites" %in% names(compounds) &&
+            isTRUE(sv_vec[[j]]) &&
+            has_alc_col &&
             isTRUE(compounds$alcohol_hydroxyl_sites[[j]] == 0)) {
             capacity <- 0L
-            compounds$max_water_losses[[j]] <- 0L
-            compounds$dehydration_sites[[j]] <- 0L
+            mw_vec[[j]] <- 0L
+            ds_vec[[j]] <- 0L
         }
         if (!is.finite(capacity) && inferStructure != "never") {
             if (!is.na(smiles) && nzchar(smiles)) {
@@ -984,12 +1904,12 @@ maldiMatrixRules <- function(
                 }
                 details <- get(smiles, envir = cache, inherits = FALSE)
                 capacity <- details$max_water_losses
-                compounds$max_water_losses[[j]] <- capacity
-                compounds$dehydration_sites[[j]] <- details$dehydration_sites
+                mw_vec[[j]] <- capacity
+                ds_vec[[j]] <- details$dehydration_sites
             }
         }
-        required <- rules$water_loss[[j]]
-        atoms_available <- if ("formula" %in% names(compounds)) {
+        required <- req_vec[[j]]
+        atoms_available <- if (has_form_col) {
             isTRUE(.element_count(
                 compounds$formula[[j]], "O", formulaCache
             ) >= required) && isTRUE(.element_count(
@@ -1006,13 +1926,17 @@ maldiMatrixRules <- function(
         } else {
             "insufficient"
         }
-        # A successfully checked motif supplies structure evidence even when a
-        # large, unannotated library skipped full runtime decomposition.
-        if (keep[[j]] && !isTRUE(compounds$structure_valid[[j]])) {
-            compounds$structure_valid[[j]] <- TRUE
-            compounds$structure_evidence[[j]] <-
+        if (keep[[j]] && !isTRUE(sv_vec[[j]])) {
+            sv_vec[[j]] <- TRUE
+            se_vec[[j]] <-
                 "Alcohol OH and adjacent carbon H support the requested water loss"
         }
+    }
+    if (length(slow_rows)) {
+        compounds$max_water_losses <- mw_vec
+        compounds$dehydration_sites <- ds_vec
+        compounds$structure_valid <- sv_vec
+        compounds$structure_evidence <- se_vec
     }
     list(compounds = compounds, keep = keep, status = status)
 }
@@ -1142,6 +2066,25 @@ maldiMatrixRules <- function(
     list(sites = sites, status = status, target = rep(target, n))
 }
 
+.resolve_effective_include_complex <- function(
+    maldiMatrix = NULL,
+    includeComplex = NULL,
+    adducts = NULL
+) {
+    if (!is.null(includeComplex)) {
+        if (!is.logical(includeComplex) || length(includeComplex) != 1L ||
+            is.na(includeComplex)) {
+            stop("includeComplex must be NULL, TRUE, or FALSE.", call. = FALSE)
+        }
+        return(isTRUE(includeComplex))
+    }
+    if (is.null(maldiMatrix) ||
+        identical(.normalise_maldi_matrix(maldiMatrix), "none")) {
+        return(TRUE)
+    }
+    !is.null(adducts)
+}
+
 #' Predict a structure-aware adduct search space from SMILES
 #'
 #' This function applies the same functional-group and ion-mode logic used by
@@ -1158,6 +2101,10 @@ maldiMatrixRules <- function(
 #' @param minStructureScore Minimum rule-specific structural prior marked as
 #'   retained.
 #' @param backend,BPPARAM Passed to [deconvolveSMILES()].
+#' @param includeComplex Optional logical passed to [adductRules()] or
+#'   [maldiMatrixRules()] when `rules` is `NULL`. When `NULL`, named MALDI
+#'   matrices default to `FALSE` (singly charged MALDI-plausible rules) and
+#'   general polarities default to `TRUE`.
 #'
 #' @return A ranked data frame with one row per structure/rule combination.
 #' @examples
@@ -1168,15 +2115,24 @@ predictAdductsFromSMILES <- function(
     smiles, polarity = NULL, maldiMatrix = NULL, rules = NULL,
     minStructureScore = 0.05,
     backend = c("auto", "native"),
-    BPPARAM = BiocParallel::SerialParam()
+    BPPARAM = BiocParallel::SerialParam(),
+    includeComplex = NULL
 ) {
     backend <- match.arg(backend)
     polarity <- .resolve_maldi_polarity(polarity, maldiMatrix)
+    eff_complex <- .resolve_effective_include_complex(
+        maldiMatrix = maldiMatrix,
+        includeComplex = includeComplex
+    )
     if (is.null(rules)) {
         rules <- if (is.null(maldiMatrix)) {
-            adductRules(polarity)
+            adductRules(polarity, includeComplex = eff_complex)
         } else {
-            maldiMatrixRules(maldiMatrix, polarity = polarity)
+            maldiMatrixRules(
+                maldiMatrix,
+                polarity = polarity,
+                includeComplex = eff_complex
+            )
         }
     } else {
         if (!is.null(maldiMatrix)) {
@@ -1311,6 +2267,12 @@ predictAdductsFromSMILES <- function(
 #' @param BPPARAM BiocParallel parameters for runtime SMILES parsing.
 #' @param minStructureScore Minimum rule-specific structural prior retained
 #'   before m/z indexing. Set to zero to rank without structure-based pruning.
+#' @param includeComplex Optional logical controlling whether complex rules
+#'   (multiply charged ions, multimers, metal-exchange ions, ammonium adducts,
+#'   and ESI solvent clusters) are included when `rules` is `NULL`. When `NULL`
+#'   (default), named MALDI matrices use `FALSE` (singly charged MALDI-plausible
+#'   preset unless explicit `adducts` are named) and general non-matrix mode uses
+#'   `TRUE`.
 #'
 #' @return An object of class `spamtp_mz_index`.
 #' @examples
@@ -1326,7 +2288,8 @@ buildMZAnnotationIndex <- function(
     inferStructure = c("auto", "never", "always"),
     structureBackend = c("auto", "native"),
     BPPARAM = BiocParallel::SerialParam(),
-    minStructureScore = 0.05
+    minStructureScore = 0.05,
+    includeComplex = NULL
 ) {
     inferStructure <- match.arg(inferStructure)
     structureBackend <- match.arg(structureBackend)
@@ -1335,11 +2298,20 @@ buildMZAnnotationIndex <- function(
         stop("minStructureScore must be a single number between zero and one.")
     }
     polarity <- .resolve_maldi_polarity(polarity, maldiMatrix)
+    eff_complex <- .resolve_effective_include_complex(
+        maldiMatrix = maldiMatrix,
+        includeComplex = includeComplex,
+        adducts = adducts
+    )
     if (is.null(rules)) {
         rules <- if (is.null(maldiMatrix)) {
-            adductRules(polarity = polarity)
+            adductRules(polarity = polarity, includeComplex = eff_complex)
         } else {
-            maldiMatrixRules(maldiMatrix, polarity = polarity)
+            maldiMatrixRules(
+                maldiMatrix,
+                polarity = polarity,
+                includeComplex = eff_complex
+            )
         }
     } else {
         if (!is.null(maldiMatrix)) {
@@ -1379,8 +2351,10 @@ buildMZAnnotationIndex <- function(
     )
     structure_records <- attr(compounds, "structure_records", exact = TRUE)
     structure_record_rows <- attr(compounds, "structure_record_rows", exact = TRUE)
+    smiles_engine_version <- attr(compounds, "smiles_engine_version", exact = TRUE) %||% NA_character_
     attr(compounds, "structure_records") <- NULL
     attr(compounds, "structure_record_rows") <- NULL
+    attr(compounds, "smiles_engine_version") <- NULL
     if (!nrow(compounds)) {
         stop("No valid formula/monoisotopic-mass records were found in db.")
     }
@@ -1463,7 +2437,9 @@ buildMZAnnotationIndex <- function(
             },
             infer_structure = inferStructure,
             structure_backend = structureBackend,
+            smiles_engine_version = smiles_engine_version,
             min_structure_score = minStructureScore,
+            include_complex = eff_complex,
             database_metadata = attr(db, "spamtp_database", exact = TRUE)
         ),
         class = "spamtp_mz_index"
@@ -1487,7 +2463,24 @@ print.spamtp_mz_index <- function(x, ...) {
     parsed <- sum(!is.na(x$compounds$structure_valid) &
         x$compounds$structure_valid)
     cat("  SMILES structures parsed: ", parsed, "\n", sep = "")
-    cat("  ion/reaction rules: ", nrow(x$rules), "\n", sep = "")
+    ver_label <- if (is.null(x$smiles_engine_version) || is.na(x$smiles_engine_version)) {
+        "none"
+    } else {
+        x$smiles_engine_version
+    }
+    cat("  SMILES engine version: ", ver_label, "\n", sep = "")
+    rule_names <- as.character(x$rules$name)
+    rule_preview <- if (!length(rule_names)) {
+        "none"
+    } else if (length(rule_names) <= 10L) {
+        paste(rule_names, collapse = ", ")
+    } else {
+        paste0(
+            paste(utils::head(rule_names, 10L), collapse = ", "),
+            ", ... (+", length(rule_names) - 10L, " more)"
+        )
+    }
+    cat("  ion/reaction rules: ", nrow(x$rules), " (", rule_preview, ")\n", sep = "")
     cat("  expected ions: ", length(x$expected_mz), "\n", sep = "")
     invisible(x)
 }
@@ -1708,6 +2701,29 @@ queryMZAnnotationIndex <- function(
     if (!inherits(index, "spamtp_mz_index")) {
         stop("index must be created by buildMZAnnotationIndex().")
     }
+    has_parsed_structures <- is.data.frame(index$compounds) &&
+        nrow(index$compounds) > 0L &&
+        "structure_valid" %in% names(index$compounds) &&
+        any(!is.na(index$compounds$structure_valid) &
+            as.logical(index$compounds$structure_valid))
+    if (isTRUE(has_parsed_structures) &&
+        .is_stale_smiles_version(index$smiles_engine_version)) {
+        idx_ver <- index$smiles_engine_version
+        idx_ver_label <- if (is.null(idx_ver) || length(idx_ver) != 1L ||
+            is.na(idx_ver) || !nzchar(idx_ver)) {
+            "unversioned"
+        } else {
+            as.character(idx_ver)
+        }
+        warning(
+            "The supplied m/z annotation index contains structural features ",
+            "from an older SMILES engine (", idx_ver_label,
+            "; current engine is ", .SPAMTP_SMILES_ENGINE_VERSION,
+            "). Rebuild the index with buildMZAnnotationIndex() to apply ",
+            "current ionisation and counter-ion rules.",
+            call. = FALSE
+        )
+    }
     observedMz <- .parseNumeric(observedMz)
     if (!length(observedMz) || any(!is.finite(observedMz) | observedMz <= 0)) {
         stop("observedMz must contain positive finite values.")
@@ -1717,7 +2733,6 @@ queryMZAnnotationIndex <- function(
     }
     spectrum <- .normalise_ms1_spectrum(ms1Spectrum)
     tolerance <- ppm / 1e6
-    results <- vector("list", length(observedMz))
     dehydration_cache <- new.env(parent = emptyenv())
     formula_cache <- new.env(parent = emptyenv())
     lower <- observedMz / (1 + tolerance)
@@ -1726,88 +2741,156 @@ queryMZAnnotationIndex <- function(
     lower_index <- findInterval(lower_open, index$expected_mz)
     upper_index <- findInterval(upper, index$expected_mz)
 
+    hit_parts <- vector("list", length(observedMz))
+    obs_parts <- vector("list", length(observedMz))
+    err_parts <- vector("list", length(observedMz))
     for (i in seq_along(observedMz)) {
-        obs <- observedMz[[i]]
         lo <- lower_index[[i]]
         hi <- upper_index[[i]]
         if (hi <= lo) next
-        hit <- seq.int(lo + 1L, hi)
-        expected <- index$expected_mz[hit]
-        error <- abs(obs - expected) / expected * 1e6
-        keep <- is.finite(error) & error <= ppm
-        if (!any(keep)) next
-        hit <- hit[keep]
-        expected <- expected[keep]
-        error <- error[keep]
-        compounds <- index$compounds[index$compound_idx[hit], , drop = FALSE]
-        rules <- index$rules[index$rule_idx[hit], , drop = FALSE]
-        if (is.null(rules$water_loss)) rules$water_loss <- rep(0L, nrow(rules))
-        if (any(rules$water_loss > 0L) && !is.null(index$structure_records)) {
-            members <- lapply(seq_along(hit), function(j) {
-                if (rules$water_loss[[j]] > 0L) {
-                    index$structure_record_rows[[index$compound_idx[hit[[j]]]]]
-                } else {
-                    NA_integer_
-                }
-            })
-            source_rows <- rep(seq_along(hit), lengths(members))
-            record_rows <- unlist(members, use.names = FALSE)
-            compounds <- compounds[source_rows, , drop = FALSE]
-            original <- !is.na(record_rows)
-            compounds[original, ] <- index$structure_records[
-                record_rows[original], names(compounds),
-                drop = FALSE
-            ]
-            rules <- rules[source_rows, , drop = FALSE]
-            expected <- expected[source_rows]
-            error <- error[source_rows]
-        }
+        h <- seq.int(lo + 1L, hi)
+        exp_h <- index$expected_mz[h]
+        obs_i <- observedMz[[i]]
+        err_h <- abs(obs_i - exp_h) / exp_h * 1e6
+        keep_h <- is.finite(err_h) & err_h <= ppm
+        if (!any(keep_h)) next
+        hit_parts[[i]] <- h[keep_h]
+        obs_parts[[i]] <- rep.int(obs_i, sum(keep_h))
+        err_parts[[i]] <- err_h[keep_h]
+    }
+    hit <- unlist(hit_parts, use.names = FALSE)
+    if (!length(hit)) {
+        return(.empty_annotation_result())
+    }
+    obs_vec <- unlist(obs_parts, use.names = FALSE)
+    obs_group <- rep.int(seq_along(observedMz), lengths(hit_parts))
+    error <- unlist(err_parts, use.names = FALSE)
+    expected <- index$expected_mz[hit]
+
+    n_index_rules <- nrow(index$rules)
+    rule_rows_list <- lapply(seq_len(n_index_rules), function(r) {
+        as.list(index$rules[r, , drop = FALSE])
+    })
+    canon_idx_matrix <- .normalise_maldi_matrix(index$maldi_matrix)
+    idx_profile <- maldiMatrixProfiles(canon_idx_matrix)
+    is_reactive_matrix <- idx_profile$category[[1]] %in%
+        c("reactive_matrix", "otcd_reagent")
+    idx_matrix_target <- idx_profile$target_groups[[1]]
+
+    c_idx_hit <- index$compound_idx[hit]
+    rule_id_vec <- index$rule_idx[hit]
+    rules <- index$rules[rule_id_vec, , drop = FALSE]
+    if (is.null(rules$water_loss)) rules$water_loss <- rep(0L, nrow(rules))
+    if (any(rules$water_loss > 0L) && !is.null(index$structure_records)) {
+        members <- lapply(seq_along(hit), function(j) {
+            if (rules$water_loss[[j]] > 0L) {
+                index$structure_record_rows[[c_idx_hit[[j]]]]
+            } else {
+                NA_integer_
+            }
+        })
+        source_rows <- rep(seq_along(hit), lengths(members))
+        record_rows <- unlist(members, use.names = FALSE)
+        c_idx_exp <- c_idx_hit[source_rows]
+        original <- !is.na(record_rows)
+        rec_orig <- record_rows[original]
+        comp_names <- names(index$compounds)
+        comp_cols <- stats::setNames(
+            lapply(comp_names, function(col) {
+                v <- index$compounds[[col]][c_idx_exp]
+                v[original] <- index$structure_records[[col]][rec_orig]
+                v
+            }),
+            comp_names
+        )
+        compounds <- structure(
+            comp_cols,
+            class = "data.frame",
+            row.names = .set_row_names(length(c_idx_exp))
+        )
+        rule_id_vec <- rule_id_vec[source_rows]
+        rules <- rules[source_rows, , drop = FALSE]
+        expected <- expected[source_rows]
+        error <- error[source_rows]
+        obs_vec <- obs_vec[source_rows]
+        obs_group <- obs_group[source_rows]
+    } else {
+        compounds <- index$compounds[c_idx_hit, , drop = FALSE]
+    }
+    if (any(rules$water_loss > 0L)) {
         dehydration <- .resolve_dehydration(
             compounds, rules, index$infer_structure %||% "auto",
             dehydration_cache, formula_cache
         )
         keep <- dehydration$keep
-        if (!any(keep)) next
+        if (!any(keep)) {
+            unavailable <- vapply(as.list(formula_cache), is.null, logical(1))
+            .warn_formula_evidence(sub("^formula:", "", names(unavailable)[unavailable]))
+            return(.empty_annotation_result())
+        }
         compounds <- dehydration$compounds[keep, , drop = FALSE]
         dehydration_status <- dehydration$status[keep]
+        rule_id_vec <- rule_id_vec[keep]
         rules <- rules[keep, , drop = FALSE]
         expected <- expected[keep]
         error <- error[keep]
-        structure_prior <- lapply(seq_along(error), function(j) {
-            .adduct_structure_prior(
-                compounds[j, , drop = FALSE], rules[j, , drop = FALSE]
-            )
-        })
-        structure_score <- vapply(
-            structure_prior, function(x) x$score[[1]], numeric(1)
-        )
-        structure_status <- vapply(
-            structure_prior, function(x) x$status[[1]], character(1)
-        )
-        structure_rule_evidence <- vapply(
-            structure_prior, function(x) x$rationale[[1]], character(1)
-        )
-        matrix_compatibility <- .matrix_structure_compatibility(
-            compounds, index$maldi_matrix
-        )
+        obs_vec <- obs_vec[keep]
+        obs_group <- obs_group[keep]
+    } else {
+        for (column in c("dehydration_sites", "max_water_losses")) {
+            if (!column %in% names(compounds)) {
+                compounds[[column]] <- rep(NA_real_, nrow(compounds))
+            }
+        }
+        dehydration_status <- rep("not_required", nrow(compounds))
+    }
 
-        mass_score <- if (ppm == 0) {
-            rep(1, length(error))
-        } else {
-            exp(-0.5 * (error / (ppm / 3))^2)
-        }
-        chemical_score <- if (isTRUE(checkFormulaMass)) {
-            vapply(seq_along(error), function(j) {
-                .formula_mass_score(
-                    obs,
-                    compounds$formula[[j]],
-                    rules[j, , drop = FALSE], formula_cache, ppm = ppm
-                )
-            }, numeric(1))
-        } else {
-            rep(1, length(error))
-        }
-        site_status <- vapply(seq_along(error), function(j) {
+    n_cand <- length(error)
+    structure_score <- numeric(n_cand)
+    structure_status <- character(n_cand)
+    structure_rule_evidence <- character(n_cand)
+    u_rule_ids <- unique(rule_id_vec)
+    for (rid in u_rule_ids) {
+        rows_r <- which(rule_id_vec == rid)
+        sp_r <- .adduct_structure_prior(
+            compounds[rows_r, , drop = FALSE],
+            index$rules[rid, , drop = FALSE]
+        )
+        structure_score[rows_r] <- sp_r$score
+        structure_status[rows_r] <- sp_r$status
+        structure_rule_evidence[rows_r] <- sp_r$rationale
+    }
+    matrix_compatibility <- if (is_reactive_matrix) {
+        .matrix_structure_compatibility(compounds, canon_idx_matrix)
+    } else {
+        list(
+            sites = rep(NA_real_, n_cand),
+            status = rep("not_reactive", n_cand),
+            target = rep(idx_matrix_target, n_cand)
+        )
+    }
+
+    mass_score <- if (ppm == 0) {
+        rep(1, n_cand)
+    } else {
+        exp(-0.5 * (error / (ppm / 3))^2)
+    }
+    chemical_score <- if (isTRUE(checkFormulaMass)) {
+        vapply(seq_len(n_cand), function(j) {
+            .formula_mass_score(
+                obs_vec[[j]],
+                compounds$formula[[j]],
+                rule_rows_list[[rule_id_vec[[j]]]],
+                formula_cache, ppm = ppm
+            )
+        }, numeric(1))
+    } else {
+        rep(1, n_cand)
+    }
+    site_status <- if (all(rules$min_reactive_sites <= 0L)) {
+        rep("not_required", n_cand)
+    } else {
+        vapply(seq_len(n_cand), function(j) {
             required_sites <- rules$min_reactive_sites[[j]]
             site_column <- rules$site_count_column[[j]]
             if (required_sites <= 0L) {
@@ -1822,107 +2905,121 @@ queryMZAnnotationIndex <- function(
             }
             if (count >= required_sites) "verified" else "insufficient"
         }, character(1))
-        reactive_site_score <- ifelse(site_status == "unknown", 0.25, 1)
-        isotope_score <- if (isTRUE(checkIsotopes)) {
-            vapply(seq_along(error), function(j) {
-                .isotope_score(
-                    expected[[j]], compounds$formula[[j]],
-                    rules[j, , drop = FALSE], spectrum, ppm, formula_cache
-                )
-            }, numeric(1))
-        } else {
-            rep(NA_real_, length(error))
-        }
-        network_score <- if (isTRUE(checkAdductNetwork)) {
-            vapply(seq_along(error), function(j) {
-                .adduct_family_score(
-                    compounds$exactmass[[j]], rules[j, , drop = FALSE],
-                    index$family_rules, spectrum, ppm
-                )
-            }, numeric(1))
-        } else {
-            rep(NA_real_, length(error))
-        }
+    }
+    reactive_site_score <- ifelse(site_status == "unknown", 0.25, 1)
+    isotope_score <- if (isTRUE(checkIsotopes) && !is.null(spectrum)) {
+        vapply(seq_len(n_cand), function(j) {
+            .isotope_score(
+                expected[[j]], compounds$formula[[j]],
+                rule_rows_list[[rule_id_vec[[j]]]],
+                spectrum, ppm, formula_cache
+            )
+        }, numeric(1))
+    } else {
+        rep(NA_real_, n_cand)
+    }
+    network_score <- if (isTRUE(checkAdductNetwork) && !is.null(spectrum)) {
+        vapply(seq_len(n_cand), function(j) {
+            .adduct_family_score(
+                compounds$exactmass[[j]],
+                rule_rows_list[[rule_id_vec[[j]]]],
+                index$family_rules, spectrum, ppm
+            )
+        }, numeric(1))
+    } else {
+        rep(NA_real_, n_cand)
+    }
 
-        formula_checked <- rules$water_loss > 0L |
-            isTRUE(checkFormulaMass) |
-            (isTRUE(checkIsotopes) && !is.null(spectrum))
-        formula_status <- vapply(seq_along(error), function(j) {
-            if (!formula_checked[[j]]) {
-                return("not_checked")
-            }
-            if (is.null(.formula_counts(compounds$formula[[j]], formula_cache))) {
-                "unavailable"
-            } else {
-                "parsed"
-            }
-        }, character(1))
-        evidence_chemical <- ifelse(is.na(chemical_score), 1, chemical_score)
-        evidence_isotope <- ifelse(is.na(isotope_score), 1, isotope_score)
-        evidence_network <- ifelse(is.na(network_score), 1, network_score)
-        final_score <- mass_score * rules$prior * evidence_chemical * structure_score *
-            reactive_site_score *
-            evidence_isotope * evidence_network
+    formula_checked <- rules$water_loss > 0L |
+        isTRUE(checkFormulaMass) |
+        (isTRUE(checkIsotopes) && !is.null(spectrum))
+    formula_status <- rep("not_checked", n_cand)
+    if (any(formula_checked)) {
+        chk_idx <- which(formula_checked)
+        u_forms <- unique(compounds$formula[chk_idx])
+        u_parsed <- vapply(u_forms, function(fm) {
+            if (is.null(.formula_counts(fm, formula_cache))) "unavailable" else "parsed"
+        }, character(1), USE.NAMES = FALSE)
+        formula_status[chk_idx] <- u_parsed[match(compounds$formula[chk_idx], u_forms)]
+    }
+    evidence_chemical <- ifelse(is.na(chemical_score), 1, chemical_score)
+    evidence_isotope <- ifelse(is.na(isotope_score), 1, isotope_score)
+    evidence_network <- ifelse(is.na(network_score), 1, network_score)
+    multicharge_factor <- ifelse(
+        abs(rules$charge) >= 2L &
+            is.finite(compounds$exactmass) &
+            compounds$exactmass < 250 * abs(rules$charge),
+        0.05,
+        1
+    )
+    effective_rule_prior <- rules$prior * multicharge_factor
+    final_score <- mass_score * effective_rule_prior * evidence_chemical *
+        structure_score * reactive_site_score *
+        evidence_isotope * evidence_network
 
-        out <- data.frame(
-            observed_mz = obs,
-            expected_mz = expected,
-            ppm_error = error,
-            score = final_score,
-            mass_score = mass_score,
-            rule_prior = rules$prior,
-            water_loss = rules$water_loss,
-            dehydration_sites = compounds$dehydration_sites,
-            max_water_losses = compounds$max_water_losses,
-            dehydration_status = dehydration_status,
-            chemical_score = chemical_score,
-            structure_score = structure_score,
-            structure_status = structure_status,
-            structure_rule_evidence = structure_rule_evidence,
-            structure_evidence = compounds$structure_evidence,
-            positive_site_atoms = compounds$positive_site_atoms,
-            negative_site_atoms = compounds$negative_site_atoms,
-            alkali_site_atoms = compounds$alkali_site_atoms,
-            reactive_site_score = reactive_site_score,
-            reactive_site_status = site_status,
-            isotope_score = isotope_score,
-            adduct_network_score = network_score,
-            adduct = rules$name,
-            charge = rules$charge,
-            maldi_matrix = rules$maldi_matrix,
-            rule_class = rules$rule_class,
-            rule_source = rules$rule_source,
-            reactive_group = rules$reactive_group,
-            min_reactive_sites = rules$min_reactive_sites,
-            matrix_target_groups = matrix_compatibility$target,
-            matrix_target_sites = matrix_compatibility$sites,
-            matrix_target_status = matrix_compatibility$status,
-            formula = compounds$formula,
-            formula_status = unname(formula_status),
-            neutral_mass = compounds$exactmass,
-            metabolite_ids = compounds$isomers,
-            inchikeys = compounds$isomers_inchikey,
-            metabolite_names = compounds$isomers_names,
-            ramp_ids = compounds$ramp_ids,
-            stringsAsFactors = FALSE
-        )
-        allowed <- out$score >= minScore
-        # Apply the threshold again after lazy structure resolution.
-        water <- out$water_loss > 0L
-        allowed[water] <- allowed[water] &
-            out$structure_score[water] >= (index$min_structure_score %||% 0.05)
-        out <- out[allowed, , drop = FALSE]
-        duplicate_loss <- out$water_loss > 0L & duplicated(out)
-        results[[i]] <- out[!duplicate_loss, , drop = FALSE]
+    out <- data.frame(
+        observed_mz = obs_vec,
+        expected_mz = expected,
+        ppm_error = error,
+        score = final_score,
+        mass_score = mass_score,
+        rule_prior = effective_rule_prior,
+        water_loss = rules$water_loss,
+        dehydration_sites = compounds$dehydration_sites,
+        max_water_losses = compounds$max_water_losses,
+        dehydration_status = dehydration_status,
+        chemical_score = chemical_score,
+        structure_score = structure_score,
+        structure_status = structure_status,
+        structure_rule_evidence = structure_rule_evidence,
+        structure_evidence = compounds$structure_evidence,
+        positive_site_atoms = compounds$positive_site_atoms,
+        negative_site_atoms = compounds$negative_site_atoms,
+        alkali_site_atoms = compounds$alkali_site_atoms,
+        reactive_site_score = reactive_site_score,
+        reactive_site_status = site_status,
+        isotope_score = isotope_score,
+        adduct_network_score = network_score,
+        adduct = rules$name,
+        charge = rules$charge,
+        maldi_matrix = rules$maldi_matrix,
+        rule_class = rules$rule_class,
+        rule_source = rules$rule_source,
+        reactive_group = rules$reactive_group,
+        min_reactive_sites = rules$min_reactive_sites,
+        matrix_target_groups = matrix_compatibility$target,
+        matrix_target_sites = matrix_compatibility$sites,
+        matrix_target_status = matrix_compatibility$status,
+        formula = compounds$formula,
+        formula_status = formula_status,
+        neutral_mass = compounds$exactmass,
+        metabolite_ids = compounds$isomers,
+        inchikeys = compounds$isomers_inchikey,
+        metabolite_names = compounds$isomers_names,
+        ramp_ids = compounds$ramp_ids,
+        stringsAsFactors = FALSE
+    )
+    allowed <- out$score >= minScore
+    # Apply the threshold again after lazy structure resolution.
+    water <- out$water_loss > 0L
+    allowed[water] <- allowed[water] &
+        out$structure_score[water] >= (index$min_structure_score %||% 0.05)
+    out <- out[allowed, , drop = FALSE]
+    obs_group <- obs_group[allowed]
+    if (any(out$water_loss > 0L)) {
+        w_idx <- which(out$water_loss > 0L)
+        dup_w <- duplicated(cbind(.obs_group = obs_group[w_idx], out[w_idx, , drop = FALSE]))
+        if (any(dup_w)) {
+            out <- out[-w_idx[dup_w], , drop = FALSE]
+        }
     }
 
     unavailable <- vapply(as.list(formula_cache), is.null, logical(1))
     .warn_formula_evidence(sub("^formula:", "", names(unavailable)[unavailable]))
-    result <- do.call(rbind, results)
-    if (is.null(result) || !nrow(result)) {
+    if (!nrow(out)) {
         return(.empty_annotation_result())
     }
-    result <- result[order(result$observed_mz, -result$score, result$ppm_error), , drop = FALSE]
+    result <- out[order(out$observed_mz, -out$score, out$ppm_error), , drop = FALSE]
     rownames(result) <- NULL
     result
 }
@@ -1932,19 +3029,29 @@ queryMZAnnotationIndex <- function(
 .reuse_mz_index <- function(
     index, adducts = NULL, db = NULL, rules = NULL,
     inferStructure = NULL, structureBackend = NULL,
-    minStructureScore = NULL, suppliedBpparam = FALSE
+    minStructureScore = NULL, includeComplex = NULL,
+    suppliedBpparam = FALSE
 ) {
     if (!is.null(db) || !is.null(rules) || suppliedBpparam) {
         stop("With index supplied, omit db, rules and BPPARAM; use buildMZAnnotationIndex() to change them.",
             call. = FALSE)
     }
-    requested <- list(infer_structure = inferStructure,
-        structure_backend = structureBackend, min_structure_score = minStructureScore)
-    argument_names <- c(infer_structure = "inferStructure",
-        structure_backend = "structureBackend", min_structure_score = "minStructureScore")
+    requested <- list(
+        infer_structure = inferStructure,
+        structure_backend = structureBackend,
+        min_structure_score = minStructureScore,
+        include_complex = includeComplex
+    )
+    argument_names <- c(
+        infer_structure = "inferStructure",
+        structure_backend = "structureBackend",
+        min_structure_score = "minStructureScore",
+        include_complex = "includeComplex"
+    )
     for (name in names(requested)) {
         value <- requested[[name]]
-        if (!is.null(value) && !identical(value, index[[name]])) {
+        if (!is.null(value) && !is.null(index[[name]]) &&
+            !identical(value, index[[name]])) {
             stop("The supplied index does not match ", argument_names[[name]],
                 "; rebuild it with buildMZAnnotationIndex().", call. = FALSE)
         }
@@ -1968,16 +3075,173 @@ queryMZAnnotationIndex <- function(
     index
 }
 
+.db_index_fingerprint <- function(db) {
+    db_meta <- attr(db, "spamtp_database", exact = TRUE)
+    sf_ver <- .smiles_features_version(db)
+    col_list <- as.list(db)
+    stripped_cols <- lapply(col_list, function(col) {
+        if (methods::is(col, "Rle")) col <- S4Vectors::decode(col)
+        if (is.factor(col)) as.character(col) else unname(col)
+    })
+    rlang::hash(list(
+        cols = as.character(unname(names(col_list))),
+        nrow = nrow(db),
+        data = stripped_cols,
+        db_source = if (is.list(db_meta)) db_meta$source else NULL,
+        db_version = if (is.list(db_meta)) db_meta$version else NULL,
+        db_local_dir = if (is.list(db_meta)) db_meta$local_dir else NULL,
+        db_offline = if (is.list(db_meta)) isTRUE(db_meta$offline) else NULL,
+        sf_version = sf_ver,
+        loader_body = body(.spamtp_db_resource)
+    ))
+}
+
+.get_or_build_mz_index <- function(
+    db, polarity, adducts = NULL, rules = NULL,
+    maldiMatrix = NULL, collapseIsomers = TRUE,
+    inferStructure = c("auto", "never", "always"),
+    structureBackend = c("auto", "native"),
+    BPPARAM = BiocParallel::SerialParam(),
+    minStructureScore = 0.05,
+    includeComplex = NULL,
+    verbose = FALSE
+) {
+    inferStructure <- match.arg(inferStructure)
+    structureBackend <- match.arg(structureBackend)
+    eff_complex <- .resolve_effective_include_complex(
+        maldiMatrix = maldiMatrix,
+        includeComplex = includeComplex,
+        adducts = adducts
+    )
+    use_cache <- !isFALSE(getOption("SpaMTP.cache_mz_index", TRUE)) &&
+        .isTabular(db)
+    params_key <- NULL
+    key <- NULL
+    if (use_cache) {
+        canon_matrix <- if (is.null(maldiMatrix)) {
+            "unspecified"
+        } else {
+            .normalise_maldi_matrix(maldiMatrix)
+        }
+        canon_adducts <- if (is.null(adducts)) {
+            "<all>"
+        } else {
+            sort(unique(.normalise_adduct_name(adducts)))
+        }
+        rules_sig <- if (is.null(rules)) {
+            "<default>"
+        } else {
+            rlang::hash(as.data.frame(rules, stringsAsFactors = FALSE))
+        }
+        runtime_cap <- if (identical(inferStructure, "auto")) {
+            getOption("SpaMTP.max_runtime_smiles", 5000L)
+        } else {
+            NA_integer_
+        }
+        params_key <- rlang::hash(list(
+            polarity = polarity,
+            maldi_matrix = canon_matrix,
+            adducts = canon_adducts,
+            rules = rules_sig,
+            include_complex = eff_complex,
+            collapse_isomers = isTRUE(collapseIsomers),
+            infer_structure = inferStructure,
+            structure_backend = structureBackend,
+            min_structure_score = as.numeric(minStructureScore),
+            runtime_cap = runtime_cap,
+            smiles_engine = .SPAMTP_SMILES_ENGINE_VERSION,
+            pkg_version = as.character(utils::packageVersion("SpaMTP")),
+            loader_body = body(.spamtp_db_resource)
+        ))
+        cur_keys <- .spamtp_index_cache$.keys %||% character()
+        for (ck in rev(cur_keys)) {
+            if (exists(ck, envir = .spamtp_index_cache, inherits = FALSE)) {
+                entry <- get(ck, envir = .spamtp_index_cache, inherits = FALSE)
+                if (is.list(entry) &&
+                    identical(entry$params_key, params_key) &&
+                    identical(entry$db_ref, db)) {
+                    .spamtp_index_cache$.keys <- c(setdiff(cur_keys, ck), ck)
+                    verbose_message(
+                        messageText = "Reusing cached adduct candidate index ... ",
+                        verbose = verbose
+                    )
+                    return(list(index = entry$index, cached = TRUE))
+                }
+            }
+        }
+        key <- paste0(
+            "idx_",
+            rlang::hash(list(db_fp = .db_index_fingerprint(db), params = params_key))
+        )
+        if (exists(key, envir = .spamtp_index_cache, inherits = FALSE)) {
+            entry <- get(key, envir = .spamtp_index_cache, inherits = FALSE)
+            cached_idx <- if (is.list(entry) && !inherits(entry, "spamtp_mz_index")) {
+                entry$db_ref <- db
+                assign(key, entry, envir = .spamtp_index_cache)
+                entry$index
+            } else {
+                entry
+            }
+            .spamtp_index_cache$.keys <- c(setdiff(cur_keys, key), key)
+            verbose_message(
+                messageText = "Reusing cached adduct candidate index ... ",
+                verbose = verbose
+            )
+            return(list(index = cached_idx, cached = TRUE))
+        }
+    }
+
+    verbose_message(
+        messageText = "Building sorted adduct candidate index ... ",
+        verbose = verbose
+    )
+    built <- buildMZAnnotationIndex(
+        db = db,
+        polarity = polarity,
+        adducts = adducts,
+        rules = rules,
+        maldiMatrix = maldiMatrix,
+        collapseIsomers = collapseIsomers,
+        inferStructure = inferStructure,
+        structureBackend = structureBackend,
+        BPPARAM = BPPARAM,
+        minStructureScore = minStructureScore,
+        includeComplex = includeComplex
+    )
+    if (use_cache && !is.null(key)) {
+        assign(
+            key,
+            list(index = built, params_key = params_key, db_ref = db),
+            envir = .spamtp_index_cache
+        )
+        cur_keys <- c(setdiff(.spamtp_index_cache$.keys %||% character(), key), key)
+        max_entries <- 4L
+        if (length(cur_keys) > max_entries) {
+            evict <- cur_keys[seq_len(length(cur_keys) - max_entries)]
+            for (ek in evict) {
+                if (exists(ek, envir = .spamtp_index_cache, inherits = FALSE)) {
+                    rm(list = ek, envir = .spamtp_index_cache)
+                }
+            }
+            cur_keys <- cur_keys[-seq_len(length(cur_keys) - max_entries)]
+        }
+        .spamtp_index_cache$.keys <- cur_keys
+    }
+    list(index = built, cached = FALSE)
+}
+
 #' Annotate one or more observed m/z values
 #'
-#' Convenience wrapper that builds an index when one is not supplied. Reuse a
-#' pre-built index for repeated or large searches.
+#' Convenience wrapper that builds an index when one is not supplied. Built
+#' indices are cached for the current R session; supply a pre-built `index` from
+#' [buildMZAnnotationIndex()] directly for explicit control across calls.
 #'
 #' @param observedMz Numeric vector of observed m/z values.
 #' @param db Metabolite database used when `index` is `NULL`.
-#' @param index Optional pre-built `spamtp_mz_index`. `adducts` can restrict
-#'   the existing rules; unavailable rules or conflicting construction options
-#'   require a new index. Omit `db`, `rules` and `BPPARAM` when reusing an index.
+#' @param index Optional pre-built `spamtp_mz_index` from
+#'   [buildMZAnnotationIndex()]. `adducts` can restrict the existing rules;
+#'   unavailable rules or conflicting construction options require a new index.
+#'   Omit `db`, `rules` and `BPPARAM` when reusing an index.
 #' @param polarity Ion mode. When `NULL`, infer it from `index` or the matrix
 #'   profile, falling back to positive mode.
 #' @param adducts Optional adduct subset. When `NULL`, retain the complete rule
@@ -1991,9 +3255,11 @@ queryMZAnnotationIndex <- function(
 #' @param databaseSource Database source used when `db = NULL`; see
 #'   [loadSpaMTPDatabase()].
 #' @param databaseLocalDir Optional staged SpaMTPdb resource directory.
-#' @param inferStructure,structureBackend,BPPARAM,minStructureScore
-#'   Structure-aware
-#'   rule-selection arguments passed to [buildMZAnnotationIndex()].
+#' @param offline Logical; if `TRUE`, use only staged local files or a verified
+#'   local `BiocFileCache` when `db = NULL`.
+#' @param inferStructure,structureBackend,BPPARAM,minStructureScore,includeComplex
+#'   Structure-aware rule-selection arguments passed to
+#'   [buildMZAnnotationIndex()].
 #' @param ... Additional arguments passed to [queryMZAnnotationIndex()].
 #'
 #' @return A ranked candidate data frame.
@@ -2011,10 +3277,12 @@ annotateMZ <- function(
     databaseVersion = "latest",
     databaseSource = c("auto", "spamtpdb"),
     databaseLocalDir = NULL,
+    offline = FALSE,
     inferStructure = c("auto", "never", "always"),
     structureBackend = c("auto", "native"),
     BPPARAM = BiocParallel::SerialParam(),
-    minStructureScore = 0.05, ...
+    minStructureScore = 0.05,
+    includeComplex = NULL, ...
 ) {
     if (!is.null(index) && !inherits(index, "spamtp_mz_index")) {
         stop("index must be created by buildMZAnnotationIndex().")
@@ -2030,16 +3298,18 @@ annotateMZ <- function(
                 "chem_props",
                 version = databaseVersion,
                 source = match.arg(databaseSource),
-                localDir = databaseLocalDir
+                localDir = databaseLocalDir,
+                offline = offline
             )
         }
-        index <- buildMZAnnotationIndex(
+        index <- .get_or_build_mz_index(
             db = db, polarity = polarity, adducts = adducts, rules = rules,
             maldiMatrix = maldiMatrix, inferStructure = inferStructure,
             structureBackend = structureBackend,
             BPPARAM = BPPARAM,
-            minStructureScore = minStructureScore
-        )
+            minStructureScore = minStructureScore,
+            includeComplex = includeComplex
+        )$index
     } else if (!identical(index$polarity, polarity)) {
         stop("The supplied index polarity does not match polarity.")
     } else if (!is.null(maldiMatrix) &&
@@ -2050,6 +3320,7 @@ annotateMZ <- function(
             inferStructure = if (!missing(inferStructure)) match.arg(inferStructure),
             structureBackend = if (!missing(structureBackend)) match.arg(structureBackend),
             minStructureScore = if (!missing(minStructureScore)) minStructureScore,
+            includeComplex = if (!missing(includeComplex)) includeComplex,
             suppliedBpparam = !missing(BPPARAM))
     }
     queryMZAnnotationIndex(

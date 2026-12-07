@@ -6,6 +6,7 @@
     if (!all(c("x", "y") %in% colnames(xy))) {
         return(list(html = html, status = status$collect()))
     }
+    wf_assay <- result$settings$workflow_assay %||% "workflow"
     dir.create(file.path(directory, "widgets"), showWarnings = FALSE)
     count <- 0L
     embed <- function(path, title) {
@@ -37,7 +38,7 @@
                 widget <- plot3DFeature(object,
                     features = c(best$feature1, best$feature2),
                     modalities = unname(result$settings$assay_names[c(best$modality1, best$modality2)]),
-                    assayNames = "workflow", names = paste(
+                    assayNames = wf_assay, names = paste(
                         c(best$modality1, best$modality2),
                         c(best$feature1, best$feature2)
                     ),
@@ -102,7 +103,7 @@
                 ident = result$region_analysis$field,
                 regpathway = p$regional, deList = stats::setNames(list(p$identity_markers$DEMs), type),
                 path = folder, smAltExp = p$identity_assay, stAltExp = p$identity_assay,
-                smAssayName = "workflow", stAssayName = "workflow", analyteTypes = type,
+                smAssayName = wf_assay, stAssayName = wf_assay, analyteTypes = type,
                 pathwayIndex = result$resources[[name]]$pathway_index,
                 organism = result$settings$modalities[[name]]$species %||% "custom",
                 database = result$resources[[name]]$pathway_database,

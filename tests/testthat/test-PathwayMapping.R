@@ -225,3 +225,268 @@ test_that("RaMP-only assays exclude unmapped symbols from the measured universe"
         attr(fisher, "pathway_coverage")$measured_members
     )
 })
+
+test_that("createPathwayObject defaults to logcounts and never silently falls back to counts", {
+    f <- pathwayClosureFixture()
+    counts_only <- f$object
+    rna <- SingleCellExperiment::altExp(counts_only, "transcriptome")
+    SummarizedExperiment::assay(rna, "logcounts") <- NULL
+    SingleCellExperiment::altExp(counts_only, "transcriptome") <- rna
+    expect_error(
+        createPathwayObject(counts_only, altExp = "transcriptome", pathwayIndex = f$index),
+        "logcounts"
+    )
+    explicit <- createPathwayObject(
+        counts_only,
+        altExp = "transcriptome", assayName = "counts", pathwayIndex = f$index
+    )
+    expect_true("pathway" %in% SingleCellExperiment::altExpNames(explicit))
+})
+
+test_that("findRegionalPathways deList excludes ambiguous m/z, aggregates adducts deterministically, and omits p_val_adj requirement", {
+    spe <- SpatialExperiment::SpatialExperiment(
+        assays = list(logcounts = matrix(
+            seq_len(24), nrow = 4,
+            dimnames = list(c("ion_ambig", "ion_c1_mh", "ion_c1_mna", "ion_c2"), paste0("px", 1:6))
+        )),
+        rowData = S4Vectors::DataFrame(
+            mz = c(181.0707, 149.0445, 171.0264, 91.0390),
+            row.names = c("ion_ambig", "ion_c1_mh", "ion_c1_mna", "ion_c2")
+        ),
+        colData = S4Vectors::DataFrame(region = factor(rep(c("R1", "R2"), each = 3))),
+        spatialCoords = cbind(x = 1:6, y = rep(1:2, each = 3))
+    )
+    cand <- data.frame(
+        id = c(1L, 2L, 3L, 4L),
+        feature = c("ion_ambig", "ion_c1_mh", "ion_c1_mna", "ion_c2"),
+        observed_mz = c(181.0707, 149.0445, 171.0264, 91.0390),
+        adduct = c("M+H", "M+H", "M+Na", "M+H"),
+        ramp_ids = c("RAMP_C_10; RAMP_C_11", "RAMP_C_1", "RAMP_C_1", "RAMP_C_2"),
+        metabolite_names = c("isoA; isoB", "cmpd1", "cmpd1", "cmpd2"),
+        score = c(0.9, 0.9, 0.85, 0.9),
+        mass_score = 1,
+        chemical_score = 1,
+        isotope_score = NA_real_,
+        adduct_network_score = NA_real_,
+        ppm_error = 0.1,
+        stringsAsFactors = FALSE
+    )
+    spe <- SpaMTP:::.setStoredData(spe, "mz_annotation", SpaMTP:::.annotation_store(cand))
+
+    ids <- c("RAMP_C_1", "RAMP_C_2", "RAMP_C_10", "RAMP_C_11")
+    db <- list(
+        chem_props = data.frame(
+            ramp_id = ids,
+            chem_source_id = paste0("hmdb:", ids),
+            common_name = c("cmpd1", "cmpd2", "isoA", "isoB"),
+            stringsAsFactors = FALSE
+        ),
+        source_df = data.frame(
+            rampId = ids,
+            sourceId = paste0("hmdb:", ids),
+            commonName = c("cmpd1", "cmpd2", "isoA", "isoB"),
+            stringsAsFactors = FALSE
+        ),
+        analytehaspathway = data.frame(
+            rampId = c("RAMP_C_1", "RAMP_C_2", "RAMP_C_10", "RAMP_C_11"),
+            pathwayRampId = c("P_UNAMBIG", "P_UNAMBIG", "P_AMBIG", "P_AMBIG"),
+            stringsAsFactors = FALSE
+        ),
+        pathway = data.frame(
+            pathwayRampId = c("P_UNAMBIG", "P_AMBIG"),
+            pathwayName = c("unambiguous pathway", "ambiguous pathway"),
+            sourceId = c("P_UNAMBIG", "P_AMBIG"),
+            type = "test",
+            pathwayCategory = "test",
+            stringsAsFactors = FALSE
+        )
+    )
+
+    # deList WITHOUT p_val_adj or FDR (like descriptive markers$DEMs!)
+    de_df <- data.frame(
+        group = rep(c("R1", "R2"), each = 4),
+        feature = rep(c("ion_ambig", "ion_c1_mh", "ion_c1_mna", "ion_c2"), 2),
+        logFC = c(5.0, 1.0, 3.0, -2.0, -5.0, -1.0, -3.0, 2.0),
+        stringsAsFactors = FALSE
+    )
+
+    res_excl <- findRegionalPathways(
+        spe, ident = "region", deList = list(metabolites = de_df),
+        analyteTypes = "metabolites", database = db,
+        minPathSize = 1, maxPathSize = 10, verbose = FALSE
+    )
+    # Ambiguous peak excluded -> P_AMBIG has 0 used members and is not tested!
+    expect_false("P_AMBIG" %in% res_excl$pathwayRampId)
+    expect_equal(attr(res_excl, "annotation_metadata")$excluded_ambiguous_features, "ion_ambig")
+
+    # Row-order invariance of duplicateMetabolites = "max_abs" and "mean"
+    res_perm <- findRegionalPathways(
+        spe, ident = "region", deList = list(metabolites = de_df[nrow(de_df):1, ]),
+        analyteTypes = "metabolites", database = db,
+        minPathSize = 1, maxPathSize = 10, verbose = FALSE
+    )
+    expect_equal(res_excl$NES, res_perm$NES)
+
+    res_mean <- findRegionalPathways(
+        spe, ident = "region", deList = list(metabolites = de_df),
+        analyteTypes = "metabolites", duplicateMetabolites = "mean",
+        database = db, minPathSize = 1, maxPathSize = 10, verbose = FALSE
+    )
+    res_mean_perm <- findRegionalPathways(
+        spe, ident = "region", deList = list(metabolites = de_df[nrow(de_df):1, ]),
+        analyteTypes = "metabolites", duplicateMetabolites = "mean",
+        database = db, minPathSize = 1, maxPathSize = 10, verbose = FALSE
+    )
+    expect_equal(res_mean$NES, res_mean_perm$NES)
+
+    # metaboliteAmbiguity = "expand" warns explicitly (and fgsea also warns on ties)
+    expand_warns <- character()
+    withCallingHandlers(
+        findRegionalPathways(
+            spe, ident = "region", deList = list(metabolites = de_df),
+            analyteTypes = "metabolites", metaboliteAmbiguity = "expand",
+            database = db, minPathSize = 1, maxPathSize = 10, verbose = FALSE
+        ),
+        warning = function(w) {
+            expand_warns <<- c(expand_warns, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        }
+    )
+    expect_true(any(grepl("ambiguous m/z feature", expand_warns)))
+
+    # Incomplete per-cluster deList (< 80% of object's measured features while pvalCutoff == 1) warns
+    incomplete_de <- de_df[!(de_df$group == "R2" & de_df$feature != "ion_c2"), ]
+    inc_warns <- character()
+    withCallingHandlers(
+        findRegionalPathways(
+            spe, ident = "region", deList = list(metabolites = incomplete_de),
+            analyteTypes = "metabolites", database = db,
+            minPathSize = 1, maxPathSize = 10, verbose = FALSE
+        ),
+        warning = function(w) {
+            inc_warns <<- c(inc_warns, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        }
+    )
+    expect_true(any(grepl("< 80% of measured features", inc_warns)))
+
+    # R3-8: Filtering deList uniformly across ALL regions to half (50%) of measured ions also warns
+    half_de <- de_df[de_df$feature %in% c("ion_c1_mh", "ion_c2"), ]
+    half_warns <- character()
+    withCallingHandlers(
+        findRegionalPathways(
+            spe, ident = "region", deList = list(metabolites = half_de),
+            analyteTypes = "metabolites", database = db,
+            minPathSize = 1, maxPathSize = 10, verbose = FALSE
+        ),
+        warning = function(w) {
+            half_warns <<- c(half_warns, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        }
+    )
+    expect_true(any(grepl("< 80% of measured features", half_warns)))
+})
+
+test_that("non-human metabolite pathway workflows skip HGNC and createPathwayAssay stores readable names (U3, U10)", {
+    f <- pathwayClosureFixture()
+    mapped_genes <- createPathwayAssay(
+        f$object, analyteType = "genes", altExp = "transcriptome",
+        assayName = "logcounts", outputExperiment = "gene_ids", pathwayIndex = f$index
+    )
+    rd_genes <- SummarizedExperiment::rowData(SingleCellExperiment::altExp(mapped_genes, "gene_ids"))
+    expect_identical(as.character(rd_genes$common_name), c("GENEA", "GENEB", "GENEC"))
+    expect_identical(as.character(rd_genes$display_label), c("GENEA", "GENEB", "GENEC"))
+
+    # Metabolite-only mouse SpatialExperiment with SpaMTPData organism metadata
+    ids <- paste0("RAMP_C_", 1:6)
+    mzs <- c(181.0707, 149.0445, 91.0390, 133.0495, 175.1190, 118.0863)
+    fnames <- paste0("mz-", mzs)
+    spe_mm <- SpatialExperiment::SpatialExperiment(
+        assays = list(logcounts = matrix(
+            c(5, 4, 3, 2, -1, -2, 6, 5, 3, 2, -1, -3, 1, 1, 2, 2, 4, 5, 1, 2, 2, 1, 5, 4),
+            nrow = 6, dimnames = list(fnames, paste0("px", 1:4))
+        )),
+        rowData = S4Vectors::DataFrame(
+            mz = mzs, .spamtp_feature_id = as.character(1:6), row.names = fnames
+        ),
+        colData = S4Vectors::DataFrame(region = factor(c("A", "A", "B", "B"))),
+        spatialCoords = cbind(x = 1:4, y = c(1, 2, 1, 2))
+    )
+    S4Vectors::metadata(spe_mm)$SpaMTPData <- list(organism = "Mus musculus")
+    cmpd_names <- c("D-Glucose", "L-Glutamic acid", "L-Lactic acid", "L-Aspartic acid", "L-Arginine", "L-Valine")
+    cand <- data.frame(
+        feature_id = as.character(1:6),
+        observed_mz = mzs,
+        adduct = "M+H",
+        ramp_ids = ids,
+        metabolite_names = cmpd_names,
+        score = 0.95, mass_score = 0.95, chemical_score = 1,
+        isotope_score = NA_real_, adduct_network_score = NA_real_, ppm_error = 0.1,
+        stringsAsFactors = FALSE
+    )
+    spe_mm <- SpaMTP:::.setStoredData(spe_mm, "mz_annotation", SpaMTP:::.annotation_store(cand))
+    db_mm <- list(
+        chem_props = data.frame(
+            ramp_id = ids,
+            chem_source_id = paste0("hmdb:HMDB", 1:6),
+            common_name = cmpd_names,
+            stringsAsFactors = FALSE
+        ),
+        source_df = data.frame(
+            rampId = c(ids, "RAMP_G_99"),
+            sourceId = c(paste0("hmdb:HMDB", 1:6), "gene_symbol:G99"),
+            commonName = c(cmpd_names, "G99"),
+            stringsAsFactors = FALSE
+        ),
+        analytehaspathway = data.frame(
+            rampId = ids,
+            pathwayRampId = c(rep("P_MET", 4), rep("P_AA", 2)),
+            stringsAsFactors = FALSE
+        ),
+        pathway = data.frame(
+            pathwayRampId = c("P_MET", "P_AA"),
+            pathwayName = c("Central carbon metabolism", "Amino acid pool"),
+            sourceId = c("WP_MET", "WP_AA"),
+            type = "wiki",
+            stringsAsFactors = FALSE
+        )
+    )
+    # Mark source_df as official-like to ensure skipGenes / auto non-human still avoids HGNC error
+    attr(db_mm$source_df, "spamtp_database") <- list(version = "test")
+
+    spe_mm <- createPathwayAssay(
+        spe_mm, analyteType = "metabolites", assayName = "logcounts",
+        database = db_mm, verbose = FALSE
+    )
+    pf <- SingleCellExperiment::altExp(spe_mm, "pathway_features")
+    expect_setequal(rownames(pf), ids)
+    pf_ord <- pf[ids, ]
+    expect_identical(as.character(SummarizedExperiment::rowData(pf_ord)$common_name), cmpd_names)
+    expect_identical(as.character(SummarizedExperiment::rowData(pf_ord)$display_label), cmpd_names)
+    expect_identical(S4Vectors::metadata(pf)$pathway_mapping$provenance$organism, "Mus musculus")
+
+    # U3: findRegionalPathways in ranks mode works on Mus musculus (explicit AND auto-detected) without HGNC error
+    cm <- matrix(
+        c(3.0, 2.5, 2.0, 1.5, -1.5, -2.5, -3.0, -2.5, -2.0, -1.5, 1.5, 2.5),
+        nrow = 6, ncol = 2, dimnames = list(ids, c("A", "B"))
+    )
+    reg_explicit <- findRegionalPathways(
+        spe_mm, ranks = list(metabolites = cm),
+        database = db_mm, organism = "Mus musculus",
+        minPathSize = 2, maxPathSize = 5, verbose = FALSE
+    )
+    expect_true("P_MET" %in% reg_explicit$pathwayRampId)
+
+    reg_auto <- findRegionalPathways(
+        spe_mm, ranks = list(metabolites = cm),
+        database = db_mm,
+        minPathSize = 2, maxPathSize = 10, verbose = FALSE
+    )
+    expect_equal(reg_auto$NES, reg_explicit$NES)
+
+    # Explicit geneMapping = "hgnc" on Mus musculus names geneMapping = "ramp" in its error
+    expect_error(
+        buildPathwayIndex(db_mm, geneMapping = "hgnc", organism = "Mus musculus"),
+        'geneMapping = "ramp"'
+    )
+})

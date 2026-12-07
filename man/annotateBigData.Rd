@@ -7,6 +7,7 @@
 annotateBigData(
   mzs,
   db = NULL,
+  index = NULL,
   ppm = 5,
   adducts = NULL,
   polarity = NULL,
@@ -15,6 +16,7 @@ annotateBigData(
   databaseVersion = "latest",
   databaseSource = c("auto", "spamtpdb"),
   databaseLocalDir = NULL,
+  offline = FALSE,
   ...
 )
 }
@@ -22,9 +24,11 @@ annotateBigData(
 \item{mzs}{Vector containing m/z values for annotation.}
 
 \item{db}{Reference metabolite dataset in the form of a data.frame. SpaMTP
-loads versioned reference resources through SpaMTPdb when \code{db = NULL}.
-Supply a data.frame for a custom reference, or a pre-built \code{index}
-through \code{...}.}
+loads versioned reference resources through SpaMTPdb when \code{db = NULL} and
+\code{index = NULL}.}
+
+\item{index}{Optional pre-built \code{spamtp_mz_index} from
+\code{\link[=buildMZAnnotationIndex]{buildMZAnnotationIndex()}}.}
 
 \item{ppm}{Mass tolerance in ppm (default 5). Set to zero
 for exact numerical matches.}
@@ -49,8 +53,11 @@ rule selection. The \code{adducts} argument remains an optional restriction.}
 
 \item{databaseLocalDir}{Optional staged SpaMTPdb resource directory.}
 
+\item{offline}{Logical; if \code{TRUE}, use only staged local files or a verified
+local \code{BiocFileCache} when \code{db = NULL} (default = \code{FALSE}).}
+
 \item{...}{Additional indexed annotation/scoring arguments passed to
-\code{annotateTable()}, such as \code{index}, \code{rules}, or \code{ms1Spectrum}.}
+\code{annotateTable()}, such as \code{rules}, \code{ms1Spectrum}, or \code{includeComplex}.}
 }
 \value{
 A data.frame containing all successfully annotated m/z values, with

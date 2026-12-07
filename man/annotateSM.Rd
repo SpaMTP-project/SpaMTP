@@ -7,6 +7,7 @@
 annotateSM(
   data,
   db = NULL,
+  index = NULL,
   altExp = NULL,
   rawMzColumn = "raw_mz",
   ppm = 5,
@@ -21,6 +22,9 @@ annotateSM(
   databaseVersion = "latest",
   databaseSource = c("auto", "spamtpdb"),
   databaseLocalDir = NULL,
+  offline = FALSE,
+  ms1Spectrum = NULL,
+  assayName = NULL,
   ...
 )
 }
@@ -28,9 +32,15 @@ annotateSM(
 \item{data}{Bioconductor experiment containing m/z values for annotation.}
 
 \item{db}{Reference metabolite dataset in the form of a data.frame. When
-\code{NULL}, the versioned SpaMTPdb \code{chem_props} table is used, unless a
-pre-built \code{index} is supplied through \code{...}. Versioned resources are loaded
-from SpaMTPdb and may be staged locally for offline use.}
+\code{NULL}, the versioned SpaMTPdb \code{chem_props} table is used unless a
+pre-built \code{index} is supplied. Versioned resources are loaded from
+SpaMTPdb and may be staged locally for offline use.}
+
+\item{index}{Optional pre-built \code{spamtp_mz_index} from
+\code{\link[=buildMZAnnotationIndex]{buildMZAnnotationIndex()}}. When \code{NULL} (default), SpaMTP builds an index
+from \code{db} and caches it for the current R session. \code{adducts} can restrict
+the index's rule space; omit \code{db}, \code{rules} and \code{BPPARAM} when reusing an
+index.}
 
 \item{altExp}{Primary (\code{NULL} or \code{"main"}) or alternative experiment
 containing the m/z counts being annotated. Defaults to \code{NULL}. See
@@ -63,9 +73,9 @@ m/z values that received at least one annotation (default = FALSE,
 preserving all measured features).}
 
 \item{saveIntermediate}{Boolean indicating whether to store the scored
-annotation result and its pipeline/RaMP provenance in
-\code{S4Vectors::metadata(data)$mz_annotation}. A compatibility copy
-is retained under the \code{db_3} key (default = TRUE).}
+annotation result and its pipeline/RaMP provenance once in
+\code{S4Vectors::metadata(data)$mz_annotation} (or in the selected alternative
+experiment's metadata when \code{altExp} names an \code{altExp}) (default = TRUE).}
 
 \item{minScore}{Minimum annotation score retained in the stored candidate
 table. The default \code{0} applies no post-query score filter (though default
@@ -89,10 +99,24 @@ search space when explicitly supplied.}
 
 \item{databaseLocalDir}{Optional staged SpaMTPdb resource directory.}
 
+\item{offline}{Logical; if \code{TRUE}, use only staged local files or a verified
+local \code{BiocFileCache} when \code{db = NULL} (default = \code{FALSE}).}
+
+\item{ms1Spectrum}{Optional contextual MS1 spectrum used for isotope and
+adduct-network scoring. Supply \code{NULL} or \code{"none"} (default) to disable,
+a summary shorthand (\code{"auto"}/\code{"mean"}, \code{"sum"}, or \code{"median"}) to derive
+a per-feature spectrum directly from \code{data}, a numeric vector of m/z
+values, or a data frame with \code{mz} and \code{intensity} columns.}
+
+\item{assayName}{Optional linear-intensity assay in the selected experiment
+used when \code{ms1Spectrum} is \code{"auto"}, \code{"mean"}, \code{"sum"}, or \code{"median"}.
+When \code{NULL} (default), selects the first available assay from
+\code{c("counts", "area", "area_baseline_corrected", "area_raw", "intensity")}.
+See \link{experimentAccess} for the experiment/matrix distinction.}
+
 \item{...}{Additional indexed annotation/scoring arguments passed to
-\code{annotateTable()}, such as \code{index}, \code{rules}, \code{ms1Spectrum},
-\code{inferStructure}, \code{structureBackend}, \code{BPPARAM}, or
-\code{minStructureScore}.}
+\code{annotateTable()}, such as \code{rules}, \code{inferStructure}, \code{structureBackend},
+\code{BPPARAM}, \code{minStructureScore}, or \code{includeComplex}.}
 }
 \value{
 A Bioconductor experiment with m/z values annotated. These

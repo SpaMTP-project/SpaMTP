@@ -15,6 +15,11 @@
 #' @param modalities Primary experiment (`"main"`) followed by alternative
 #'   experiments to integrate. Derived pathway and merged experiments are not
 #'   included automatically.
+#' @param assayName Expression assay name(s) used when a modality's requested
+#'   PCA reduction must be computed (default = `"logcounts"`). Supply one name
+#'   shared across modalities or one per modality. Never silently falls back to
+#'   untransformed `"counts"`.
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #' @param ... Additional arguments passed to [scrapper::runPca()], such as
 #'   `scale`.
 #'
@@ -36,25 +41,30 @@ methods::setGeneric(
                      returnIntermediate = FALSE,
                      verbose = FALSE,
                      modalities = c("main", "transcriptome"),
+                     assayName = "logcounts",
                      ...
     ) {
         methods::standardGeneric("multiOmicIntegration")
     }
 )
 
-.integrationAssay <- function(experiment) {
+.integrationAssay <- function(experiment, assayName = "logcounts") {
+    .validateAssayName(assayName, "assayName")
     available <- SummarizedExperiment::assayNames(experiment)
-    selected <- intersect(c("logcounts", "normcounts", "counts"), available)
-    if (!length(selected)) {
+    if (!assayName %in% available) {
         stop(
-            "Each modality needs one of these assays: logcounts, normcounts, counts.",
+            "Assay `", assayName, "` was not found. Available assays: ",
+            if (length(available)) paste(available, collapse = ", ") else "<none>",
+            ". Normalize first with normalizeSMData() or specify `assayName` explicitly.",
             call. = FALSE
         )
     }
-    selected[[1L]]
+    assayName
 }
 
-.modalityPca <- function(experiment, reductionName, dimensions, ...) {
+.modalityPca <- function(
+    experiment, reductionName, dimensions, assayName = "logcounts", ...
+) {
     if (!length(dimensions) || anyNA(dimensions) || any(dimensions < 1L) ||
         anyDuplicated(dimensions)) {
         stop(
@@ -77,7 +87,7 @@ methods::setGeneric(
         ncomponents <- min(max(as.integer(dimensions)), maximum)
         values <- SummarizedExperiment::assay(
             experiment,
-            .integrationAssay(experiment)
+            .integrationAssay(experiment, assayName = assayName)
         )
         SingleCellExperiment::reducedDim(experiment, reductionName) <-
             .scrapperPca(values, ncomponents, ntop = 500, ...)
@@ -88,7 +98,8 @@ methods::setGeneric(
         stop(
             "Requested dimensions are absent from reduction `",
             reductionName,
-            "`."
+            "`.",
+            call. = FALSE
         )
     }
     list(
@@ -109,6 +120,7 @@ methods::setMethod(
                      returnIntermediate = FALSE,
                      verbose = FALSE,
                      modalities = c("main", "transcriptome"),
+                     assayName = "logcounts",
                      ...
     ) {
         .checkDots(
@@ -156,12 +168,21 @@ methods::setMethod(
         if (length(dimsList) != length(experiments)) {
             stop("Provide one dimsList entry per modality.", call. = FALSE)
         }
+        if (!is.character(assayName) || !length(assayName) %in% c(1L, length(experiments)) ||
+            anyNA(assayName) || any(!nzchar(assayName))) {
+            stop(
+                "assayName must be one assay name or one name per modality.",
+                call. = FALSE
+            )
+        }
+        assayNames <- rep_len(assayName, length(experiments))
 
         results <- lapply(seq_along(experiments), function(index) {
             .modalityPca(
                 experiments[[index]],
                 reductionName = as.character(reductionList[[index]])[[1L]],
                 dimensions = as.integer(dimsList[[index]]),
+                assayName = assayNames[[index]],
                 ...
             )
         })
@@ -234,6 +255,7 @@ methods::setMethod(
                      returnIntermediate = FALSE,
                      verbose = FALSE,
                      modalities = c("main", "transcriptome"),
+                     assayName = "logcounts",
                      ...
     ) {
         .requireExperiment(multiomicData, "SpatialExperiment")
@@ -260,6 +282,11 @@ methods::setMethod(
 #'   and scaling are returned as lazily evaluated `DelayedMatrix` objects via
 #'   block processing rather than materialising dense centred matrices in
 #'   memory. Set `delayed = FALSE` to materialise an in-memory matrix.
+#' @param assayName Expression assay name(s) to centre and scale when a modality
+#'   does not already have `"scaled"` or `"scale.data"`, or the exact assay to
+#'   use when explicitly supplied (default = `"logcounts"`). Supply one name or
+#'   one per modality. Never silently falls back to `"counts"`.
+#'   See [experimentAccess] for the experiment/matrix distinction.
 #'
 #' @return If `returnOriginal = TRUE`, the input SpatialExperiment with
 #'   `altExp(object, outputExperiment)` containing a `scaled` assay. Otherwise a new
@@ -267,9 +294,11 @@ methods::setMethod(
 #' @export
 #'
 #' @details
-#' Prefers the native `scaled` assay, then the legacy `scale.data` assay;
-#' otherwise centres and scales `logcounts`, `normcounts` or `counts` across
-#' pixels using block-processed row statistics without dense transposition.
+#' When `assayName` is omitted, prefers the native `scaled` assay, then the
+#' legacy `scale.data` assay, and otherwise centres and scales `logcounts`
+#' across pixels using block-processed row statistics without dense
+#' transposition. Supply `assayName` explicitly to merge a different assay (such
+#' as `"normcounts"` or `"counts"`).
 #' Constant features become zero.
 #' The merged values are stored as `scaled`, never relabelled as `counts`.
 #'
@@ -280,15 +309,15 @@ methods::setMethod(
 #'
 #' @examples
 #' x <- SpatialExperiment::SpatialExperiment(
-#'     assays = list(counts = rbind(a = 1:4, b = 4:1)),
+#'     assays = list(logcounts = log1p(rbind(a = 1:4, b = 4:1))),
 #'     spatialCoords = cbind(x = 1:4, y = 0),
 #'     colData = S4Vectors::DataFrame(row.names = paste0("p", 1:4))
 #' )
-#' rna <- matrix(c(1, 3, 2, 4),
+#' rna <- log1p(matrix(c(1, 3, 2, 4),
 #'     nrow = 1,
 #'     dimnames = list("gene1", colnames(x))
-#' )
-#' x <- addTranscriptome(x, rna)
+#' ))
+#' x <- addTranscriptome(x, rna, assayName = "logcounts")
 #' x <- createMergedModalityAssay(x, modalities = c("main", "transcriptome"))
 #' merged <- SingleCellExperiment::altExp(x, "merged")
 #' SummarizedExperiment::assay(merged, "scaled")
@@ -297,7 +326,8 @@ createMergedModalityAssay <- function(
     modalities,
     outputExperiment = "merged",
     returnOriginal = TRUE,
-    delayed = TRUE) {
+    delayed = TRUE,
+    assayName = "logcounts") {
     .requireExperiment(object, "SpatialExperiment")
     if (!is.logical(delayed) || length(delayed) != 1L || is.na(delayed)) {
         stop("delayed must be TRUE or FALSE.", call. = FALSE)
@@ -311,6 +341,15 @@ createMergedModalityAssay <- function(
             call. = FALSE
         )
     }
+    explicitAssay <- !missing(assayName)
+    if (!is.character(assayName) || !length(assayName) %in% c(1L, length(modalities)) ||
+        anyNA(assayName) || any(!nzchar(assayName))) {
+        stop(
+            "assayName must be one assay name or one name per modality.",
+            call. = FALSE
+        )
+    }
+    assayNames <- rep_len(assayName, length(modalities))
     experiments <- lapply(modalities, function(name) {
         .experimentForAssay(object, name)
     })
@@ -320,22 +359,33 @@ createMergedModalityAssay <- function(
         )
     }
     matrices <- Map(
-        function(modality, name) {
+        function(modality, name, requested) {
             available <- SummarizedExperiment::assayNames(modality)
-            preferred <- c(
-                "scaled",
-                "scale.data",
-                "logcounts",
-                "normcounts",
-                "counts"
-            )
-            selected <- intersect(preferred, available)
-            if (!length(selected)) stop(
-                "No supported expression assay in modality ",
-                name,
-                call. = FALSE
-            )
-            selected <- selected[[1L]]
+            if (explicitAssay) {
+                if (!requested %in% available) {
+                    stop(
+                        "Assay `", requested, "` was not found in modality `",
+                        name, "`. Available assays: ",
+                        if (length(available)) paste(available, collapse = ", ") else "<none>",
+                        ".",
+                        call. = FALSE
+                    )
+                }
+                selected <- requested
+            } else {
+                preferred <- c("scaled", "scale.data", requested)
+                selected <- intersect(preferred, available)
+                if (!length(selected)) {
+                    stop(
+                        "Modality `", name, "` is missing assay `", requested,
+                        "` (and has no pre-scaled `scaled` or `scale.data` assay). Available assays: ",
+                        if (length(available)) paste(available, collapse = ", ") else "<none>",
+                        ". Normalize first with normalizeSMData() or specify `assayName` explicitly.",
+                        call. = FALSE
+                    )
+                }
+                selected <- selected[[1L]]
+            }
             mat <- SummarizedExperiment::assay(modality, selected)
             if (!selected %in% c("scale.data", "scaled")) {
                 mat <- .delayedScaleMatrix(
@@ -351,7 +401,8 @@ createMergedModalityAssay <- function(
             mat
         },
         experiments,
-        modalities
+        modalities,
+        assayNames
     )
     if (any(vapply(matrices, .isDelayed, logical(1)))) {
         matrices <- lapply(matrices, DelayedArray::DelayedArray)

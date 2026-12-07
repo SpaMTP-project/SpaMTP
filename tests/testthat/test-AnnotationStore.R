@@ -357,3 +357,11 @@ test_that("legacy PascalCase candidate tables are normalised to snake_case on re
     expect_identical(candidates$max_water_losses, 1L)
     expect_identical(candidates$dehydration_status, "not_applicable")
 })
+
+test_that("shipped spamtp_example carries a single mz_annotation metadata store without duplicates", {
+    data("spamtp_example", package = "SpaMTP", envir = environment())
+    meta <- S4Vectors::metadata(spamtp_example$experiment)
+    expect_true("mz_annotation" %in% names(meta))
+    expect_null(meta$db_3)
+    expect_null(meta$modality_annotations)
+})

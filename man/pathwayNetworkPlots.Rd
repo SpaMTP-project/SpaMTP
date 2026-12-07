@@ -11,6 +11,7 @@ pathwayNetworkPlots(
   deList,
   selectedPathways = NULL,
   path = tempdir(),
+  file = NULL,
   smAssayName = "counts",
   stAssayName = "counts",
   colourPalette = NULL,
@@ -38,7 +39,8 @@ pathwayNetworkPlots(
   geneReferenceVersion = "latest",
   geneReferenceLocalDir = NULL,
   organism = "Homo sapiens",
-  pathwayIndex = NULL
+  pathwayIndex = NULL,
+  overwrite = FALSE
 )
 }
 \arguments{
@@ -64,6 +66,12 @@ summed absolute NES.}
 
 \item{path}{Output directory for the generated HTML file. Defaults to the
 session's temporary directory; supply a persistent directory to retain it.}
+
+\item{file}{Optional output HTML filename or path. When \code{NULL} (default), a
+unique filename is generated inside \code{path} with \code{\link[=tempfile]{tempfile()}} so calls made
+within the same second do not overwrite each other. A bare filename is
+placed inside \code{path}; a path with a directory component (including
+\code{"./..."}) is written directly to that location.}
 
 \item{smAssayName}{Expression assay name within the \code{smAltExp} experiment.
 See \link{experimentAccess} for the experiment/matrix distinction.}
@@ -140,12 +148,11 @@ by \code{\link[=loadSpaMTPDatabase]{loadSpaMTPDatabase()}}.}
 
 \item{databaseLocalDir}{Optional staged SpaMTPdb resource directory.}
 
-\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for official
-SpaMTPdb resources and for custom bundles with \code{gene_reference} or
-\code{geneIndex}. \code{"hgnc"} requires harmonization; \code{"ramp"} explicitly retains
-RaMP-only mapping for historical reproduction or a curated non-human
-database. Custom bundles without a reference use RaMP-only mapping in auto
-mode and never trigger a reference download.}
+\item{geneMapping}{\code{"auto"} uses HGNC identity harmonization for human
+(\code{"Homo sapiens"}) official SpaMTPdb resources and custom bundles with
+\code{gene_reference} or \code{geneIndex}, and falls back to \code{"ramp"} for non-human
+organisms or metabolite-only queries. \code{"hgnc"} requires human HGNC
+harmonization; \code{"ramp"} explicitly retains RaMP-only mapping.}
 
 \item{geneReference}{HGNC reference data frame. \code{NULL} retrieves the pinned
 reference through \code{\link[SpaMTPdb:spaMTPdbGeneReference]{SpaMTPdb::spaMTPdbGeneReference()}}. Custom references
@@ -171,6 +178,9 @@ topology for compound-only context does not establish conserved interactions.}
 supplied,
 its gene identities and memberships must match any explicit database or
 gene_index. Fingerprints prevent incompatible reuse.}
+
+\item{overwrite}{Logical; replace an existing \code{file} when \code{TRUE} (default =
+\code{FALSE}).}
 }
 \value{
 Invisibly returns the generated HTML file path. Its

@@ -28,9 +28,12 @@
 #'   `binResolution`. Either 'ppm' or 'mz' can be provided. `binResolution`
 #'   must be provided for this parameter to be implemented (default = "ppm").
 #' @param binMethod Character string defining the method to use for binning
-#'   respective m/z peaks that fall within a bin. Options for this parameter can
-#'   be one of "sum", "mean", "max" or "min". `binResolution` must be provided
-#'   for this parameter to be implemented (default = "sum").
+#'   respective m/z peaks that fall within a bin (`"sum"`, `"mean"`, `"max"`,
+#'   or `"min"`). When `NULL` (default), selects `"mean"` for known log- or
+#'   scaled-scale assays (`"logcounts"`, `"lognorm"`, `"data"`, `"scaled"`,
+#'   `"scale.data"`) and `"sum"` for linear intensity assays (`"counts"`,
+#'   `"normcounts"`, `"intensity"`, `"area"`, etc.). `binResolution` must be
+#'   provided for this parameter to be implemented.
 #' @param reductionName Name in `SingleCellExperiment::reducedDimNames()` for
 #'   the resulting embedding (default = `"pca"`). Stored on the primary
 #'   experiment when `altExp` selects the primary experiment, or inside
@@ -62,7 +65,7 @@ runMetabolicPCA <- function(
     showVariancePlot = FALSE,
     binResolution = NULL,
     resolutionUnits = "ppm",
-    binMethod = "sum",
+    binMethod = NULL,
     reductionName = "pca",
     verbose = TRUE, features = NULL, scale = FALSE,
     ntop = 500
@@ -70,6 +73,7 @@ runMetabolicPCA <- function(
     .requireExperiment(object, "SingleCellExperiment")
     analysisData <- .experimentForAssay(object, altExp)
     isAltExp <- !is.null(altExp) && altExp %in% SingleCellExperiment::altExpNames(object)
+    usedBinMethod <- NULL
     if (!is.null(binResolution)) {
         if (isAltExp) {
             stop(
@@ -77,10 +81,28 @@ runMetabolicPCA <- function(
                 call. = FALSE
             )
         }
+        assay_scale <- .classifyAssayScale(
+            .assayData(analysisData, layer = assayName),
+            assayName
+        )
+        is_non_additive <- assay_scale %in% c("log", "scaled")
+        if (is.null(binMethod)) {
+            usedBinMethod <- if (is_non_additive) "mean" else "sum"
+        } else {
+            usedBinMethod <- match.arg(binMethod, c("sum", "mean", "max", "min"))
+            if (identical(usedBinMethod, "sum") && is_non_additive) {
+                warning(
+                    "Summing log-transformed or scaled values in assay `", assayName,
+                    "` during m/z binning is non-additive. Use `binMethod = \"mean\"` ",
+                    "or bin `counts` with binSpaMTP() before log-transformation.",
+                    call. = FALSE
+                )
+            }
+        }
         analysisData <- binSpaMTP(
             analysisData,
             resolution = binResolution, units = resolutionUnits,
-            method = binMethod, altExp = altExp, assayName = assayName
+            method = usedBinMethod, altExp = altExp, assayName = assayName
         )
     }
     if (!methods::is(analysisData, "SingleCellExperiment")) {
@@ -150,7 +172,8 @@ runMetabolicPCA <- function(
     SingleCellExperiment::reducedDim(target, reductionName) <- embedding
     S4Vectors::metadata(target)$reduction_inputs[[reductionName]] <- list(
         altExp = altExp %||% "main", layer = assayName, features = rownames(attr(embedding, "rotation")),
-        scale = scale, method = "scrapper::runPca"
+        scale = scale, method = "scrapper::runPca",
+        bin_resolution = binResolution, bin_method = usedBinMethod
     )
     object <- if (isAltExp) .replaceExperiment(object, target, altExp) else target
     verbose_message(paste0(

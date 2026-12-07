@@ -11,13 +11,16 @@
             plot.title = ggplot2::element_text(face = "bold", size = 14),
             plot.subtitle = ggplot2::element_text(size = 10, colour = "#526574"),
             strip.text = ggplot2::element_text(face = "bold"),
-            legend.position = "bottom", legend.key.height = grid::unit(3, "mm")
+            legend.position = "bottom",
+            legend.key.height = grid::unit(3, "mm"),
+            legend.key.width = grid::unit(11, "mm")
         )
 }
 
 .wf_analysis_plots <- function(result, maxPoints) {
     plots <- list()
     obj <- result$object
+    wf_assay <- result$settings$workflow_assay %||% "workflow"
     n <- ncol(obj)
     field <- result$region_analysis$field
     md <- as.data.frame(SummarizedExperiment::colData(obj))
@@ -163,17 +166,24 @@
             }))
             frame <- frame[is.finite(frame$value), , drop = FALSE]
             if (nrow(frame)) {
+                grp_key <- paste(frame$metric, frame$representation, sep = "\r")
+                multi_keys <- names(which(table(grp_key) >= 2L))
+                line_frame <- frame[grp_key %in% multi_keys, , drop = FALSE]
+                eval_plot <- ggplot2::ggplot(
+                    frame,
+                    ggplot2::aes(
+                        .data$k,
+                        .data$value,
+                        colour = .data$representation,
+                        group = .data$representation
+                    )
+                )
+                if (nrow(line_frame)) {
+                    eval_plot <- eval_plot +
+                        ggplot2::geom_line(data = line_frame, linewidth = 0.65)
+                }
                 plots$structure_evaluation <- .wf_figure(
-                    ggplot2::ggplot(
-                        frame,
-                        ggplot2::aes(
-                            .data$k,
-                            .data$value,
-                            colour = .data$representation,
-                            group = .data$representation
-                        )
-                    ) +
-                        ggplot2::geom_line(linewidth = 0.65) +
+                    eval_plot +
                         ggplot2::geom_point(size = 2) +
                         ggplot2::facet_wrap(~metric, scales = "free_y", ncol = 2) +
                         ggplot2::scale_x_continuous(breaks = unique(metrics$k)) +
@@ -290,14 +300,14 @@
             panel <- if (nrow(images)) {
                 spatialMZPlot(obj[, idx],
                     mzs = chosen,
-                    altExp = result$settings$assay_names[[name]], assayName = "workflow", images = unique(images$image_id),
+                    altExp = result$settings$assay_names[[name]], assayName = wf_assay, images = unique(images$image_id),
                     combine = FALSE, ptSizeFactor = point_size, imageAlpha = .6,
                     minCutoff = "q02", maxCutoff = "q98", keepScale = "none"
                 )
             } else {
                 imageMZPlot(obj[, idx],
                     mzs = chosen, altExp = result$settings$assay_names[[name]],
-                    assayName = "workflow", combine = FALSE, darkBackground = FALSE, size = point_size,
+                    assayName = wf_assay, combine = FALSE, darkBackground = FALSE, size = point_size,
                     cols = c("#eef0f1", "#714068"), minCutoff = "q02", maxCutoff = "q98", scale = "none"
                 )
             }
@@ -307,7 +317,9 @@
                 p + ggplot2::theme(
                     plot.title = ggplot2::element_text(size = 11),
                     legend.title = ggplot2::element_text(size = 9),
-                    legend.text = ggplot2::element_text(size = 8), legend.position = "bottom"
+                    legend.text = ggplot2::element_text(size = 8),
+                    legend.key.width = grid::unit(9, "mm"),
+                    legend.position = "bottom"
                 )
             })
             plots[[paste0("markers_maps_", name)]] <- .wf_figure(
@@ -359,12 +371,12 @@
         E1 <- .assayData(
             obj,
             result$settings$assay_names[[best$modality1]],
-            "workflow"
+            wf_assay
         )
         E2 <- .assayData(
             obj,
             result$settings$assay_names[[best$modality2]],
-            "workflow"
+            wf_assay
         )
         ids <- match(attr(t, "association")$observations, colnames(obj))
         points <- data.frame(
@@ -439,7 +451,13 @@
                 points,
                 ggplot2::aes(.data$group, .data$value, group = .data$replicate)
             )
-            if (isTRUE(t$contrast$paired)) p <- p + ggplot2::geom_line(colour = "#9eafb8", linewidth = .5)
+            if (isTRUE(t$contrast$paired)) {
+                pair_key <- paste(points$feature, points$replicate, sep = "\r")
+                line_pts <- points[pair_key %in% names(which(table(pair_key) >= 2L)), , drop = FALSE]
+                if (nrow(line_pts)) {
+                    p <- p + ggplot2::geom_line(data = line_pts, colour = "#9eafb8", linewidth = .5)
+                }
+            }
             plots[[paste0("replicate_units_", name, "_", contrast)]] <- .wf_figure(
                 p +
                     ggplot2::geom_point(
@@ -525,17 +543,16 @@
 #'
 #' @return A plot when `which` names one figure, a named list of plots for
 #'   several, or a character vector of figure names when `which` is NULL.
-#' @seealso [renderSpaMTPReport()]
+#' @seealso [runSpaMTPWorkflow()], [renderSpaMTPReport()]
 #' @export
 #' @examples
 #' data(spamtp_example)
-#' spe <- spamtp_example$experiment
+#' spe <- spamtp_example$experiment[1:4, c(1:6, 13:18)]
 #' fit <- runSpaMTPWorkflow(spe,
 #'     modalities = list(
-#'         main = list(type = "metabolomics", layer = "logcounts"),
-#'         transcriptome = list(type = "transcriptomics", layer = "logcounts")
+#'         main = list(type = "metabolomics", layer = "logcounts")
 #'     ),
-#'     npcs = 2, maxFeatures = 8, associationFeatures = 2, clusters = 2,
+#'     npcs = 2, maxFeatures = 4, associationFeatures = 0, clusters = NULL,
 #'     structure = list(spatial = FALSE, umap = FALSE, stabilityBlocks = 0)
 #' )
 #' figures <- plotSpaMTPWorkflow(fit)

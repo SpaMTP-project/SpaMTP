@@ -25,10 +25,10 @@ options(width = 88)
 
 # Choose data and reference resources
 
-Use SpaMTPData to retrieve an experiment and SpaMTPdb to retrieve its annotation
-references. This guide loads paired mouse-brain data, inspects the reference
-registry and annotates two measured bladder ions. Pinning both resource
-versions records which data and references were used.
+`SpaMTPData` provides experiment datasets, while `SpaMTPdb` provides versioned
+annotation resources. This guide uses paired mouse-brain data and a bladder MSI
+panel to demonstrate data access and metabolite annotation. Resource versions
+are specified explicitly to support reproducibility.
 
 | Package | Responsibility | Primary representations |
 |---|---|---|
@@ -36,8 +36,7 @@ versions records which data and references were used.
 | SpaMTPdb | Versioned annotation and pathway resources | Independent tables/lists with checksums and provenance |
 | SpaMTP | Analysis, annotation, plotting and explicit conversion | Existing Bioconductor S4 containers and public accessors |
 
-Package, RaMP and experiment-data releases have separate versions. The calls
-below specify the resource versions used in this guide.
+Package, RaMP and experiment-data releases are versioned independently.
 
 ## Installation and example scope
 
@@ -73,20 +72,23 @@ spe <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
 spe
 ```
 
-The complete archived striatal dataset retains all measured mass features and
-locations. It was previously selected by MSI clusters from one brain section.
+The complete archived striatal dataset retains all
+`r format(nrow(spe), big.mark = ",")` measured mass features and
+`r format(ncol(spe), big.mark = ",")` locations. It was previously selected by
+MSI clusters from one brain section.
 Paired RNA in `altExp(spe, "transcriptome")` shares location names with MSI;
 independent measurements require alignment and mapping before pairing.
 
 ## Normalization and spatial display
 
-First establish an expression scale and inspect a measured ion in tissue
-coordinates. `LogNormalize` adds `logcounts` using the base-2
-transformation `log2(1 + 10000 * intensity / total_intensity)`. The same layer
-supplies the two principal components requested by `npcs = 2`.
-The spatial map below displays the measured mass nearest m/z 400.14659,
-a focal feature in the original mouse-brain tutorial. Compare its distribution
-with the archived anatomy and side labels in the
+Normalize the MSI intensities before PCA and spatial visualization.
+`LogNormalize` adds a `logcounts` assay using the transformation
+\(\log_2(1 + 10000 \times I/T)\), where \(I\) is the feature intensity and \(T\)
+is the total intensity at each location. PCA is then calculated from this assay.
+The spatial map below displays the measured ion nearest m/z 400.14659, which
+shows an asymmetric spatial distribution between the intact and 6-OHDA-lesioned
+hemispheres. Compare its distribution with the anatomical regions and
+lesion-side summaries in the
 [complete workflow](End_to_End_Workflow.html).
 
 ```{r preprocess, fig.width=7, fig.height=5, message=FALSE, out.width="450px", fig.cap="Measured m/z 400.14659 across all archived mouse-brain striatal locations. Each point retains its original image coordinates, with y increasing downwards; colour shows LogNormalize intensity."}
@@ -118,10 +120,9 @@ registry[
 
 ## Load reference tables
 
-`loadSpaMTPDatabase()` loads the selected reference tables.
-Use `offline = TRUE` to reuse verified local files or cached downloads.
-Set `localDir` to the directory containing the published RDS files when
-staging resources on a shared system.
+`loadSpaMTPDatabase()` loads the selected reference tables. Set
+`offline = TRUE` to use verified local copies or cached downloads, and specify
+`localDir` when the published RDS files are stored in a shared directory.
 
 ```{r production-resources, message=FALSE, warning=FALSE}
 database <- loadSpaMTPDatabase(c("chem_props", "pathway"), version = "3.0.7")
@@ -133,21 +134,31 @@ source URL and expected checksum for recording alongside analysis results.
 
 # Measured bladder ions and RaMP candidates
 
-The bundled bladder subset retains the spatial extent and all 79 features of
-an archived annotated panel. Select its two ions nearest m/z 741.53058 and
+The bundled bladder subset retains the spatial extent and full panel of
+an archived annotated dataset. Select its two ions nearest m/z 741.53058 and
 798.54114 for a concise annotation example, retaining every supplied location.
 Their historical labels are stored separately in `archived_lipid_candidates`.
 
-`buildMZAnnotationIndex()` indexes the verified RaMP `chem_props` table using
-potassium adducts (`M+K`, positive mode). `annotateSM()` searches within 5 ppm;
-`minScore = 0` retains matched candidates for review. The database's
-precomputed structure features are reused automatically. `annotationCandidates()`
-lists the stored candidate records for each measured ion, ranked by score.
+`buildMZAnnotationIndex()` indexes RaMP chemical records using the specified
+adducts and ionisation mode. Here, we restrict `chem_props` to neutral masses
+between 700 and 765 Da, covering the expected neutral masses of both selected
+`[M+K]+` ions (`~702.57` and `~759.58 Da`). This reduces the indexing workload
+without excluding candidates within the 5 ppm search tolerance. The full-table
+indexing procedure is demonstrated in the
+[annotation pipeline](Metabolite_Annotation_Pipeline.html).
+
+`annotateSM()` searches the resulting index within 5 ppm. Setting `minScore = 0`
+retains all matched candidates for inspection. `annotationCandidates()`
+retrieves these records and ranks them by score.
 
 ```{r annotation}
 bladder <- readRDS(system.file("extdata", "bladder_demo.rds", package = "SpaMTP"))
 ions <- bladder[findNearestMZ(bladder, c(741.5305786, 798.5411377)), ]
-index <- buildMZAnnotationIndex(database$chem_props,
+lipid_window <- subset(
+    database$chem_props,
+    !is.na(monoisotop_mass) & monoisotop_mass >= 700 & monoisotop_mass <= 765
+)
+index <- buildMZAnnotationIndex(lipid_window,
     adducts = "M+K", polarity = "positive"
 )
 annotated <- annotateSM(ions,
@@ -162,15 +173,20 @@ head(candidates[, c("feature", "rank", "metabolite_names", "adduct", "ppm_error"
 annotationInfo(annotated)
 ```
 
+From the `r nrow(bladder)`-feature bladder panel across
+`r format(ncol(bladder), big.mark = ",")` grid locations, the two selected ions
+yield `r sum(candidates$feature == rownames(ions)[1])` and
+`r sum(candidates$feature == rownames(ions)[2])` candidate records at 5 ppm.
+
 ## Candidate records
 
 The archived alternatives are SM 34:1 / PA 37:1 and PC 34:1 / PE 37:1;
 SM, PA, PC and PE denote sphingomyelin, phosphatidic acid, phosphatidylcholine
-and phosphatidylethanolamine. Each ion matches multiple RaMP records under the
-stated adduct
-and mass tolerance; individual records can group several isomers. The
-[annotation tutorial](Metabolite_Annotation_Pipeline.html) shows candidate
-scores, ranking and index reuse.
+and phosphatidylethanolamine. Multiple RaMP records match each measured ion.
+Some records also represent groups of structural isomers, so these matches
+should be treated as candidate annotations rather than definitive
+identifications. The [annotation pipeline](Metabolite_Annotation_Pipeline.html)
+examines candidate scores, ranking and index reuse.
 
 # Published native datasets and historical archives
 
@@ -193,16 +209,16 @@ archive <- spaMTPData("mouse_brain_fmp10", version = "1.0.0", metadata = TRUE)
 archive[, c("resource", "version", "r_data_class", "requires_conversion")]
 ```
 
-## Direct native-data retrieval
+## Provenance of retrieved native datasets
 
-The call below retrieves the same mouse-brain dataset acquired with
-2,5-dihydroxybenzoic acid (DHB) matrix and paired Visium RNA in `transcriptome`.
-It reuses the verified local or cached resource from the first retrieval.
-`version = "1.1.0"` pins the data release independently of the package version.
+The `mouse_brain_dhb_striatum` resource was acquired using 2,5-dihydroxybenzoic
+acid (DHB) matrix and includes paired Visium RNA in `transcriptome`. Its data
+release and checksum are stored in `metadata(spe)$SpaMTPData`, independently of
+the installed package version.
 
-```{r read-published-native, message=FALSE, warning=FALSE}
-native <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
-altExpNames(native)
+```{r read-published-native}
+metadata(spe)$SpaMTPData[c("resource", "version", "md5")]
+altExpNames(spe)
 ```
 
 ## Convert a historical Seurat object
@@ -210,7 +226,7 @@ altExpNames(native)
 This example uses SeuratObject to convert the archived data to
 SpatialExperiment. `legacy` is the historical
 FMP-10 object: `assay = "Spatial"` selects MSI and `image = "fov"` selects
-coordinates. `converted_archive` has 1,538 features and 3,005 locations.
+coordinates.
 
 ```{r convert-archive, eval=requireNamespace("SeuratObject", quietly = TRUE), message=FALSE, warning=FALSE}
 legacy <- spaMTPData("mouse_brain_fmp10", version = "1.0.0")

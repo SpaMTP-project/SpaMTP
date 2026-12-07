@@ -34,9 +34,15 @@ test_that("only the documented rules are defined outside MetaboCoreUtils", {
     expect_equal(local$added_charge, c(0L, 0L))
 
     matrix_rules <- maldiMatrixRules("DHB")
+    expect_true(all(matrix_rules$charge == 1L))
     matrix_only <- !matrix_rules$name %in% rules$name
     expect_true(any(matrix_only))
     expect_true(all(is.na(matrix_rules$metabocoreutils_name[matrix_only])))
+
+    matrix_all <- maldiMatrixRules("DHB", includeComplex = TRUE)
+    expect_gt(nrow(matrix_all), nrow(matrix_rules))
+    expect_true(all(rules$prior[abs(rules$charge) == 2L] <= 0.15))
+    expect_true(all(rules$prior[abs(rules$charge) == 3L] <= 0.05))
 })
 
 test_that("polarity and complexity filtering keep SpaMTP rule names", {

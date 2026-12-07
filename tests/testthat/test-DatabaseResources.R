@@ -56,12 +56,43 @@ test_that("custom resource bundles are validated and subset", {
 test_that("database registry reports canonical resource names", {
     skip_if_not_installed("SpaMTPdb")
     registry <- spaMTPDatabaseInfo()
-    expect_s3_class(registry, "data.frame")
+    expect_true(is.data.frame(registry) || methods::is(registry, "DataFrame"))
     expect_true("resource" %in% names(registry))
     expect_true(all(
         c("chem_props", "source_df", "analytehaspathway", "pathway") %in%
             registry$resource
     ))
+})
+
+test_that("database resource loader passes camelCase localDir to SpaMTPdb", {
+    skip_if_not_installed("SpaMTPdb")
+    captured <- NULL
+    testthat::local_mocked_bindings(
+        spaMTPdbResource = function(resource, version = "latest", localDir = NULL,
+                                    hub = NULL, offline = FALSE, metadata = FALSE,
+                                    verify = TRUE, ...) {
+            if (isTRUE(metadata)) {
+                return(S4Vectors::DataFrame(
+                    resource = resource, version = "3.0.7",
+                    md5 = "abc", bytes = 10,
+                    location_prefix = "https://example.invalid/",
+                    rdata_path = "ramp_db_metadata.rds"
+                ))
+            }
+            captured <<- list(resource = resource, version = version, localDir = localDir)
+            list(ramp_version = "3.0.7")
+        },
+        .package = "SpaMTPdb"
+    )
+    out <- loadSpaMTPDatabase(
+        "ramp_db_metadata",
+        localDir = "/tmp/fake-local-dir",
+        offline = TRUE,
+        refresh = TRUE,
+        verify = FALSE
+    )
+    expect_identical(captured$localDir, "/tmp/fake-local-dir")
+    expect_identical(out$ramp_db_metadata$ramp_version, "3.0.7")
 })
 
 test_that("cache keys follow configured directories and verification requirements", {
@@ -198,19 +229,136 @@ test_that("loadSpaMTPData sanitises historical Seurat conversion artefacts offli
         "mouse_brain_dhb_striatum"
     )
 
-    if (requireNamespace("SpaMTPData", quietly = TRUE)) {
-        testthat::local_mocked_bindings(
-            spaMTPData = function(resource, metadata = FALSE, ...) {
-                if (isTRUE(metadata)) {
-                    return(data.frame(resource = resource, version = "1.1.0"))
-                }
-                synthetic
-            },
-            .package = "SpaMTPData"
+    skip_if_not_installed("SpaMTPData")
+    testthat::local_mocked_bindings(
+        spaMTPData = function(resource, metadata = FALSE, ...) {
+            if (isTRUE(metadata)) {
+                return(data.frame(resource = resource, version = "1.1.0"))
+            }
+            synthetic
+        },
+        .package = "SpaMTPData"
+    )
+    meta <- loadSpaMTPData("mouse_brain_dhb_striatum", metadata = TRUE)
+    expect_identical(meta$resource, "mouse_brain_dhb_striatum")
+    loaded <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
+    expect_identical(loaded, cleaned)
+
+    expect_error(
+        loadSpaMTPData("mouse_brain_dhb_striatum", localDir = 3),
+        "localDir must be NULL or one non-empty directory path."
+    )
+    expect_error(
+        loadSpaMTPData("mouse_brain_dhb_striatum", localDir = ""),
+        "localDir must be NULL or one non-empty directory path."
+    )
+    expect_error(
+        loadSpaMTPData("mouse_brain_dhb_striatum", localDir = "/a", local_dir = "/b"),
+        "Conflicting 'localDir' and legacy 'local_dir'"
+    )
+})
+
+test_that("database resource loader normalises 'latest', validates configured dirs, and gives actionable errors", {
+    expect_error(
+        loadSpaMTPDatabase("chem_prop"),
+        "Unknown SpaMTP database resource\\(s\\): chem_prop\\. Valid resources:.*chem_props"
+    )
+
+    withr::with_options(list(SpaMTPdb.cache_dir = "", SpaMTPdb.resource_dir = ""), {
+        expect_null(SpaMTP:::.spamtp_configured_option_dir("SpaMTPdb.cache_dir"))
+        expect_null(SpaMTP:::.spamtp_configured_option_dir("SpaMTPdb.resource_dir"))
+    })
+    withr::with_options(list(SpaMTPdb.cache_dir = "   "), {
+        expect_error(
+            loadSpaMTPDatabase("ramp_db_metadata", offline = TRUE),
+            "Option 'SpaMTPdb.cache_dir'"
         )
-        meta <- loadSpaMTPData("mouse_brain_dhb_striatum", metadata = TRUE)
-        expect_identical(meta$resource, "mouse_brain_dhb_striatum")
-        loaded <- loadSpaMTPData("mouse_brain_dhb_striatum", version = "1.1.0")
-        expect_identical(loaded, cleaned)
-    }
+    })
+    withr::with_options(list(SpaMTPdb.resource_dir = NA_character_), {
+        expect_error(
+            loadSpaMTPDatabase("ramp_db_metadata", offline = TRUE),
+            "Option 'SpaMTPdb.resource_dir'"
+        )
+    })
+
+    missing_dir <- tempfile("spamtpdb-missing-")
+    withr::with_options(list(SpaMTPdb.resource_dir = missing_dir), {
+        expect_error(
+            loadSpaMTPDatabase("ramp_db_metadata", offline = TRUE),
+            "Configured SpaMTPdb\\.resource_dir does not exist"
+        )
+    })
+    withr::with_envvar(c(SPAMTPDB_RESOURCE_DIR = missing_dir), {
+        withr::with_options(list(SpaMTPdb.resource_dir = NULL), {
+            expect_error(
+                loadSpaMTPDatabase("ramp_db_metadata", offline = TRUE),
+                "Configured SPAMTPDB_RESOURCE_DIR does not exist"
+            )
+        })
+    })
+
+    skip_if_not_installed("SpaMTPdb")
+    fetch_count <- 0L
+    cache_env <- asNamespace("SpaMTP")$.spamtp_db_cache
+    old_entries <- as.list(cache_env, all.names = TRUE)
+    rm(list = ls(cache_env, all.names = TRUE), envir = cache_env)
+    on.exit({
+        rm(list = ls(cache_env, all.names = TRUE), envir = cache_env)
+        list2env(old_entries, envir = cache_env)
+    }, add = TRUE)
+
+    testthat::local_mocked_bindings(
+        spaMTPdbVersion = function() "3.0.7",
+        spaMTPdbResource = function(resource, version = "latest", metadata = FALSE, ...) {
+            if (isTRUE(metadata)) {
+                return(S4Vectors::DataFrame(
+                    resource = resource, version = "3.0.7",
+                    md5 = "abc", bytes = 10,
+                    location_prefix = "https://example.invalid/",
+                    rdata_path = "ramp_db_metadata.rds"
+                ))
+            }
+            fetch_count <<- fetch_count + 1L
+            list(ramp_version = "3.0.7")
+        },
+        .package = "SpaMTPdb"
+    )
+    withr::with_envvar(c(SPAMTPDB_RESOURCE_DIR = ""), {
+        withr::with_options(list(SpaMTPdb.resource_dir = NULL), {
+            r1 <- loadSpaMTPDatabase("ramp_db_metadata", version = "latest")
+            r2 <- loadSpaMTPDatabase("ramp_db_metadata", version = "3.0.7")
+            expect_equal(fetch_count, 1L)
+            expect_identical(r1$ramp_db_metadata, r2$ramp_db_metadata)
+        })
+    })
+
+    # Offline cache miss and network download failure wrap into actionable messages
+    testthat::local_mocked_bindings(
+        spaMTPdbVersion = function() "3.0.7",
+        spaMTPdbResource = function(resource, offline = FALSE, ...) {
+            if (isTRUE(offline)) {
+                stop("Resource 'chem_props' is not present in the configured local directory or verified cache and offline = TRUE.")
+            }
+            stop("Failed to download verified SpaMTPdb resource 'chem_props' after 3 attempt(s): Could not resolve host: zenodo.org")
+        },
+        .package = "SpaMTPdb"
+    )
+    withr::with_envvar(c(SPAMTPDB_RESOURCE_DIR = ""), {
+        withr::with_options(list(SpaMTPdb.resource_dir = NULL), {
+            expect_error(
+                loadSpaMTPDatabase("chem_props", offline = TRUE, refresh = TRUE),
+                "prefetchSpaMTPdb.*databaseLocalDir"
+            )
+            expect_error(
+                loadSpaMTPDatabase("chem_props", offline = FALSE, refresh = TRUE),
+                "prefetchSpaMTPdb.*offline = TRUE"
+            )
+        })
+    })
+
+    skip_if_not_installed("SpaMTPData")
+    expect_error(
+        loadSpaMTPData("definitely_unknown_resource_xyz"),
+        "SpaMTPData::spaMTPDataResources\\(\\)"
+    )
 })

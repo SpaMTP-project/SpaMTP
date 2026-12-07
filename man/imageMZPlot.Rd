@@ -27,6 +27,7 @@ imageMZPlot(
   altExp = NULL,
   assayName = "counts",
   plotPixel = FALSE,
+  ppm = 50,
   ...
 )
 }
@@ -75,8 +76,13 @@ See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{plotPixel}{Draw square rather than circular point symbols.}
 
-\item{...}{Former Seurat segmentation, molecule and blending arguments
-are unsupported and cause an error; convert and plot these separately.}
+\item{ppm}{Maximum relative mass error in parts per million for numeric
+\code{mzs} lookups when \code{plusminus} is \code{NULL} (default = \code{50}; use \code{Inf} for
+unbounded lookup). Passed to \code{\link[=findNearestMZ]{findNearestMZ()}}.}
+
+\item{...}{Optional aliases (\code{colours} for \code{cols}, \code{pointSize} for \code{size}).
+Former Seurat segmentation, molecule and blending arguments are
+unsupported and cause an error.}
 }
 \value{
 A ggplot, or a list of panels when combine is FALSE.
@@ -96,4 +102,8 @@ x <- SpatialExperiment::SpatialExperiment(
     spatialCoords = cbind(x = 1:4, y = c(0, 1, 0, 1))
 )
 imageMZPlot(x, mzs = 100)
+}
+\seealso{
+\code{\link[=spatialMZPlot]{spatialMZPlot()}}, \code{\link[=plotSpatialFeature]{plotSpatialFeature()}},
+\code{\link[=imageMZAnnotationPlot]{imageMZAnnotationPlot()}}, \code{\link[=findNearestMZ]{findNearestMZ()}}
 }

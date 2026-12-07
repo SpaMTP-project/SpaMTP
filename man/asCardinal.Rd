@@ -27,8 +27,23 @@ input.
 \description{
 Convert a SpatialExperiment to a Cardinal experiment
 }
+\details{
+Cardinal \code{MSImagingExperiment} stores a single intensity matrix with
+sorted feature \code{mz} values, feature metadata, pixel metadata, coordinates,
+run identifiers, and \code{metadata()}. Fields that have no \code{MSImagingExperiment}
+representation — \code{reducedDims()}, \code{altExps()}, \code{colPairs()}, \code{rowPairs()},
+and \code{imgData()} — are dropped during conversion. Unsorted m/z features are
+sorted ascending for Cardinal compatibility; the original ordering and
+dimnames are recorded in \code{metadata()} and restored automatically by
+\code{\link[=asSpatialExperiment]{asSpatialExperiment()}} / \code{\link[=cardinalToSpatialExperiment]{cardinalToSpatialExperiment()}} when dimensions
+and masses remain unchanged.
+}
 \examples{
 data(spamtp_example)
 spe <- spamtp_example$experiment
 asCardinal(spe)
+}
+\seealso{
+\code{\link[=asSpatialExperiment]{asSpatialExperiment()}}, \code{\link[=spatialExperimentToCardinal]{spatialExperimentToCardinal()}},
+\code{\link[=binSpaMTP]{binSpaMTP()}}
 }

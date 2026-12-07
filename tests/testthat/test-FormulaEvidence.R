@@ -159,7 +159,7 @@ test_that("decoy queries consolidate the distinct unavailable formulas", {
     )
     warnings <- list()
     result <- withCallingHandlers(
-        estimateAnnotationFDR(index$expected_mz[2], index,
+        estimateDecoyRatio(index$expected_mz[2], index,
             ppm = 1, shiftsDa = c(-1, 1)
         ),
         spamtp_formula_warning = function(condition) {

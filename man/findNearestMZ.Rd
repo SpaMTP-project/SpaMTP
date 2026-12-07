@@ -4,7 +4,7 @@
 \alias{findNearestMZ}
 \title{Find the measured features nearest to target m/z values}
 \usage{
-findNearestMZ(data, mz, altExp = NULL)
+findNearestMZ(data, mz, altExp = NULL, ppm = 50, action = c("error", "na"))
 }
 \arguments{
 \item{data}{A SummarizedExperiment, including SingleCellExperiment or
@@ -15,11 +15,19 @@ SpatialExperiment, with feature m/z values in \code{rowData()} or feature names.
 \item{altExp}{Alternative experiment name, or \code{NULL} (default) / \code{"main"}
 for the primary experiment. The mass lookup uses the selected experiment's
 \code{rowData()}, not an expression layer; see \link{experimentAccess}.}
+
+\item{ppm}{Maximum relative mass error in parts per million (default = \code{50}).
+Use \code{Inf} for unbounded nearest-mass lookup.}
+
+\item{action}{Action when a target m/z exceeds \code{ppm}: \code{"error"} (default)
+aborts with the offending target, nearest measured m/z, and ppm difference;
+\code{"na"} returns \code{NA_character_} for out-of-tolerance targets.}
 }
 \value{
 A character vector with the feature identifier of the nearest
-measured m/z for each target, not a numeric mass. Ties select the first
-feature in the stored order.
+measured m/z for each target within \code{ppm} (or \code{NA_character_} when
+\code{action = "na"}), not a numeric mass. Ties select the first feature in the
+stored order.
 }
 \description{
 Find the measured features nearest to target m/z values
@@ -32,5 +40,10 @@ spe <- SpatialExperiment::SpatialExperiment(
     rowData = S4Vectors::DataFrame(mz = c(100.01, 200.02, 300.03)),
     spatialCoords = cbind(x = 1:2, y = 1)
 )
-findNearestMZ(spe, c(200, 299.9))
+findNearestMZ(spe, c(200.02, 300.03))
+findNearestMZ(spe, c(200, 299.9), ppm = 500)
+}
+\seealso{
+\code{\link[=plotSpatialFeature]{plotSpatialFeature()}}, \code{\link[=imageMZPlot]{imageMZPlot()}}, \code{\link[=spatialMZPlot]{spatialMZPlot()}},
+\code{\link[=massIntensityPlot]{massIntensityPlot()}}
 }

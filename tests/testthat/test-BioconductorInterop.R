@@ -48,6 +48,174 @@ test_that("Cardinal and SpatialExperiment use formal S4 coercions", {
         unname(as.matrix(Cardinal::spectra(roundTrip))),
         unname(as.matrix(Cardinal::spectra(cardinal)))
     )
+
+    # Round-trip SpatialExperiment -> Cardinal -> SpatialExperiment with unsorted m/z
+    # and custom feature/pixel names preserves order, dimnames, values, and clean colData.
+    unsorted_counts <- matrix(
+        seq_len(12L), nrow = 3L, ncol = 4L,
+        dimnames = list(c("ion_high", "ion_low", "ion_mid"), c("spotA", "spotB", "spotC", "spotD"))
+    )
+    spe_unsorted <- SpatialExperiment::SpatialExperiment(
+        assays = list(counts = unsorted_counts),
+        rowData = S4Vectors::DataFrame(
+            mz = c(300.3, 100.1, 200.2),
+            label = c("high", "low", "mid"),
+            row.names = rownames(unsorted_counts)
+        ),
+        colData = S4Vectors::DataFrame(
+            region = c("R1", "R1", "R2", "R2"),
+            row.names = colnames(unsorted_counts)
+        ),
+        spatialCoords = cbind(x = c(10, 20, 10, 20), y = c(1, 1, 2, 2))
+    )
+    msi_sorted <- asCardinal(spe_unsorted)
+    expect_s4_class(msi_sorted, "MSImagingExperiment")
+    expect_equal(Cardinal::mz(msi_sorted), c(100.1, 200.2, 300.3))
+
+    spe_restored <- asSpatialExperiment(msi_sorted)
+    expect_identical(rownames(spe_restored), rownames(spe_unsorted))
+    expect_identical(colnames(spe_restored), colnames(spe_unsorted))
+    expect_equal(
+        as.matrix(SummarizedExperiment::assay(spe_restored, "counts")),
+        unsorted_counts
+    )
+    expect_equal(
+        SummarizedExperiment::rowData(spe_restored)$mz,
+        c(300.3, 100.1, 200.2)
+    )
+    expect_identical(
+        SummarizedExperiment::rowData(spe_restored)$label,
+        c("high", "low", "mid")
+    )
+    expect_false(any(c("x", "y", "run") %in% colnames(SummarizedExperiment::colData(spe_restored))))
+    expect_false(".spamtp_roundtrip" %in% names(S4Vectors::metadata(spe_restored)))
+
+    # R2-2: Reordering pixels in Cardinal never mislabels pixel1 onto another coordinate
+    spe_pix <- SpatialExperiment::SpatialExperiment(
+        assays = list(
+            counts = matrix(
+                c(30, 11, 12, 26),
+                nrow = 1L,
+                dimnames = list("ion1", c("pixel1", "pixel2", "pixel3", "pixel4"))
+            ),
+            logcounts = matrix(
+                log2(1 + c(30, 11, 12, 26)),
+                nrow = 1L,
+                dimnames = list("ion1", c("pixel1", "pixel2", "pixel3", "pixel4"))
+            )
+        ),
+        rowData = S4Vectors::DataFrame(
+            mz = 250.125,
+            mz_names = "custom_ion_label",
+            row.names = "ion1"
+        ),
+        colData = S4Vectors::DataFrame(
+            region = c("edge", "edge", "core", "core"),
+            row.names = c("pixel1", "pixel2", "pixel3", "pixel4")
+        ),
+        spatialCoords = cbind(x = c(0, 1, 2, 3), y = c(0, 0, 2, 2))
+    )
+    msi_rev <- asCardinal(spe_pix)[, rev(seq_len(ncol(spe_pix)))]
+    spe_rev <- asSpatialExperiment(msi_rev)
+    expect_identical(colnames(spe_rev), rev(colnames(spe_pix)))
+    expect_equal(
+        unname(SpatialExperiment::spatialCoords(spe_rev)["pixel1", ]),
+        c(0, 0)
+    )
+    expect_identical(
+        as.character(SummarizedExperiment::colData(spe_rev)["pixel1", "region"]),
+        "edge"
+    )
+    expect_equal(
+        as.numeric(SummarizedExperiment::assay(spe_rev, "counts")["ion1", "pixel1"]),
+        30
+    )
+
+    # R2-34: Assay name ("logcounts") and custom rowData$mz_names survive round-trip
+    spe_log_rt <- asSpatialExperiment(asCardinal(spe_pix, assayName = "logcounts"))
+    expect_identical(SummarizedExperiment::assayNames(spe_log_rt), "logcounts")
+    expect_equal(
+        as.matrix(SummarizedExperiment::assay(spe_log_rt, "logcounts")),
+        as.matrix(SummarizedExperiment::assay(spe_pix, "logcounts"))
+    )
+    expect_identical(
+        SummarizedExperiment::rowData(spe_log_rt)$mz_names,
+        "custom_ion_label"
+    )
+
+    # R2-34: Feature + pixel subsetting preserves exact subset names and values
+    # msi_sorted has sorted mz = c(100.1, 200.2, 300.3) -> ("ion_low", "ion_mid", "ion_high")
+    msi_sub <- msi_sorted[c(1L, 3L), c(4L, 2L)]
+    spe_sub <- asSpatialExperiment(msi_sub)
+    expect_identical(rownames(spe_sub), c("ion_low", "ion_high"))
+    expect_identical(colnames(spe_sub), c("spotD", "spotB"))
+    expect_equal(
+        as.matrix(SummarizedExperiment::assay(spe_sub, "counts")),
+        unsorted_counts[c("ion_low", "ion_high"), c("spotD", "spotB"), drop = FALSE]
+    )
+    expect_equal(
+        unname(SpatialExperiment::spatialCoords(spe_sub)),
+        unname(SpatialExperiment::spatialCoords(spe_unsorted)[c(4L, 2L), , drop = FALSE])
+    )
+    expect_identical(
+        SummarizedExperiment::colData(spe_sub)$region,
+        SummarizedExperiment::colData(spe_unsorted)[c("spotD", "spotB"), "region"]
+    )
+
+    # R3-13: Duplicate (x, y) coordinates within the same sample_id preserve pixel names
+    # and metadata alignment on Cardinal round-trip (and under stable tie-preserving permutation).
+    dup_counts <- matrix(
+        c(10, 20, 30, 40, 50, 60, 70, 80),
+        nrow = 2L,
+        ncol = 4L,
+        dimnames = list(c("ionA", "ionB"), c("dup_p1", "dup_p2", "uniq_p3", "dup_p4"))
+    )
+    spe_dup <- SpatialExperiment::SpatialExperiment(
+        assays = list(counts = dup_counts),
+        rowData = S4Vectors::DataFrame(
+            mz = c(250.2, 150.1),
+            row.names = c("ionA", "ionB")
+        ),
+        colData = S4Vectors::DataFrame(
+            region = c("R1", "R2", "R3", "R4"),
+            row.names = colnames(dup_counts)
+        ),
+        spatialCoords = cbind(x = c(5, 5, 10, 5), y = c(2, 2, 8, 2)),
+        sample_id = "sample_dup"
+    )
+    spe_dup_rt <- asSpatialExperiment(asCardinal(spe_dup))
+    expect_identical(colnames(spe_dup_rt), colnames(spe_dup))
+    expect_identical(rownames(spe_dup_rt), rownames(spe_dup))
+    expect_equal(
+        as.matrix(SummarizedExperiment::assay(spe_dup_rt, "counts")),
+        dup_counts
+    )
+    expect_identical(
+        SummarizedExperiment::colData(spe_dup_rt)$region,
+        c("R1", "R2", "R3", "R4")
+    )
+
+    msi_dup_perm <- asCardinal(spe_dup)[, c(3L, 1L, 2L, 4L)]
+    spe_dup_perm <- asSpatialExperiment(msi_dup_perm)
+    expect_identical(colnames(spe_dup_perm), c("uniq_p3", "dup_p1", "dup_p2", "dup_p4"))
+    expect_identical(
+        SummarizedExperiment::colData(spe_dup_perm)$region,
+        c("R3", "R1", "R2", "R4")
+    )
+
+    # E8: Reordering duplicate-(x, y, run) pixels themselves preserves exact 1-to-1 values and names
+    msi_dup_swap <- asCardinal(spe_dup)[, c(4L, 2L, 3L, 1L)]
+    spe_dup_swap <- asSpatialExperiment(msi_dup_swap)
+    expect_identical(colnames(spe_dup_swap), c("dup_p4", "dup_p2", "uniq_p3", "dup_p1"))
+    expect_equal(
+        as.matrix(SummarizedExperiment::assay(spe_dup_swap, "counts")),
+        dup_counts[, c(4L, 2L, 3L, 1L), drop = FALSE]
+    )
+    expect_identical(
+        SummarizedExperiment::colData(spe_dup_swap)$region,
+        c("R4", "R2", "R3", "R1")
+    )
+    expect_false(".spamtp_pixel_uid" %in% colnames(SummarizedExperiment::colData(spe_dup_swap)))
 })
 
 test_that("matrix import returns SpatialExperiment by default", {
@@ -98,10 +266,19 @@ test_that("paired transcriptomes use altExp and Bioconductor reductions", {
         "LogNormalize",
         verbose = FALSE
     )
-    transcriptome <- matrix(
-        seq_len(80L),
-        nrow = 10L,
-        dimnames = list(paste0("gene", seq_len(10L)), rev(colnames(spatial)))
+    transcriptome <- SingleCellExperiment::SingleCellExperiment(
+        assays = list(
+            counts = matrix(
+                seq_len(80L),
+                nrow = 10L,
+                dimnames = list(paste0("gene", seq_len(10L)), rev(colnames(spatial)))
+            ),
+            logcounts = log1p(matrix(
+                seq_len(80L),
+                nrow = 10L,
+                dimnames = list(paste0("gene", seq_len(10L)), rev(colnames(spatial)))
+            ))
+        )
     )
     spatial <- addTranscriptome(spatial, transcriptome)
     expect_identical(SingleCellExperiment::altExpNames(spatial), "transcriptome")
@@ -169,6 +346,42 @@ test_that("feature utilities and spatial plots use Bioconductor accessors", {
         "ggplot"
     )
     expect_s3_class(
+        plotSpatialFeature(spatial, 100.031, cols = c("navy", "gold"), size = 2),
+        "ggplot"
+    )
+    expect_error(
+        plotSpatialFeature(spatial, character(0)),
+        "Supply at least one feature"
+    )
+    expect_error(
+        plotSpatialFeature(structure(list(), class = "Seurat"), "ion1"),
+        "seuratToSpatialExperiment"
+    )
+    expect_error(
+        plotSpatialFeature(list(), "ion1"),
+        "SpatialExperiment or MSImagingExperiment"
+    )
+    expect_error(
+        plotSpatialFeature(spatial, rownames(spatial)[[1L]], assayName = "missing_assay"),
+        "Available assays"
+    )
+
+    spe_float <- SpatialExperiment::SpatialExperiment(
+        assays = list(counts = matrix(1:4, nrow = 1, dimnames = list("mz-798.541137695312", paste0("p", 1:4)))),
+        rowData = S4Vectors::DataFrame(mz = 798.541137695312, row.names = "mz-798.541137695312"),
+        spatialCoords = cbind(x = 1:4, y = 1)
+    )
+    p_float <- plotSpatialFeature(spe_float, "mz-798.541137695312")
+    expect_identical(p_float$labels$title, "m/z 798.5411")
+
+    SingleCellExperiment::altExp(spe_float, "transcriptome") <-
+        SingleCellExperiment::SingleCellExperiment(
+            assays = list(logcounts = matrix(4:1, nrow = 1, dimnames = list("Penk", paste0("p", 1:4))))
+        )
+    p_alt <- plotSpatialFeature(spe_float, "Penk", altExp = "transcriptome", assayName = "logcounts")
+    expect_s3_class(p_alt, "ggplot")
+    expect_equal(p_alt$data$intensity, 4:1)
+    expect_s3_class(
         spatialMZPlot(spatial, mzs = 100.01, altExp = "main"),
         "ggplot"
     )
@@ -205,10 +418,19 @@ test_that("merged modalities are represented as an altExp", {
         "LogNormalize",
         verbose = FALSE
     )
-    transcriptome <- matrix(
-        seq_len(80L),
-        nrow = 10L,
-        dimnames = list(paste0("gene", seq_len(10L)), colnames(spatial))
+    transcriptome <- SingleCellExperiment::SingleCellExperiment(
+        assays = list(
+            counts = matrix(
+                seq_len(80L),
+                nrow = 10L,
+                dimnames = list(paste0("gene", seq_len(10L)), colnames(spatial))
+            ),
+            logcounts = log1p(matrix(
+                seq_len(80L),
+                nrow = 10L,
+                dimnames = list(paste0("gene", seq_len(10L)), colnames(spatial))
+            ))
+        )
     )
     spatial <- addTranscriptome(spatial, transcriptome)
     spatial <- createMergedModalityAssay(

@@ -8,7 +8,7 @@ visualisePathways(
   object,
   pathwayDf,
   altExp = NULL,
-  assayName = "counts",
+  assayName = "logcounts",
   minN = 3,
   pValThreshold = 0.1,
   method = "ward.D2",
@@ -33,7 +33,7 @@ from SpaMTP::fishersPathwayAnalysis function).}
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{assayName}{Expression assay name within the selected experiment
-(default = \code{"counts"}), read with \code{SummarizedExperiment::assay()}.
+(default = \code{"logcounts"}), read with \code{SummarizedExperiment::assay()}.
 See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{minN}{Positive integer specifying the minimum number of analytes required

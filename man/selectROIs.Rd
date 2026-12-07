@@ -12,8 +12,9 @@ selectROIs(object, sampleId = NULL, launch = TRUE)
 \item{sampleId}{The sample to select regions from; required for multiple
 samples.}
 
-\item{launch}{Launch the app; FALSE returns a Shiny app for embedding or
-testing.}
+\item{launch}{Launch the app interactively (default = \code{TRUE}); \code{FALSE}
+returns the Shiny app object for embedding or testing. Calling
+\code{selectROIs(launch = TRUE)} in a non-interactive session raises an error.}
 }
 \value{
 A SpatialExperiment with ROI columns (1 = selected, 0 = unselected

@@ -127,21 +127,6 @@ subsetSPM <- function(
 }
 
 
-#' Check Cardinal Version
-#'
-#' Checks if the Cardinal Package installed is >= version 3.6.0
-#'
-#' @return Boolean indicating if the version of Cardinal is >= 3.6.0
-#' @noRd
-check_cardinal_version <- function() {
-    if (numeric_version(utils::packageVersion("Cardinal")) >= numeric_version("3.6")) {
-        return(TRUE)
-    } else {
-        return(FALSE)
-    }
-}
-
-
 ########################################################################
 .requireSuggested <- function(package) {
     if (!requireNamespace(package, quietly = TRUE)) {

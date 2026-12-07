@@ -37,7 +37,10 @@ imageMZAnnotationPlot(
 
 \item{metabolites}{Metabolite names to search in feature annotations.}
 
-\item{plusminus}{Optional non-negative absolute m/z tolerance.}
+\item{plusminus}{Optional non-negative absolute mass window in Da (\code{m/z}
+units). When supplied, every measured peak within \verb{+/- plusminus} Da of any
+peak annotated to a given metabolite is summed once for that metabolite
+panel (without de-duplicating across separate metabolite panels).}
 
 \item{fov}{Optional sample IDs from colData(object)$sample_id.}
 
@@ -82,18 +85,25 @@ See \link{experimentAccess} for the experiment/matrix distinction.}
 
 \item{plotPixel}{Draw square rather than circular point symbols.}
 
-\item{...}{Former Seurat segmentation, molecule and blending arguments
-are unsupported and cause an error; convert and plot these separately.}
+\item{...}{Optional aliases (\code{colours} for \code{cols}, \code{pointSize} for \code{size}).
+Former Seurat segmentation, molecule and blending arguments are
+unsupported and cause an error.}
 }
 \value{
 A ggplot or list of panels.
 }
 \description{
-All matching peaks are summed per metabolite. A peak shared by overlapping
-mass-tolerance windows is counted once. No temporary metadata is written.
+All matching peaks are summed per metabolite. When \code{plusminus} is supplied,
+overlapping Da windows around multiple peaks of the same metabolite count each
+peak once per metabolite panel, without de-duplicating across separate
+metabolite panels. No temporary metadata is written.
 }
 \examples{
 data(spamtp_example)
 spe <- spamtp_example$experiment
 imageMZAnnotationPlot(spe, "Glucose")
+}
+\seealso{
+\code{\link[=spatialMZAnnotationPlot]{spatialMZAnnotationPlot()}}, \code{\link[=imageMZPlot]{imageMZPlot()}}, \code{\link[=annotateSM]{annotateSM()}},
+\code{\link[=searchAnnotations]{searchAnnotations()}}
 }

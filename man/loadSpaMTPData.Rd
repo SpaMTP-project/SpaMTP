@@ -11,6 +11,10 @@ loadSpaMTPData(
   hub = NULL,
   metadata = FALSE,
   offline = FALSE,
+  fallbackUrl = TRUE,
+  cacheDir = NULL,
+  timeout = 1800,
+  retries = 3L,
   verify = TRUE,
   ...
 )
@@ -20,13 +24,23 @@ loadSpaMTPData(
 
 \item{version}{Resource release version or \code{"latest"}.}
 
-\item{localDir}{Optional staged resource directory passed as \code{local_dir}.}
+\item{localDir}{Optional staged resource directory.}
 
 \item{hub}{Optional pre-created \code{ExperimentHub} object.}
 
 \item{metadata}{Return only the registry row without loading the resource.}
 
 \item{offline}{Use local files or verified cache only.}
+
+\item{fallbackUrl}{Logical; allow fallback download from the published
+archive URL when ExperimentHub retrieval is unavailable (default = \code{TRUE}).}
+
+\item{cacheDir}{Optional download cache directory path (\code{NULL} uses the
+default \code{SpaMTPData} user cache directory).}
+
+\item{timeout}{Download timeout in seconds (default = \code{1800}).}
+
+\item{retries}{Maximum download attempts (default = \code{3L}).}
 
 \item{verify}{Verify local files against published sizes and MD5 checksums.}
 

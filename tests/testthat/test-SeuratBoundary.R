@@ -158,10 +158,11 @@ test_that("conversion preserves non-syntactic metadata column names", {
     expect_identical(SummarizedExperiment::rowData(spe)[[featureName]], c(0.1, 0.2, 0.3))
     expect_identical(.cellMetadata(spe)[[cellName]], 1:4)
     expect_identical(.featureMetadata(spe)[[featureName]], c(0.1, 0.2, 0.3))
-    expect_s3_class(plot3DFeature(spe, features = cellName, modalities = "main"), "plotly")
     restored <- spatialExperimentToSeurat(spe)
     expect_identical(restored[[]][[cellName]], 1:4)
     expect_identical(restored[["Spatial"]][[]][[featureName]], c(0.1, 0.2, 0.3))
+    skip_if_not_installed("plotly")
+    expect_s3_class(plot3DFeature(spe, features = cellName, modalities = "main"), "plotly")
 })
 
 test_that("non-spatial and split-layer input cannot silently lose pixels", {
@@ -272,6 +273,7 @@ test_that("finite-radius centroids are read as one centre per pixel", {
 test_that("conversion reports unsupported metadata and derived alternative assays", {
     skip_if_not_installed("SeuratObject", "5.0.0")
     source <- nativeFixture()
+    source <- normalizeSMData(source, "LogNormalize", altExp = "transcriptome", verbose = FALSE)
     source <- createMergedModalityAssay(source, c("main", "transcriptome"))
     expect_warning(seurat <- spatialExperimentToSeurat(source), "Skipping.*merged")
     expect_false("merged" %in% SeuratObject::Assays(seurat))

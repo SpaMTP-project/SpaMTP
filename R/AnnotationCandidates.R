@@ -45,7 +45,7 @@
     # equal-mass rows can exchange places without changing their mass vector.
     declared <- attr(candidates, "annotation_metadata")$raw_mz_column
     masses <- lapply(
-        intersect(c(declared, "raw_mz", "mz"), names(metadata)),
+        intersect(c(setdiff(declared, "rownames"), "raw_mz", "mz"), names(metadata)),
         function(column) as.numeric(metadata[[column]])
     )
     if (!length(masses)) {

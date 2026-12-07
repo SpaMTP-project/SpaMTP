@@ -13,7 +13,15 @@ loadMetaspace(
   transform = FALSE,
   verbose = TRUE,
   returnType = "SpatialExperiment",
-  BPPARAM = BiocParallel::SerialParam(progressbar = verbose)
+  BPPARAM = BiocParallel::SerialParam(progressbar = verbose),
+  host = "https://metaspace2020.org",
+  timeout = 30,
+  retries = 3L,
+  useCache = TRUE,
+  cacheDir = NULL,
+  allowInsecure = FALSE,
+  allowCustomHost = FALSE,
+  dropOffTissue = TRUE
 )
 }
 \arguments{
@@ -40,6 +48,31 @@ message will be shown, else the message will be suppressed (default = TRUE).}
 
 \item{BPPARAM}{BiocParallel parameters for downloading annotation images.
 Defaults to serial execution without changing the session's parallel plan.}
+
+\item{host}{Character string specifying the METASPACE host URL (default =
+\code{"https://metaspace2020.org"}). Must use \verb{https://} unless
+\code{allowInsecure = TRUE} is set without an \code{apiKey}.}
+
+\item{timeout}{Request timeout in seconds passed to \code{httr2::req_timeout()}
+(default = \code{30}).}
+
+\item{retries}{Maximum total request attempts passed to \code{httr2::req_retry()}
+(default = \code{3L}).}
+
+\item{useCache}{Logical; cache downloaded ion-image PNGs with
+\code{BiocFileCache} (default = \code{TRUE}).}
+
+\item{cacheDir}{Optional directory for the \code{BiocFileCache} store. When
+\code{NULL}, uses \code{tools::R_user_dir("SpaMTP", which = "cache")}.}
+
+\item{allowInsecure}{Logical; permit \verb{http://} hosts for local testing when
+\code{apiKey} is \code{NULL} (default = \code{FALSE}). Ignored when \code{apiKey} is supplied.}
+
+\item{allowCustomHost}{Logical; permit sending \code{apiKey} to an HTTPS host
+outside \code{metaspace2020.org} (default = \code{FALSE}).}
+
+\item{dropOffTissue}{Logical; exclude pixels masked off-tissue (\code{NA} across
+all ion images; default = \code{TRUE}).}
 }
 \value{
 A \code{SpatialExperiment}.
@@ -50,9 +83,15 @@ packages it in a Bioconductor \code{SpatialExperiment}. Use explicit conversion
 for other containers.
 Coordinates are stored in \code{spatialCoords()} without redundant copies in
 \code{colData()}; dataset and acquisition metadata remain in \code{colData()}.
+Off-tissue pixels masked by PNG alpha = 0 are decoded as \code{NA} and excluded
+from the returned \code{SpatialExperiment} by default so they do not become fake
+zero observations.
 }
 \examples{
-# Requires the METASPACE service and downloads image data.
+mock_images <- list(`181.07066` = matrix(c(NA, 10, 20, 30), nrow = 2))
+mat <- metaspaceToFeatureMatrix(list(images = mock_images), verbose = FALSE)
+dim(mat)
+# Downloading a live METASPACE dataset requires an internet connection.
 if (interactive()) {
     spe <- loadMetaspace("2020-12-07_03h16m14s", verbose = FALSE)
     plotSpatialFeature(spe, rownames(spe)[1])

@@ -93,3 +93,34 @@ test_that("single-feature replicate summaries and contrasts remain matrices", {
         }
     }
 })
+
+test_that("findAllDEMs rejects linear unlogged assay names in markers and replicate modes", {
+    object <- singleFeatureMarkerFixture(FALSE)
+    raw_names <- c(
+        "counts", "normcounts", "intensity", "area", "height",
+        "area_raw", "area_baseline_corrected", "normalized_area_raw",
+        "raw_intensity", "tic_intensity"
+    )
+    for (nm in raw_names) {
+        obj_raw <- object
+        SummarizedExperiment::assay(obj_raw, nm) <- exp(SummarizedExperiment::assay(object, "logcounts"))
+        expect_error(
+            findAllDEMs(obj_raw, "region", assayName = nm, method = "markers"),
+            "untransformed linear assay",
+            info = nm
+        )
+        expect_error(
+            findAllDEMs(obj_raw, "region", assayName = nm, method = "replicate"),
+            "untransformed linear assay",
+            info = nm
+        )
+    }
+    # Empirical value-scale check also rejects custom-named high-magnitude linear intensities
+    obj_custom <- object
+    SummarizedExperiment::assay(obj_custom, "custom_expr") <-
+        exp(SummarizedExperiment::assay(object, "logcounts")) * 200
+    expect_error(
+        findAllDEMs(obj_custom, "region", assayName = "custom_expr", method = "markers"),
+        "untransformed linear assay"
+    )
+})
